@@ -1,0 +1,14 @@
+{
+  "name": "xitedev/xitekit",
+  "description": "PHP backend for xitekit: table/form builder for Laravel + Inertia.",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "Xite\\Xitekit\\": "src/"
+    }
+  }
+}
