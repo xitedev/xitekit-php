@@ -75,6 +75,14 @@ README.
   `TwoFactorResponse` (setup and recovery codes, redacted from dumps), `RecoveryCodes`,
   `SocialProvider`, `SocialState`, `SocialResponse`. Generate calls on `auth.*` forms answer 404
   (D81).
+- Case runner core part 6a (XIT-534), `Xite\Xitekit\Testing\Cases`: the cookie rules of
+  `docs/fixtures.md` (`Cookies::strictProblems` D135, `twinNames` D174,
+  `rememberDeviceProblems` D138) over `SetCookie`, the strict CSP rule (`Csp::strictProblems`,
+  D133), D126 placeholders (`Placeholders`: one-pass fill, URL encoding, whole-value types,
+  page links outside `/_xk/`, `queryFrom` D134, `as`-step captures D151), the cookie `Jar`
+  (restart, D161 idle sessions), submitted secrets, and the case file checks
+  (`CaseFiles`, `CaseChecks`, D139: closed schemas, actors, step alignment). Every vector of
+  `fixtures/cookies` and `fixtures/csp` runs as a test; every access case passes the file checks.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
