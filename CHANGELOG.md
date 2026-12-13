@@ -211,6 +211,15 @@ README.
   names nothing). The case runner sends `multipart` steps (`Testing\Cases\Multipart`, the
   synthetic files of the spec's fixtures doc) and reads every expected `effects.db` table by
   `id`. owner-form-calls passes, with its fault controls.
+- Forms on the server part c2 (XIT-537): created secrets (D74, D160, D197, D213):
+  `Forms::secretSave()` refuses a save of a secret-creating form from any client but plain JSON
+  (`400`, before the ability and before anything is made), and `Forms::saveAnswer()` refuses a
+  created secret to any client but plain JSON (`500`); `Forms::loadCreate()` reads the load of a
+  create form without its `key` (`LoadRequest::withoutKey()`). The case runner captures `/secret/value`
+  and checks each created secret (`Testing\Cases\CreatedSecrets`: at least 16 characters, not
+  in its answer's headers, with `/model/key`, alike no earlier secret, submitted value or the
+  created key), then scans every later answer for it whatever its length. created-secret
+  passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

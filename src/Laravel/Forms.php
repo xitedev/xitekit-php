@@ -78,6 +78,17 @@ final class Forms
     }
 
     /**
+     * {@see load()} for a form that cannot edit a record (a create form, one that creates a
+     * secret): `key` is ignored and the blank form answered (D213), never a record's values.
+     */
+    public static function loadCreate(Request $request): LoadRequest
+    {
+        self::requireHeader($request);
+
+        return LoadRequest::parse(self::query($request))->withoutKey();
+    }
+
+    /**
      * The owner of an owner-scoped form (D95, D147): its endpoint `/_xk/form/{form}/{owner}`
      * names the owner (a team, a tenant) the created record belongs to. Call it first in EVERY
      * call of the form (load, options, resolve, validate, generate, upload, save), before the
@@ -307,15 +318,37 @@ final class Forms
     }
 
     /**
+     * The save of a form that creates a secret (an API key, a signing secret; D74, D160, D197):
+     * only a plain-JSON client (`X-Xitekit: 1`, no `X-Inertia`) may send it, since only a modal
+     * or drawer form shows the secret once. An Inertia submit (with or without `X-Xitekit`) or a
+     * document request is a bare `400`. Call it first in the save handler, after the session and
+     * CSRF checks, before the ability and before any key or row is made; then read the body as
+     * {@see save()} does.
+     *
+     * @throws BadRequestHttpException
+     */
+    public static function secretSave(Request $request): SaveRequest
+    {
+        if (Client::of($request) !== Client::Json) {
+            throw new BadRequestHttpException('Bad Request');
+        }
+
+        return self::save($request);
+    }
+
+    /**
      * The answer of a save: a JSON client gets `200` with `saveResponse` (`no-store` when it
      * carries a created secret, D135); an Inertia visit gets `303` to its redirect, else the
-     * page form's page. A created secret on an Inertia visit is a `500`, a last line of defence
+     * page form's page. A created secret to any client but plain JSON is a `500`, a last line of defence
      * only: by then the secret exists. A form that creates a secret refuses an Inertia submit
-     * with `400` before its ability and before creating anything (D197; the helper lands with
-     * the `created-secret` case of this task).
+     * with `400` before its ability and before creating anything: {@see secretSave()} (D197).
      */
     public static function saveAnswer(Request $request, SaveResponse $answer): Response
     {
+        // A created secret goes to a plain-JSON client only (D74, D197): any other is a `500`.
+        if ($answer->hasSecret() && Client::of($request) !== Client::Json) {
+            throw new HttpException(500, 'Server Error');
+        }
         if (Client::of($request) === Client::Inertia) {
             if ($answer->hasSecret()) {
                 throw new HttpException(500, 'Server Error');

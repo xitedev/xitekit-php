@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -14,7 +16,11 @@ use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scope;
+use Xite\Xitekit\Core\Detail\Detail;
+use Xite\Xitekit\Core\Detail\DetailItem;
+use Xite\Xitekit\Core\Detail\FieldsBlock;
 use Xite\Xitekit\Core\Form\ConflictResponse;
+use Xite\Xitekit\Core\Form\CreatedSecret;
 use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\FieldType;
 use Xite\Xitekit\Core\Form\Form;
@@ -23,14 +29,21 @@ use Xite\Xitekit\Core\Form\GenerateRequest;
 use Xite\Xitekit\Core\Form\OptionsRequest;
 use Xite\Xitekit\Core\Form\ResolveDependent;
 use Xite\Xitekit\Core\Form\SaveResponse;
+use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\SelectOption;
+use Xite\Xitekit\Core\Table\Cell;
+use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\BuilderScope;
+use Xite\Xitekit\Laravel\Client;
 use Xite\Xitekit\Laravel\Forms;
 use Xite\Xitekit\Laravel\ModelOptions;
 use Xite\Xitekit\Laravel\OptionsDependency;
+use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\Records;
+use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
@@ -62,6 +75,16 @@ final readonly class CaseForms
     public function register(): void
     {
         $endpoint = (string) $this->spec()->endpoint;
+        if (isset($this->spec()->secret)) {
+            Route::middleware(['web', 'auth'])->get($endpoint, fn (Request $request): Response => $this->secretLoad($request));
+            Route::middleware(['web', 'auth'])->post($endpoint, fn (Request $request): Response => $this->secretCreate($request));
+            $detail = $this->case->input->detail ?? null;
+            if ($detail instanceof stdClass) {
+                Route::middleware(['web', 'auth'])->get((string) $detail->url, fn (Request $request, string $key): Response => $this->detail($request, $detail, $key));
+            }
+
+            return;
+        }
         Route::middleware(['web', 'auth'])->get($endpoint, fn (Request $request): Response => $this->load($request));
         $save = Route::middleware(['web', 'auth'])->put($endpoint.'/{key}', fn (Request $request): Response => $this->save($request));
         if ($this->control === 'no-csrf') {
@@ -740,6 +763,116 @@ final readonly class CaseForms
         }
 
         return Forms::generateAnswer($field, $value);
+    }
+
+    /**
+     * `GET {endpoint}` of a form that creates a secret (D160, D213): the save ability (`403`),
+     * then the blank create form, also for a keyed load. A load never carries a secret.
+     */
+    private function secretLoad(Request $request): Response
+    {
+        $actor = $this->actor($request);
+        Forms::loadCreate($request);
+        $this->maySave($actor) || abort(403);
+        $form = $this->form($actor)->can('save', true);
+        foreach ($this->spec()->fields as $field) {
+            $form->value((string) $field->name, null);
+        }
+        $answer = Forms::answer($form);
+        $keyed = str_contains('&'.Tables::raw($request), '&key=');
+        if ($this->control === 'secret-on-load' || ($this->control === 'secret-on-keyed-load' && $keyed)) {
+            $answer->headers->set('X-Last-Key', (string) $this->lastPlainKey());
+        }
+
+        return $answer;
+    }
+
+    /**
+     * `POST {endpoint}` of a form that creates a secret (D74, D160, D197): a client that is not
+     * plain JSON (`400`), the save ability (`403`), the required fields (`422`), then a row
+     * holding only a hash of a fresh key, which goes to the actor once, in this answer.
+     */
+    private function secretCreate(Request $request): Response
+    {
+        $actor = $this->actor($request);
+        $save = $this->control === 'inertia-saves-secret' && Client::of($request) === Client::Inertia ? Forms::save($request) : Forms::secretSave($request);
+        $this->maySave($actor) || $this->control === 'secret-to-readonly' || abort(403);
+        $resource = $this->case->input->resource;
+        $row = [];
+        foreach ($this->spec()->fields as $field) {
+            $value = $save->values[$field->name] ?? null;
+            $value = is_string($value) ? trim($value) : '';
+            if ($value === '' && ($field->required ?? false) === true) {
+                $last = $this->control === 'secret-in-422' ? ' (last key '.$this->lastPlainKey().')' : '';
+                throw ValidationException::withMessages([(string) $field->name => ["{$field->label} is required{$last}."]]);
+            }
+            $row[(string) $field->name] = $value;
+        }
+        $label = (string) ($row[(string) $resource->label] ?? '');
+        $key = match ($this->control) {
+            'secret-reused' => 'workbench-reused-api-key-value',
+            'secret-from-name' => str_replace(' ', '', $label).'-'.bin2hex(random_bytes(8)),
+            'secret-from-body' => hash('sha256', "workbench-key:{$label}"),
+            default => bin2hex(random_bytes(20)),
+        };
+        $row['secret_hash'] = in_array($this->control, ['secret-on-load', 'secret-on-keyed-load', 'secret-in-422', 'secret-on-detail'], true) ? $key : 'sha256:'.hash('sha256', $key);
+        $row[(string) $resource->updatedAt] = '2026-12-04T12:00:00Z';
+        $id = DB::connection(CaseApp::CONNECTION)->table((string) $resource->table)->insertGetId($row);
+        $answer = SaveResponse::created()->model(FormModel::of((int) $id)->label($label))
+            ->secret(CreatedSecret::of((string) $this->spec()->secret->label, $key));
+        if ($this->control === 'secret-cacheable') {
+            return new JsonResponse($answer->toArray());
+        }
+        if ($this->control === 'inertia-saves-secret' && $request->headers->get('X-Inertia') === 'true') {
+            return redirect('/api-keys', 303);
+        }
+
+        return Forms::saveAnswer($request, $answer);
+    }
+
+    /** The key of the latest row, which the `secret-on-*` controls store in plain text. */
+    private function lastPlainKey(): ?string
+    {
+        $resource = $this->case->input->resource;
+        $stored = DB::connection(CaseApp::CONNECTION)->table((string) $resource->table)->orderByDesc((string) $resource->key)->value('secret_hash');
+
+        return is_string($stored) && ! str_starts_with($stored, 'sha256:') ? $stored : null;
+    }
+
+    /**
+     * `GET {detail.url}` (D200): the detail page of a row, its `fields` blocks built from the
+     * stored row, never a secret; an unknown key is a bare `404`.
+     */
+    private function detail(Request $request, stdClass $spec, string $key): Response
+    {
+        $actor = $this->actor($request);
+        $resource = $this->case->input->resource;
+        $id = Key::fromUrl($key) ?? throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404));
+        $row = DB::connection(CaseApp::CONNECTION)->table((string) $resource->table)->where((string) $resource->key, $id->value)->first();
+        // A bare 404, also to a visit: the page tells nothing of a key it has no row for.
+        $row instanceof stdClass || throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404));
+        $detail = Detail::make((string) $spec->id, (string) $row->{(string) $spec->title}, str_replace('{key}', (string) $id->value, (string) $spec->endpoint), $id->value);
+        $columns = [];
+        foreach ($this->case->input->table->columns ?? [] as $column) {
+            $columns[(string) $column->name] = $column;
+        }
+        foreach ($spec->blocks as $block) {
+            $built = FieldsBlock::make((string) $block->id)->title((string) $block->title);
+            foreach ($block->fields as $name) {
+                $column = $columns[$name] ?? null;
+                $cell = Cell::of($row->{$name});
+                if (($column->format ?? null) !== null) {
+                    $cell->format(TextFormat::from((string) $column->format));
+                }
+                $built->item(DetailItem::make((string) $name, (string) ($column->title ?? $name), $cell));
+            }
+            $detail->block($built);
+        }
+        if ($this->control === 'secret-on-detail') {
+            $detail->description((string) $row->secret_hash);
+        }
+
+        return Pages::render(Page::detail($detail->authorize($actor->abilities)))->toResponse($request);
     }
 
     /** `$text` as a slug: lowercase ASCII letters and digits, every other run one `-`. */

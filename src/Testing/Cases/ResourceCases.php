@@ -247,6 +247,12 @@ final class ResourceCases
         $otherJars = [];
         /** @var list<string> $capturedLeaks */
         $capturedLeaks = [];
+        // D160: the secrets created so far, and every value the case's steps submit.
+        $secrets = [];
+        $submitted = [];
+        foreach ($case->steps as $declaredStep) {
+            array_push($submitted, ...CreatedSecrets::submitted($declaredStep));
+        }
         /** @var array<string, Jar> $jarsBefore */
         $jarsBefore = [];
         /** @var list<string> $seenNonces */
@@ -287,6 +293,7 @@ final class ResourceCases
 
                 continue;
             }
+            array_push($submitted, ...CreatedSecrets::submitted($step));
             self::submittedSecrets($step->body ?? null, $always);
             self::submittedSecrets(($step->multipart ?? null) instanceof stdClass ? ($step->multipart->fields ?? null) : null, $always);
             $jarsBefore[$id] = clone $jar;
@@ -347,8 +354,21 @@ final class ResourceCases
                     foreach (self::capture($placeholders, $id, $step, $want, $answer) as $kept) {
                         if (is_string($kept)) {
                             $problems[] = $kept;
-                        } elseif (mb_strlen((string) $kept[0]) >= 4 && ! in_array((string) $kept[0], $capturedLeaks, true)) {
-                            $capturedLeaks[] = (string) $kept[0];
+
+                            continue;
+                        }
+                        [$value, $pointer] = $kept;
+                        if ($pointer === '/secret/value') {
+                            // D160: a created secret is a leak value whatever its length.
+                            foreach (CreatedSecrets::problems($value, $answer, $secrets, $submitted) as $problem) {
+                                $problems[] = "{$id}: created secret {$problem}";
+                            }
+                            $secrets[] = (string) $value;
+                            if ((is_string($value) || mb_strlen((string) $value) >= 4) && ! in_array((string) $value, $capturedLeaks, true)) {
+                                $capturedLeaks[] = (string) $value;
+                            }
+                        } elseif (mb_strlen((string) $value) >= 4 && ! in_array((string) $value, $capturedLeaks, true)) {
+                            $capturedLeaks[] = (string) $value;
                         }
                     }
                 }
@@ -389,10 +409,10 @@ final class ResourceCases
     }
 
     /**
-     * Keeps what `capture` names from `$answer` (D126): each value as a one-item list, or why
-     * nothing could be captured.
+     * Keeps what `capture` names from `$answer` (D126): each value with the pointer it came
+     * from, or why nothing could be captured. Of a created secret only `/secret/value` (D160).
      *
-     * @return list<array{string|int}|string>
+     * @return list<array{string|int, string}|string>
      */
     private static function capture(Placeholders $placeholders, string $id, stdClass $step, stdClass $want, Answer $answer): array
     {
@@ -405,9 +425,8 @@ final class ResourceCases
         $kept = [];
         foreach (get_object_vars($want->capture) as $name => $from) {
             $from = is_string($from) ? $from : '';
-            if ($from === '/secret' || str_starts_with($from, '/secret/')) {
-                // D160: a created secret has checks of its own, not ported yet.
-                throw new MalformedCase("{$id}: this runner does not capture created secrets yet");
+            if (($from === '/secret' || str_starts_with($from, '/secret/')) && $from !== '/secret/value') {
+                throw new MalformedCase("{$id}: of a created secret only /secret/value is captured (D160)");
             }
             $headers = str_starts_with($from, 'header:') ? $answer->header(substr($from, 7)) : [];
             $value = Placeholders::capturedValue($from, $body, $hasBody, $headers);
@@ -417,7 +436,7 @@ final class ResourceCases
                 continue;
             }
             $placeholders->keep((string) $name, $value);
-            $kept[] = [$value];
+            $kept[] = [$value, $from];
         }
 
         return $kept;

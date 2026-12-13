@@ -22,7 +22,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -69,6 +69,16 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'an owner taken from the values' => ['owner-from-values', 'owner-form-calls', 'manager: effects: invitations row 2: team_id 20, expected 10'],
     'an owner form checking the ability first' => ['ability-first', 'owner-form-calls', 'readonly: load-other: status 403, expected 404'],
     'an owner form any actor may create with' => ['no-see', 'owner-form-calls', 'readonly: effects: invitations has an unseeded row 1'],
+    'a cacheable created secret' => ['secret-cacheable', 'created-secret', 'admin: save: header Cache-Control "no-store, private", expected "no-store"'],
+    'a created secret sent back on a load' => ['secret-on-load', 'created-secret', 'admin: open-again: leak: the header `x-last-key` leaks'],
+    'a secret to an actor who may not create' => ['secret-to-readonly', 'created-secret', 'readonly: save: status 200, expected 403'],
+    'a created secret sent back on a keyed load' => ['secret-on-keyed-load', 'created-secret', 'admin: open-keyed: leak: the header `x-last-key` leaks'],
+    'a created secret in a 422 message' => ['secret-in-422', 'created-secret', 'admin: save-blank: leak: the body leaks'],
+    'a reused created secret' => ['secret-reused', 'created-secret', 'admin: save: created secret equals an earlier created secret'],
+    'a created secret made from the name' => ['secret-from-name', 'created-secret', 'admin: save: created secret holds a submitted value'],
+    'a created secret derived from the body' => ['secret-from-body', 'created-secret', 'admin: save-replayed: created secret equals an earlier created secret'],
+    'an Inertia submit creating a secret' => ['inertia-saves-secret', 'created-secret', 'admin: save-inertia: status 303, expected 400'],
+    'a created secret on the detail page' => ['secret-on-detail', 'created-secret', 'admin: detail: leak: the body leaks'],
     'an owner form outside the scope' => ['unscoped', 'owner-form-calls', 'manager: load-other: status 200, expected 404'],
 ]);
 
