@@ -2,26 +2,40 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scopes;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Notifications\Toast;
+use Xite\Xitekit\Core\Notifications\ToastType;
 use Xite\Xitekit\Core\Table\AuditEntry;
 use Xite\Xitekit\Core\Table\Column;
 use Xite\Xitekit\Core\Table\Command;
+use Xite\Xitekit\Core\Table\CommandResponse;
 use Xite\Xitekit\Core\Table\Filter;
+use Xite\Xitekit\Core\Table\RunId;
+use Xite\Xitekit\Core\Table\RunProgress;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
+use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Reveal;
+use Xite\Xitekit\Laravel\Runs;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
@@ -194,4 +208,164 @@ it('reads a bulk run and a run poll in the spec order', function (): void {
     $this->getJson('/_xk/table/notes/actions/runs/'.str_repeat('a', 65), $this->json)->assertNotFound();
     $this->getJson('/_xk/table/plain/actions/runs/run-1', $this->json)->assertNotFound();
     $this->getJson('/_xk/table/notes/actions/runs/run-1')->assertStatus(400);
+});
+
+it('reads a row or global button call in the spec order (D39)', function (): void {
+    $table = Table::make('notes')->column(Column::text('title'))
+        ->command(Command::rowAction('archive', 'Archive'), Command::rowAction('both', 'Both'), Command::globalAction('both', 'Both'))
+        ->command(Command::globalAction('export', 'Export'), Command::rowAction('purge', 'Purge')->can('notes.purge'))
+        ->authorize([]);
+    Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
+        $button = Calls::button($request, $table, $key, '/notes?page=2', $this->scope);
+
+        return ['command' => $button->command->key, 'row' => $button->row?->key->value, 'location' => $button->location];
+    });
+    $url = '/_xk/table/notes/buttons/';
+    $this->postJson($url.'archive', ['rowKey' => 1], ['Accept' => 'application/json'])->assertStatus(400)->assertExactJson(['message' => 'Bad Request']);
+    $this->call('POST', $url.'archive', [], [], [], ['HTTP_X_XITEKIT' => '1', 'CONTENT_TYPE' => 'application/json'], '[1]')->assertStatus(400)->assertExactJson(['message' => 'The command request is invalid.']);
+    $this->call('POST', $url.'archive', [], [], [], ['HTTP_X_XITEKIT' => '1', 'CONTENT_TYPE' => 'application/json'], '{')->assertStatus(400)->assertExactJson(['message' => 'The command request is invalid.']);
+    $this->postJson($url.'archive', ['rowKey' => 1, 'extra' => true], $this->json)->assertOk()->assertExactJson(['command' => 'archive', 'row' => 1, 'location' => '/notes']);
+    $this->postJson($url.'archive', ['rowKey' => 2], $this->json)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->postJson($url.'archive', ['rowKey' => 'a/b'], $this->json)->assertNotFound();
+    $this->postJson($url.'archive', ['rowKey' => null], $this->json)->assertNotFound();
+    $this->postJson($url.'archive', ['return' => '/notes'], $this->json)->assertStatus(422)->assertExactJson(['message' => 'The row key is required.', 'errors' => ['rowKey' => ['The row key is required.']]]);
+    $this->call('POST', $url.'archive', [], [], [], ['HTTP_X_INERTIA' => 'true', 'CONTENT_TYPE' => 'application/json'], '')->assertStatus(303)->assertRedirect('/notes');
+    $this->postJson($url.'both', ['rowKey' => 3, 'return' => '/notes?page=3'], $this->json)->assertOk()->assertExactJson(['command' => 'both', 'row' => 3, 'location' => '/notes?page=3']);
+    $this->postJson($url.'both', ['return' => '/other?page=3'], $this->json)->assertOk()->assertExactJson(['command' => 'both', 'row' => null, 'location' => '/notes']);
+    $this->postJson($url.'export', ['rowKey' => 2], $this->json)->assertOk()->assertExactJson(['command' => 'export', 'row' => null, 'location' => '/notes']);
+    $this->postJson($url.'purge', ['rowKey' => 1], $this->json)->assertNotFound();
+    $this->postJson($url.'nope', ['rowKey' => 1], $this->json)->assertNotFound();
+});
+
+it('answers a button call per client (D40)', function (): void {
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive'))->authorize([]);
+    Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
+        $button = Calls::button($request, $table, $key, '/notes', $this->scope);
+
+        return match ($request->json('as')) {
+            'done' => $button->answer(),
+            'answer' => $button->answer(CommandResponse::make()->redirectTo('/notes/1')),
+            'empty' => $button->answer(CommandResponse::make()),
+            'refuse' => $button->refuse($request, 'Already archived.'),
+            'conflict' => $button->conflict($request, 'Changed meanwhile.'),
+            default => $button->forbidden(),
+        };
+    });
+    $url = '/_xk/table/notes/buttons/archive';
+    $inertia = ['X-Inertia' => 'true', 'Accept' => 'text/html'];
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'done'], $this->json)->assertNoContent();
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'empty'], $this->json)->assertOk()->assertExactJson([]);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'answer'], $this->json)->assertOk()->assertExactJson(['redirect' => '/notes/1']);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'answer'], $inertia)->assertStatus(303)->assertRedirect('/notes/1');
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'done', 'return' => '/notes?sort=title'], $inertia)->assertStatus(303)->assertRedirect('/notes?sort=title');
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'refuse'], $this->json)->assertStatus(422)->assertExactJson(['message' => 'Already archived.', 'errors' => ['archive' => ['Already archived.']]]);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'refuse'], $inertia)->assertStatus(303)->assertRedirect('/notes');
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'conflict'], $this->json)->assertStatus(409)->assertExactJson(['message' => 'Changed meanwhile.']);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'forbid'], $this->json)->assertForbidden()->assertExactJson(['message' => 'This action is unauthorized.']);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'forbid'], $inertia)->assertForbidden()->assertExactJson(['message' => 'This action is unauthorized.']);
+});
+
+it('binds a run to the actor and the login session that started it', function (): void {
+    $session = fn (): Store => new Store('case', new ArraySessionHandler(10));
+    $as = function (Store $store, ?GenericUser $user): Request {
+        $request = Request::create('/');
+        $request->setLaravelSession($store);
+        $request->setUserResolver(fn () => $user);
+
+        return $request;
+    };
+    $alice = new GenericUser(['id' => 1]);
+    $login = $session();
+    $id = Runs::start($as($login, $alice), 'notes', RunProgress::of(1, 2, 1, true));
+    expect($id->value)->toMatch('/^[0-9a-f]{32}$/')
+        ->and(Runs::progress($as($login, $alice), 'notes', $id)?->jsonSerialize())->toBe(['done' => 1, 'total' => 2, 'failed' => 1, 'finished' => true])
+        ->and(Runs::progress($as($login, $alice), 'other', $id))->toBeNull()
+        ->and(Runs::progress($as($login, new GenericUser(['id' => '1'])), 'notes', $id))->toBeNull()
+        ->and(Runs::progress($as($login, new GenericUser(['id' => 2])), 'notes', $id))->toBeNull()
+        ->and(Runs::progress($as($login, null), 'notes', $id))->toBeNull()
+        ->and(Runs::progress($as($session(), $alice), 'notes', $id))->toBeNull()
+        ->and(Runs::owns($as($login, $alice), RunId::of('unknown')))->toBeFalse()
+        ->and(fn () => Runs::start($as($login, null), 'notes', RunProgress::of(0, 0, 0, true)))->toThrow(LogicException::class)
+        ->and(fn () => Runs::update($as($session(), $alice), 'notes', $id, RunProgress::of(2, 2, 0, true)))->toThrow(LogicException::class);
+    foreach (["private-xk.run.{$id->value}" => true, "presence-xk.run.{$id->value}" => false, "xk.run.{$id->value}" => false, "private-xk.run.{$id->value}.x" => false, "private-xk.run.{$id->value}\n" => false, 'private-xk.run.unknown' => false] as $name => $ok) {
+        expect(Runs::ownsChannel($as($login, $alice), $name))->toBe($ok);
+    }
+    expect(Runs::ownsChannel($as($login, new GenericUser(['id' => 2])), "private-xk.run.{$id->value}"))->toBeFalse()
+        ->and(Runs::ownsChannel($as($login, $alice), "private-xk.run.{$id->value}", fn (RunId $run): bool => $run->value !== $id->value))->toBeFalse()
+        ->and(Runs::ownsChannel($as($login, $alice), 'private-xk.run.unknown', function (): bool {
+            throw new LogicException('asked before the binding holds');
+        }))->toBeFalse()
+        ->and(Runs::progress($as($login, new class(['id' => 1]) extends GenericUser {}), 'notes', $id))->toBeNull();
+    Runs::update($as($login, $alice), 'notes', $id, RunProgress::of(2, 2, 0, true));
+    expect(Runs::progress($as($login, $alice), 'notes', $id)?->done)->toBe(2);
+});
+
+it('keeps the newest runs only and forgets them at each sign-in and sign-out (D132)', function (): void {
+    $store = app('session.store');
+    $request = Request::create('/');
+    $request->setLaravelSession($store);
+    $alice = new GenericUser(['id' => 1]);
+    $request->setUserResolver(fn () => $alice);
+    $first = Runs::start($request, 'notes', RunProgress::of(0, 0, 0, true));
+    $ids = [];
+    for ($i = 0; $i < Runs::MAX; $i++) {
+        $ids[] = Runs::start($request, 'notes', RunProgress::of(0, 0, 0, true));
+    }
+    expect(Runs::owns($request, $first))->toBeFalse()->and(Runs::owns($request, $ids[0]))->toBeTrue();
+    Runs::forget($request, $ids[0]);
+    expect(Runs::owns($request, $ids[0]))->toBeFalse()->and(Runs::owns($request, $ids[1]))->toBeTrue();
+    event(new Login('web', $alice, false));
+    expect(Runs::owns($request, $ids[1]))->toBeFalse();
+    $again = Runs::start($request, 'notes', RunProgress::of(0, 0, 0, true));
+    event(new Logout('web', $alice));
+    expect(Runs::owns($request, $again))->toBeFalse();
+});
+
+it('refuses every run channel name but an owned private run channel, no-store (D82)', function (): void {
+    $store = new Store('case', new ArraySessionHandler(10));
+    $alice = new GenericUser(['id' => 1]);
+    $send = function (mixed $name) use ($store, $alice): Response {
+        $request = Request::create('/broadcasting/auth', 'POST', is_string($name) ? ['channel_name' => $name, 'socket_id' => '1.2'] : ['socket_id' => '1.2']);
+        $request->setLaravelSession($store);
+        $request->setUserResolver(fn () => $alice);
+
+        return (new RunChannels)->handle($request, fn () => new JsonResponse(['auth' => 'granted']));
+    };
+    $owner = Request::create('/');
+    $owner->setLaravelSession($store);
+    $owner->setUserResolver(fn () => $alice);
+    $id = Runs::start($owner, 'notes', RunProgress::of(0, 0, 0, true))->value;
+    foreach (["presence-xk.run.{$id}", "private-encrypted-xk.run.{$id}", "xk.run.{$id}", "private-xk.run.{$id}.x", "private-xk.run.{$id} ", 'private-xk.run.unknown', null] as $name) {
+        $answer = $send($name);
+        expect($answer->getStatusCode())->toBe(403)
+            ->and($answer->headers->get('Cache-Control'))->toBe('no-store')
+            ->and($answer->getContent())->toBe('{"message":"This action is unauthorized."}');
+    }
+    foreach (["private-xk.run.{$id}", 'private-xk.notifications.1'] as $name) {
+        $answer = $send($name);
+        expect($answer->getStatusCode())->toBe(200)->and($answer->headers->get('Cache-Control'))->toBe('no-store');
+    }
+});
+
+it('answers button refusals as bare JSON for Inertia visits too', function (): void {
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive'))->authorize([]);
+    Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
+        $button = Calls::button($request, $table, $key, '/notes', $this->scope);
+
+        return match ($request->json('as')) {
+            'toast' => $button->answer(CommandResponse::make()->notify(Toast::make('done', ToastType::Success, 'Done.'))),
+            'conflict' => $button->conflict($request, 'Changed meanwhile.'),
+            default => $button->notFound(),
+        };
+    });
+    $url = '/_xk/table/notes/buttons/archive';
+    $inertia = ['X-Inertia' => 'true', 'Accept' => 'text/html'];
+    $this->postJson($url, ['rowKey' => 2], $inertia)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'gone'], $inertia)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'conflict'], $inertia)->assertStatus(303)->assertRedirect('/notes');
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'toast'], $inertia)->assertStatus(500);
+    $this->postJson($url, ['rowKey' => 1, 'as' => 'toast'], $this->json)->assertOk()->assertJsonPath('notify.0.message', 'Done.');
+    foreach ([[1], ['k' => 1], true, 1.5, '', str_repeat('a', 192)] as $rowKey) {
+        $this->postJson($url, ['rowKey' => $rowKey], $this->json)->assertNotFound();
+    }
 });

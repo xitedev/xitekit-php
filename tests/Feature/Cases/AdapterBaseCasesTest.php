@@ -229,3 +229,47 @@ it('ends only the signing-out actor session', function (): void {
         ->and(json_decode(Requests::send($who, $jars['manager'], null, $app->origin())->body)->id)->toBeNull()
         ->and(json_decode(Requests::send($who, $jars['admin'], null, $app->origin())->body)->id)->toBe(1);
 });
+
+it('runs `as` steps only as another actor of their own, captured names after them (D151)', function (): void {
+    $steps = fn (Closure $edit) => editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request) use ($edit): void {
+        $edit($request->steps);
+    }));
+    $named = static fn (array $steps, string $id): stdClass => array_find($steps, static fn (stdClass $step): bool => $step->id === $id);
+    $runningActor = $steps(function (array $steps) use ($named): void {
+        $named($steps, 'peer-run')->as = 'manager';
+    });
+    $withRestart = $steps(function (array $steps) use ($named): void {
+        $named($steps, 'peer-run')->restart = true;
+    });
+    $usedBefore = $steps(function (array $steps) use ($named): void {
+        $named($steps, 'run-poll-unknown')->url = '/_xk/table/items/actions/runs/{{peerRun}}';
+    });
+    $notActor = $steps(function (array $steps) use ($named): void {
+        $named($steps, 'peer-run')->as = 7;
+    });
+    $withAt = $steps(function (array $steps) use ($named): void {
+        $named($steps, 'peer-run')->at = 0;
+    });
+    $secret = editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/expected.manager.protocol.json", function (stdClass $expected): void {
+        $expected->steps[4]->capture = (object) ['run' => '/secret/value'];
+    }));
+    foreach ([$runningActor, $withRestart, $usedBefore, $notActor, $withAt, $secret] as $dir) {
+        expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
+    }
+    $ownCapture = editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/expected.manager.protocol.json", function (stdClass $expected): void {
+        $expected->steps[4]->capture = (object) ['peerRun' => '/runId'];
+    }));
+    expect(fn () => ResourceCases::problems(new CaseApp, $ownCapture))->toThrow(MalformedCase::class);
+});
+
+it('captures from a passing step only, and scans later answers for what it captured (D126)', function (): void {
+    $failed = editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/expected.manager.protocol.json", function (stdClass $expected): void {
+        $expected->steps[4]->status = 201;
+    }));
+    $nothing = editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/expected.manager.protocol.json", function (stdClass $expected): void {
+        $expected->steps[4]->capture = (object) ['run' => '/nothing'];
+    }));
+    expect(ResourceCases::problems(new CaseApp, $failed))->toContain('manager: run: nothing captured from a failed step')
+        ->and(ResourceCases::problems(new CaseApp, $nothing))->toContain('manager: run: nothing to capture as run at /nothing')
+        ->and(implode("\n", ResourceCases::problems(new CaseApp('polls-name-run'), adapterCase('action-per-row-policy'))))->toContain('manager: run-poll: leak:');
+});

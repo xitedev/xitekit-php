@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection']);
+})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy']);
 
 it('catches a table fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), tableCase($name))))->toContain($problem);
@@ -48,5 +48,9 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'a reorder past the scope' => ['reorders-unscoped', 'reorder-policy', 'manager: effects: items row 3'],
     'a run without the right' => ['runs-without-right', 'locked-selection', 'readonly: run-forged: status 200, expected 403'],
     'a run over keys the body names' => ['runs-sent-keys', 'locked-selection', 'admin: effects: items row 3'],
+    'a row command outside the scope' => ['buttons-unscoped', 'action-per-row-policy', 'manager: publish-foreign: status 204, expected 404'],
+    'a row command without its row policy' => ['buttons-row-unchecked', 'action-per-row-policy', 'manager: publish-published: status 204, expected 403'],
+    'a run poll of another actor or session' => ['runs-unbound', 'action-per-row-policy', 'manager: run-poll-peer: status 200, expected 404'],
+    'a run channel of another actor or session' => ['channels-unbound', 'action-per-row-policy', 'manager: run-channel-peer: status 200, expected 403'],
     'a reveal outside the scope' => ['unscoped', 'reveal-audit', 'manager: foreign-row: status 200, expected 404'],
 ]);

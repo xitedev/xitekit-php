@@ -43,3 +43,11 @@ it('offers a bulk action only when its gate passes', function (): void {
         ->and($table->hasBulkActions())->toBeTrue()
         ->and(Table::make('x')->column(Column::text('a'))->hasBulkActions())->toBeFalse();
 });
+
+it('reads a run id only from the exact private run channel name', function (): void {
+    expect(RunId::fromChannel('private-xk.run.run-1')?->value)->toBe('run-1')
+        ->and(RunId::of('run-1')->channel())->toBe('private-xk.run.run-1');
+    foreach (['presence-xk.run.run-1', 'xk.run.run-1', 'private-xk.run.run-1.x', "private-xk.run.run-1\n", 'private-xk.run.', 'private-xk.runs.run-1', 'private-encrypted-xk.run.run-1'] as $name) {
+        expect(RunId::fromChannel($name))->toBeNull();
+    }
+});

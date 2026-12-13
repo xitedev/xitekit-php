@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel;
 
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use JsonException;
+use stdClass;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scope;
+use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Table\ButtonRefusal;
 use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\Table\ReorderRequest;
 use Xite\Xitekit\Core\Table\RevealRequest;
@@ -19,6 +24,7 @@ use Xite\Xitekit\Core\Table\RunId;
 use Xite\Xitekit\Core\Table\RunRequest;
 use Xite\Xitekit\Core\Table\SelectionRequest;
 use Xite\Xitekit\Core\Table\Table;
+use Xite\Xitekit\Core\ValidationError;
 
 /**
  * The request readers of the table calls under the protocol prefix, each in the spec's order
@@ -108,6 +114,63 @@ final class Calls
         }
 
         return Reveal::of($reveal, Records::reach($scope, $reveal->key));
+    }
+
+    /**
+     * The call `POST {endpoint}/buttons/{key}` of a row or global `action` command (D39), in
+     * this order: a document request (neither `X-Inertia: true` nor `X-Xitekit: 1`, D48) is
+     * `400`; a body that is not a JSON object is `400` (an empty body reads as `{}`; only
+     * `rowKey` and `return` are read); then {@see Table::buttonCall()} (`404`, or `422` under
+     * `rowKey` when only a row command has the key and the body names no row); a `rowKey` that
+     * is not a key names no row (`404`); then the row of a row command through the actor's
+     * scope (`404` alike). A global command never asks the scope. `$page` is the table page
+     * (a `localHref`), where an Inertia visit lands with the body's `return` (D40). Pass the
+     * table as declared for the resource, whatever this actor may do: the handler checks the
+     * command's ability and row policy against the reached row (`403`), so a row outside the
+     * scope stays a `404` for an actor without the ability too.
+     *
+     * @param  Scope<T>  $scope
+     * @return Button<T>
+     *
+     * @template T
+     */
+    public static function button(Request $request, Table $table, string $key, string $page, Scope $scope): Button
+    {
+        $client = Client::of($request);
+        if ($client === Client::Document) {
+            throw new BadRequestHttpException('Bad Request');
+        }
+        // A page that is not a `localHref` is the app's mistake: fail before the body is read.
+        Href::landing($page, null);
+        $content = $request->getContent();
+        $body = $content === '' ? new stdClass : self::body($request, 'The command request is invalid.');
+        if (! $body instanceof stdClass) {
+            throw new BadRequestHttpException('The command request is invalid.');
+        }
+        $location = Href::landing($page, is_string($body->return ?? null) ? $body->return : null);
+        $hasRowKey = property_exists($body, 'rowKey');
+        $call = $table->buttonCall($key, $hasRowKey);
+        if ($call === ButtonRefusal::RowKeyMissing) {
+            if ($client === Client::Inertia) {
+                throw new HttpResponseException(PageFormAnswers::back($request, $location, [$key => 'The row key is required.']));
+            }
+            throw new HttpResponseException(new JsonResponse(ValidationError::of('rowKey', 'The row key is required.')->message('The row key is required.'), 422));
+        }
+        if ($call === ButtonRefusal::NotFound) {
+            throw new NotFoundHttpException;
+        }
+        if (! $call->forRow) {
+            /** @var Button<T> $global */
+            $global = new Button($call->command, null, $location, $client);
+
+            return $global;
+        }
+        $rowKey = $body->rowKey;
+        if ((! is_int($rowKey) && ! is_string($rowKey)) || Key::problem($rowKey) !== null) {
+            throw new NotFoundHttpException;
+        }
+
+        return new Button($call->command, Records::reach($scope, Key::of($rowKey)), $location, $client);
     }
 
     /**

@@ -167,6 +167,21 @@ README.
   `404`, body `400`) and `Calls::runId()`. The workbench moves rows in the actor's scope and runs
   over the stored selection only: `access/reorder-invalid`, `reorder-policy` and
   `locked-selection` pass.
+- Resources and scoping part c2 (XIT-536): row and global `action` calls (D39, D40):
+  `Table::buttonCall()` (`ButtonCall`, `ButtonRefusal`), `Core\Table\CommandResponse`,
+  `Href::landing()` (never the `Referer`), `Laravel\Calls::button()` (document `400`, body
+  `400`, `404`, `422` under `rowKey`, row through the scope `404`) and `Laravel\Button`
+  (`answer`, `refuse`, `conflict`, `forbidden`, `notFound` per client). `Laravel\Runs` keeps
+  bulk runs bound to the actor and the login session (at most 32, forgotten at each sign-in and
+  sign-out; polls and the `private-xk.run.{id}` channel refuse everyone else, D82, D132), and
+  the route middleware `xitekit.run-channels` checks the wire channel name before Laravel's
+  broadcaster strips its prefix (`403` and `no-store`); `RunId::fromChannel()`. The case runner sends `as`
+  steps (D151: another actor in a login session of its own, its answers never scanned for the
+  running actor) and `capture` (D126: captured values of 4 or more characters are leak values
+  of later answers; nothing is captured from a failed step). `access/action-per-row-policy`
+  passes. Toasts of an Inertia command call are refused until the adapter flashes them (PHP-8);
+  `Button` has no throttled answer yet (a `ThrottleRequestsException` on a JSON call is the
+  `429` of D50).
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

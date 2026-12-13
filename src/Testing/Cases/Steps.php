@@ -13,10 +13,10 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture'];
 
     /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['capture', 'file', 'pageTitle', 'setCookies', 'rememberDevice', 'temporaryLocation'];
+    private const array LATER = ['file', 'pageTitle', 'setCookies', 'rememberDevice', 'temporaryLocation'];
 
     private function __construct() {}
 

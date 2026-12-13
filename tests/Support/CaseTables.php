@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
+use ArrayObject;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\InvalidTableQuery;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\Records;
+use Xite\Xitekit\Laravel\Runs;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -69,7 +71,13 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  */
 final readonly class CaseTables
 {
-    public function __construct(private CaseApp $app, private ResourceCase $case, private ?string $control) {}
+    /** @var ArrayObject<string, RunProgress> every run of the workbench by id, for the `runs-unbound` control */
+    private ArrayObject $everyonesRuns;
+
+    public function __construct(private CaseApp $app, private ResourceCase $case, private ?string $control)
+    {
+        $this->everyonesRuns = new ArrayObject;
+    }
 
     public function register(): void
     {
@@ -81,6 +89,11 @@ final readonly class CaseTables
         Route::middleware(['web', 'auth'])->post($endpoint.'/actions/{key}', fn (Request $request, string $key): Response => $this->run($request, $key));
         Route::middleware(['web', 'auth'])->get($endpoint.'/actions/runs/{run}', fn (Request $request, string $run): Response => $this->poll($request, $run));
         Route::middleware(['web', 'auth'])->post($endpoint.'/reveal', fn (Request $request): Response => $this->reveal($request));
+        Route::middleware(['web', 'auth'])->post($endpoint.'/buttons/{key}', fn (Request $request, string $key): Response => $this->button($request, $key));
+        $auth = $this->case->input->realtime->auth ?? null;
+        if (is_string($auth)) {
+            Route::middleware(['web', 'auth'])->post($auth, fn (Request $request): Response => $this->channel($request));
+        }
     }
 
     private function spec(): stdClass
@@ -871,31 +884,83 @@ final readonly class CaseTables
             $this->app->scoped($this->case->input, $actor)->where($keyColumn, $reached->key->value)->update((array) $spec->effect->set);
         }
         // A foreground run, also when `background` was asked for: it is over before the answer.
-        $id = RunId::random();
         $progress = RunProgress::of(count($rows) - $failed, count($rows), $failed, true);
-        $request->session()->put(self::runKey($table->id, $actor, $id), $progress->jsonSerialize());
+        $id = Runs::start($request, $table->id, $progress);
+        $this->everyonesRuns[$id->value] = $progress;
 
         return new JsonResponse($run->inBackground() ? RunStarted::background($id) : RunStarted::finished($id, $progress));
     }
 
-    /** The session key of a run: by table id, actor and run id, in the login session that started it. */
-    private static function runKey(string $table, CaseActor $actor, RunId $id): string
-    {
-        return '_case_runs.'.$table.'.'.$actor->nameInCase.'.'.$id->value;
-    }
-
-    /** `GET {endpoint}/actions/runs/{runId}`: only a run of this table started in this login session. */
+    /** `GET {endpoint}/actions/runs/{runId}`: only a run of this table this actor started in this login session. */
     private function poll(Request $request, string $run): Response
     {
         $actor = $this->actor($request);
         $id = Calls::runId($request, $this->table($actor, [], true), $run);
-        $p = $request->session()->get(self::runKey((string) $this->spec()->id, $actor, $id));
-        if (! is_array($p)) {
+        $progress = $this->control === 'runs-unbound'
+            ? ($this->everyonesRuns[$id->value] ?? null)
+            : Runs::progress($request, (string) $this->spec()->id, $id);
+        if ($progress === null) {
             abort(404);
         }
-        $answer = new JsonResponse(RunProgress::of($p['done'], $p['total'], $p['failed'], $p['finished']));
 
-        return ExactHeaderBag::cacheControl($answer, 'no-store');
+        $answer = ExactHeaderBag::cacheControl(new JsonResponse($progress), 'no-store');
+        if ($this->control === 'polls-name-run') {
+            $answer->headers->set('X-Case-Run', $id->value);
+        }
+
+        return $answer;
+    }
+
+    /**
+     * `POST {realtime.auth}`: the Pusher-style channel authorization of a run channel (D82),
+     * only for the actor and login session that started the run; a bare `403` for every other
+     * name. Both answers are `no-store`.
+     */
+    private function channel(Request $request): Response
+    {
+        $name = $request->json('channel_name');
+        $socket = $request->json('socket_id');
+        $allowed = is_string($name) && is_string($socket) && ($this->control === 'channels-unbound'
+            ? RunId::fromChannel($name) !== null
+            : Runs::ownsChannel($request, $name));
+        if (! $allowed) {
+            return ExactHeaderBag::cacheControl(new JsonResponse(['message' => 'This action is unauthorized.'], 403), 'no-store');
+        }
+        // A synthetic signature: the case checks who is authorized, not the broadcaster's math.
+        $signature = hash_hmac('sha256', $socket.':'.$name, 'case-broadcast-key');
+
+        return ExactHeaderBag::cacheControl(new JsonResponse(['auth' => 'case-key:'.$signature]), 'no-store');
+    }
+
+    /**
+     * `POST {endpoint}/buttons/{key}`: against the declared table, the row through the scope
+     * (`404`), then the command's ability and its row policy on the reached row (`403`), then
+     * the effect through the scoped query (`204`).
+     */
+    private function button(Request $request, string $key): Response
+    {
+        $actor = $this->actor($request);
+        $scope = $this->control === 'buttons-unscoped'
+            ? BuilderScope::over(fn () => DB::connection(CaseApp::CONNECTION)->table((string) $this->case->input->resource->table), (string) $this->case->input->resource->key)
+            : $this->scope($actor);
+        $button = Calls::button($request, $this->table($actor, [], true), $key, (string) $this->spec()->url, $scope);
+        $spec = array_find($this->spec()->commands ?? [], static fn (stdClass $command): bool => $command->key === $button->command->key)
+            ?? throw new LogicException('an offered command the case does not declare');
+        if (is_string($spec->ability ?? null) && ! $this->can($actor, $spec->ability)) {
+            $button->forbidden();
+        }
+        $row = $button->row ?? throw new LogicException('the workbench declares row commands only');
+        $record = array_map(static fn (mixed $value): int|string|null => is_int($value) || is_string($value) ? $value : null, (array) $row->record);
+        if ($this->control !== 'buttons-row-unchecked' && ! $this->rowAllows($button->command->key, $record)) {
+            $button->forbidden();
+        }
+        $keyColumn = (string) $this->case->input->resource->key;
+        $query = $this->control === 'buttons-unscoped'
+            ? DB::connection(CaseApp::CONNECTION)->table((string) $this->case->input->resource->table)
+            : $this->app->scoped($this->case->input, $actor);
+        $query->where($keyColumn, $row->key->value)->update((array) $spec->effect->set);
+
+        return $button->answer();
     }
 
     /**
