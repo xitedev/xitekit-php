@@ -242,6 +242,83 @@ final class Form implements JsonSerializable
         return $this->fields;
     }
 
+    /**
+     * A copy with `$field` in place of the field of the same name.
+     *
+     * @internal
+     */
+    public function withFieldReplaced(Field $field): self
+    {
+        $copy = clone $this;
+        $copy->fields = array_map(static fn (Field $own): Field => $own->name === $field->name ? $field : $own, $this->fields);
+
+        return $copy;
+    }
+
+    /**
+     * The visible fields among `$names`, in form order, as the form sends them to this actor:
+     * gated children left out (D121, D122), keys naming hidden inputs stripped, `fillFrom`
+     * sources hidden by displayIf dropped (D73).
+     *
+     * @internal
+     *
+     * @param  list<string>  $names
+     * @return list<Field>
+     *
+     * @throws UnresolvedPermission
+     */
+    public function sentFieldsNamed(array $names): array
+    {
+        $hidden = $this->hiddenNames();
+        $sends = static fn (string $name): bool => self::sends($hidden, $name);
+        $invisible = array_map(
+            static fn (Field $field): string => $field->name,
+            array_values(array_filter($this->fields, static fn (Field $field): bool => $field->get('visible') === false)),
+        );
+        $fields = [];
+        foreach ($this->fields as $field) {
+            if (! in_array($field->name, $names, true) || ! $field->isVisible()) {
+                continue;
+            }
+            $settled = Nested::settle($field);
+            if ($settled === null) {
+                continue;
+            }
+            $fields[] = self::dropFillSources(self::strip($settled, $sends), static fn (string $source): bool => in_array($source, $invisible, true));
+        }
+
+        return $fields;
+    }
+
+    /**
+     * The async select whose source is `$options`, when the actor is sent it unmasked and shown:
+     * the only field an options call of that name may serve (D42); null answers 404.
+     */
+    public function optionsField(string $options): ?Field
+    {
+        foreach ($this->fields as $field) {
+            $source = $field->get('source');
+            if ($field->type === FieldType::AsyncSelect && is_array($source) && ($source['options'] ?? null) === $options
+                && $field->isVisible() && $field->get('visible') !== false && ! $field->isMasked()) {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
+    /** The file or media gallery `$name` when the actor is sent it and it is shown (D69); else null. */
+    public function uploadField(string $name): ?Field
+    {
+        foreach ($this->fields as $field) {
+            if ($field->name === $name && $field->isUpload() && $field->isVisible() && $field->get('visible') !== false) {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
     public function fieldNamed(string $name): ?Field
     {
         foreach ($this->fields as $field) {

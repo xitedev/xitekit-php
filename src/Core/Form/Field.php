@@ -24,6 +24,7 @@ use Xite\Xitekit\Core\SelectOption;
 use Xite\Xitekit\Core\Table\Search;
 use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\Validate;
+use Xite\Xitekit\Core\ValidationError;
 
 /**
  * One form field (`field.schema.json`, §8.15). Setters check their argument and refuse a key
@@ -1022,6 +1023,65 @@ final class Field
     public function isUpload(): bool
     {
         return $this->type === FieldType::File || $this->type === FieldType::MediaGallery;
+    }
+
+    /**
+     * D60: a submitted `tags` or `text_list` value cleaned for saving: items trimmed, empty ones
+     * dropped, tags without repeats; errors under `name.index` for an item that is no text,
+     * holds a control character, is longer than 255 characters or (closed tags) is not offered,
+     * and under the name for a list that is no list or is too long. Null or absent is `[]`.
+     *
+     * @return list<string>
+     *
+     * @throws ValidationError
+     */
+    public function stringList(mixed $value, ?string $key = null): array
+    {
+        $name = $key ?? $this->name;
+        if ($value === null) {
+            return [];
+        }
+        if (! is_array($value) || ! array_is_list($value)) {
+            throw ValidationError::of($name, 'Must be a list of texts.');
+        }
+        if (count($value) > self::MAX_STRING_LIST_ITEMS) {
+            throw ValidationError::of($name, 'At most '.self::MAX_STRING_LIST_ITEMS.' items.');
+        }
+        $tags = $this->type === FieldType::Tags;
+        $closed = $tags && ($this->wire['allowCreate'] ?? null) === false;
+        $suggestions = $this->wire['suggestions'] ?? [];
+        assert(is_array($suggestions));
+        $errors = new ValidationError;
+        $cleaned = [];
+        foreach ($value as $index => $item) {
+            $itemKey = "{$name}.{$index}";
+            if (! is_string($item) || ! Text::isUtf8($item)) {
+                $errors->error($itemKey, 'Must be a text.');
+
+                continue;
+            }
+            $text = Text::trim($item);
+            if (Text::hasControl($text)) {
+                $errors->error($itemKey, 'Must not hold control characters.');
+            } elseif (Text::length($text) > self::MAX_STRING_LIST_ITEM) {
+                $errors->error($itemKey, 'At most '.self::MAX_STRING_LIST_ITEM.' characters.');
+            } elseif ($text === '') {
+                continue;
+            } elseif ($closed && ! in_array($text, $suggestions, true)) {
+                $errors->error($itemKey, 'Is not one of the offered labels.');
+            } elseif (! $tags || ! in_array($text, $cleaned, true)) {
+                $cleaned[] = $text;
+            }
+        }
+        $max = $this->wire['maxItems'] ?? null;
+        if (is_int($max) && count($cleaned) > $max) {
+            $errors->error($name, $max === 1 ? 'At most 1 item.' : "At most {$max} items.");
+        }
+        if (! $errors->isEmpty()) {
+            throw $errors;
+        }
+
+        return $cleaned;
     }
 
     /** @return list<self> the children of a group or repeater */

@@ -374,4 +374,66 @@ final class Nested
             static fn (Field $child): bool => $child->isVisible() && (! $child->isNested() || self::sendsAChild($child)),
         );
     }
+
+    /**
+     * The value a save keeps for `$field` from `$sent` over `$stored` (D121, D122): a group
+     * takes each child it writes from the sent object and keeps the stored value of the rest; a
+     * repeater is replaced row by row with its known children; a translatable value (D71)
+     * merges its listed locales over the stored ones.
+     */
+    public static function savedValue(Field $field, mixed $sent, mixed $stored): mixed
+    {
+        if ($field->type === FieldType::Group) {
+            $sentObject = self::object($sent) ?? [];
+            $storedObject = self::object($stored);
+            $merged = new stdClass;
+            foreach ($field->children() as $child) {
+                $storedChild = $storedObject[$child->name] ?? null;
+                $hasStored = $storedObject !== null && array_key_exists($child->name, $storedObject);
+                if (array_key_exists($child->name, $sentObject) && $child->isWritten()) {
+                    $merged->{$child->name} = self::savedValue($child, $sentObject[$child->name], $storedChild);
+                } elseif ($hasStored) {
+                    $merged->{$child->name} = $storedChild;
+                }
+            }
+
+            return $merged;
+        }
+        if ($field->type === FieldType::Repeater && is_array($sent) && array_is_list($sent)) {
+            return array_map(static function (mixed $row) use ($field): mixed {
+                $object = self::object($row);
+                if ($object === null) {
+                    return $row;
+                }
+                $kept = new stdClass;
+                foreach ($field->children() as $child) {
+                    if (array_key_exists($child->name, $object)) {
+                        $kept->{$child->name} = self::savedValue($child, $object[$child->name], null);
+                    }
+                }
+
+                return $kept;
+            }, $sent);
+        }
+
+        return Translations::merged($field, $sent, $stored) ?? $sent;
+    }
+
+    /**
+     * A stored or patched value as this actor may see it: a group or repeater keeps only the
+     * children it is sent (D121); null when the field sends nothing.
+     *
+     * @return array{mixed}|null the value in a one-item tuple, so a null value stays apart
+     *
+     * @throws UnresolvedPermission
+     */
+    public static function visibleValue(Field $field, mixed $value): ?array
+    {
+        if (! $field->isNested()) {
+            return [$value];
+        }
+        $settled = self::settle($field);
+
+        return $settled === null ? null : [self::sentValue($settled, $value)];
+    }
 }
