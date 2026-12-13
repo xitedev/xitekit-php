@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Testing\Cases\Jar;
+use Xite\Xitekit\Testing\Cases\MalformedCase;
 use Xite\Xitekit\Testing\Cases\Requests;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 use Xite\Xitekit\Testing\Cases\ResourceCases;
@@ -21,7 +22,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -62,6 +63,13 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'a generator slugging a missing input' => ['generator-blank-slug', 'generate-scope', 'admin: gen-code-blank: status 200, expected 422'],
     'a unique suffix counting past the scope' => ['generator-unique-unscoped', 'generate-scope', 'manager: gen-code: body'],
     'a unique suffix counting the record itself' => ['generator-unique-self', 'generate-scope', 'admin: gen-code-self: body'],
+    'an owner checked on the load only' => ['owner-load-only', 'owner-form-calls', 'manager: options-other: status 200, expected 404'],
+    'an owner named by a non-canonical id' => ['owner-any-form', 'owner-form-calls', 'manager: save-leading-zero: status 200, expected 404'],
+    'an owner out of reach told apart' => ['tells-owners', 'owner-form-calls', 'manager: save-unknown: answers unlike load-other (the body)'],
+    'an owner taken from the values' => ['owner-from-values', 'owner-form-calls', 'manager: effects: invitations row 2: team_id 20, expected 10'],
+    'an owner form checking the ability first' => ['ability-first', 'owner-form-calls', 'readonly: load-other: status 403, expected 404'],
+    'an owner form any actor may create with' => ['no-see', 'owner-form-calls', 'readonly: effects: invitations has an unseeded row 1'],
+    'an owner form outside the scope' => ['unscoped', 'owner-form-calls', 'manager: load-other: status 200, expected 404'],
 ]);
 
 it('requires a required field the save writes even when the body leaves it out', function (): void {
@@ -76,4 +84,23 @@ it('requires a required field the save writes even when the body leaves it out',
         'body' => (object) ['values' => (object) ['status' => 'published'], 'updatedAt' => '2026-12-01T09:00:00Z']], $jar, null, $app->origin());
     expect($answer->status)->toBe(422)
         ->and(json_decode($answer->body, true)['errors'])->toBe(['discount_note' => ['Discount note is required.']]);
+});
+
+it('requires a required field of an owner form save left out of the body', function (): void {
+    $case = ResourceCase::load(formCase('owner-form-calls'));
+    $app = new CaseApp;
+    $app->start($case);
+    $jar = new Jar;
+    foreach ($app->signIn($case, $case->actor('manager')) as $answer) {
+        $jar->take($answer->header('Set-Cookie'));
+    }
+    $answer = Requests::send((object) ['method' => 'POST', 'url' => '/_xk/form/admin.invitations.form/10', 'body' => (object) ['values' => new stdClass]], $jar, null, $app->origin());
+    expect($answer->status)->toBe(422)
+        ->and(json_decode($answer->body, true)['errors'])->toBe(['email' => ['Email is required.']])
+        ->and($app->tableRows('invitations', ['id']))->toBe([]);
+});
+
+it('sends multipart on POST steps only', function (): void {
+    expect(fn () => Requests::send((object) ['method' => 'PUT', 'url' => '/x', 'multipart' => (object) ['parts' => [(object) ['name' => 'file', 'filename' => 'a.png', 'kind' => 'png']]]], new Jar, null, 'http://localhost'))
+        ->toThrow(MalformedCase::class);
 });

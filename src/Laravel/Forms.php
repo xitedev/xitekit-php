@@ -78,6 +78,27 @@ final class Forms
     }
 
     /**
+     * The owner of an owner-scoped form (D95, D147): its endpoint `/_xk/form/{form}/{owner}`
+     * names the owner (a team, a tenant) the created record belongs to. Call it first in EVERY
+     * call of the form (load, options, resolve, validate, generate, upload, save), before the
+     * form's ability: the `X-Xitekit` header (`400`), then route parameter `$param` through
+     * `$owners` (`404`, for a malformed id such as `010` or `1e1` too, so an actor without the
+     * ability cannot tell owners apart). Store the reached owner's key; never take the owner
+     * from the values or the query.
+     *
+     * @param  Scope<T>  $owners  the owners the actor may create for
+     * @return Reached<T>
+     *
+     * @template T
+     */
+    public static function owner(Request $request, string $param, Scope $owners): Reached
+    {
+        self::requireHeader($request);
+
+        return Records::reachParam($request, $param, $owners);
+    }
+
+    /**
      * `GET {endpoint}/options/{name}?..&key=` of an edit form (D94, D102): the record of a sent
      * `key` through the scope (`404`, also for a malformed or repeated one). Then check the
      * form's ability (`403`), then `Form::optionsField()` (`404`, after the ability so an actor
@@ -203,6 +224,17 @@ final class Forms
         $generate = self::read($request, GenerateRequest::read(...), 'The generate request is invalid.');
 
         return [$generate, $generate->key === null ? null : Records::reach($scope, $generate->key)];
+    }
+
+    /** {@see generate()} for a form that cannot edit a record: a sent `key` names nothing (`404`). */
+    public static function generateCreate(Request $request): GenerateRequest
+    {
+        $generate = self::read($request, GenerateRequest::read(...), 'The generate request is invalid.');
+        if ($generate->key !== null) {
+            throw new NotFoundHttpException;
+        }
+
+        return $generate;
     }
 
     /** The `422` of a generate call without its input (D146): exactly `{errors}` under `$input`. */
