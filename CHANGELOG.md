@@ -296,6 +296,16 @@ README.
   refuses every unusable token. `consume()` takes them once, inside the save, and puts back what
   it took when one is gone. `prune()` deletes stale temporary files. The runner hands multipart
   parts over as Laravel uploaded files. upload-token passes, with its fault controls.
+- Media part b (XIT-539): `Laravel\Media` (D130, D164, D214–D220): `answer()` serves a stored
+  file after the access decision with its stored type exactly (no added charset), `nosniff`,
+  the sandbox CSP, `Cross-Origin-Resource-Policy: same-origin`, exactly `no-store`, and
+  `Content-Disposition: attachment` for anything but raster images; one satisfiable `Range` on a
+  `GET` without `If-Range` answers 206 with `Content-Range`, any other the whole file; `HEAD`
+  sends the same headers. `notFound()` is the one bare 404 of every refusal.
+  `contentDisposition()` keeps a name from breaking out of the header. `SecurityHeaders` keeps a
+  served file's sandbox CSP alone. `Column::media()` takes an optional display. The runner checks
+  `file` bodies, served ranges and 416s, and media refusals as bare same-bytes 404s.
+  media-access and media-cells pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

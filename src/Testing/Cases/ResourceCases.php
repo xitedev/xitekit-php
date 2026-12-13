@@ -42,16 +42,10 @@ final class ResourceCases
     private const array PAIR_REFUSED_KEYS = ['at', 'restart', 'as', 'becomes', 'anonymous', 'csrf', 'jarFrom', 'body', 'multipart'];
 
     /**
-     * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
-     * cases break instead of passing without them.
-     */
-    private const array LATER_SUBJECTS = ['media'];
-
-    /**
      * D95, D99: subjects whose `404`s of URLs that differ only in their last segment (an owner,
      * a record) answer the same bytes.
      */
-    private const array SAME_404_SUBJECTS = ['dashboard', 'detail'];
+    private const array SAME_404_SUBJECTS = ['dashboard', 'detail', 'media'];
 
     private function __construct() {}
 
@@ -65,9 +59,6 @@ final class ResourceCases
     {
         CaseFiles::assertValid($backend, $dir);
         $case = ResourceCase::load($dir);
-        if (in_array($case->case->subject ?? null, self::LATER_SUBJECTS, true)) {
-            throw new MalformedCase("{$case->id}: this runner does not check `{$case->case->subject}` cases yet");
-        }
         $problems = [];
         $before = Carbon::getTestNow();
         try {
@@ -431,6 +422,10 @@ final class ResourceCases
                 foreach (self::bareRefusalProblems($answer) as $problem) {
                     $problems[] = "{$id}: a refusal is not bare: {$problem}";
                 }
+            }
+            // D130: a media refusal is bare: no body and no type, whatever the cause.
+            if ($subject === 'media' && ($want->status ?? null) === 404 && ($answer->body !== '' || $answer->header('Content-Type') !== [])) {
+                $problems[] = sprintf('%s: a media 404 answers %s %s, not a bare 404', $id, JsonValue::show($answer->header('Content-Type')[0] ?? null), JsonValue::show(mb_substr($answer->body, 0, 120)));
             }
             // D151: another actor's answer joins none of the running actor's groups and is
             // never scanned for the running actor's leaks.

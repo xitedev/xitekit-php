@@ -17,6 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Access\Scope;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Money\Money;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Phone;
@@ -203,8 +204,13 @@ final readonly class CaseTables
                     ($column->many ?? false) === true => Column::relationMany($name, self::manyLimit($column)),
                     default => Column::relation($name),
                 },
+                // D165 item 2: only with `media.see` too; the column's own `see` gates it below.
+                'media' => $this->mediaSee($actor) ? Column::media($name) : null,
                 default => throw new LogicException("the workbench builds no `{$column->type}` columns yet"),
             };
+            if ($built === null) {
+                continue;
+            }
             if (is_string($column->title ?? null)) {
                 $built->title($column->title);
             }
@@ -646,6 +652,14 @@ final readonly class CaseTables
             if (! in_array($name, $sent, true) || in_array($column->type, ['actions', 'drag_handle'], true)) {
                 continue;
             }
+            if ($column->type === 'media') {
+                $cell = $this->mediaCell($key);
+                if ($cell !== null) {
+                    $row->cell($name, $cell);
+                }
+
+                continue;
+            }
             if ($column->type === 'relation') {
                 $cell = $this->relationCell($column, $actor, $key, $record);
                 if ($cell !== null) {
@@ -664,6 +678,24 @@ final readonly class CaseTables
         }
 
         return $row;
+    }
+
+    /** D165 item 2: whether the actor holds the case's `media.see` (control `blocks-unfiltered`: always). */
+    private function mediaSee(CaseActor $actor): bool
+    {
+        return $this->control === 'blocks-unfiltered' || $this->can($actor, $this->case->input->media->see ?? null);
+    }
+
+    /** D165 item 2: the row's own media in id order at the checked endpoint; none is no cell. */
+    private function mediaCell(int $key): ?Cell
+    {
+        $media = $this->case->input->media;
+        $items = [];
+        foreach (DB::connection(CaseApp::CONNECTION)->table((string) $media->table)->where((string) $media->foreignKey, $key)->orderBy('id')->get() as $file) {
+            $items[] = Media::of((int) $file->id, str_replace('{id}', (string) $file->id, (string) $media->url), null, (string) $file->name, (string) $file->mime);
+        }
+
+        return $items === [] ? null : Cell::empty()->media($items);
     }
 
     /**

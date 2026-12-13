@@ -50,7 +50,7 @@ it('breaks a case whose step, expected entry, effects or subject it does not che
         $expected->effects = (object) ['bogus' => []];
     }));
     $subject = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/case.json", function (stdClass $case): void {
-        $case->subject = 'media';
+        $case->subject = 'auth';
     }));
     foreach ([$stepKey, $effects, $subject] as $dir) {
         expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
