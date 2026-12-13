@@ -11,7 +11,9 @@ use Inertia\Inertia;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Chart\ChartWidgetResponse;
 use Xite\Xitekit\Core\Dashboard\StatContent;
+use Xite\Xitekit\Core\Dashboard\TableWidgetResponse;
 use Xite\Xitekit\Core\Href;
+use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Http\Middleware\Passive;
 
@@ -35,6 +37,22 @@ final class Answers
     {
         $response = new JsonResponse($answer->toArray());
         $request->attributes->set(Passive::ATTRIBUTE, true);
+        ExactHeaderBag::cacheControl($response, 'no-store');
+
+        return $response;
+    }
+
+    /**
+     * The answer of a lazy table widget's `GET {url}` (D17, D167): the table and its page as
+     * JSON with exactly `Cache-Control: no-store`, since the rows come from the actor's scope.
+     * Not passive: paging and sorting are the actor's own actions. Re-check the widget's
+     * ability and scope on every request before reading the rows.
+     *
+     * @throws InvalidPayload when the answer breaks the contract (nothing is sent)
+     */
+    public static function tableWidget(TableWidgetResponse $answer): JsonResponse
+    {
+        $response = new JsonResponse($answer->toArray());
         ExactHeaderBag::cacheControl($response, 'no-store');
 
         return $response;

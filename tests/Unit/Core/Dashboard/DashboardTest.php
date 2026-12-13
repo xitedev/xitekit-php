@@ -307,6 +307,19 @@ describe('tables', function (): void {
             ->toEqual((object) ['pagination' => true, 'history' => true]);
     });
 
+    it('switches reorder on only for a table that reorders by the column', function (): void {
+        $sortable = fn (): Table => Table::make('admin.dashboard.sorted')->endpoint('/_xk/table/admin.dashboard.sorted')
+            ->column(Column::dragHandle('handle'), Column::text('name'))->sort('position');
+        $features = new TableFeatures(selection: true);
+        expect($features->reorderFor($sortable()->sortableRowsBy('position'), 'position'))->toEqual(new TableFeatures(selection: true, reorder: true))
+            ->and($features->reorderFor($sortable(), 'position')->reorder)->toBeFalse()
+            ->and($features->reorderFor($sortable()->sortableRowsBy('position'), 'rank')->reorder)->toBeFalse()
+            ->and((new TableFeatures(reorder: true))->reorderFor(dbRecentOrders(), 'position')->reorder)->toBeFalse()
+            ->and($features->reorderFor($sortable()->sortableRowsBy('position')->sort('name'), 'position')->reorder)->toBeFalse()
+            ->and($features->reorderFor(Table::make('admin.dashboard.sorted')->endpoint('/_xk/table/admin.dashboard.sorted')
+                ->column(Column::text('name'))->sort('position')->sortableRowsBy('position'), 'position')->reorder)->toBeFalse();
+    });
+
     it('refuses a history widget named after the page query', function (string $id): void {
         expect(fn () => Widget::lazyTable($id, '/_xk/w/a')->features(new TableFeatures(history: true)))->toThrow(InvalidArgumentException::class, 'D72');
     })->with(['filter', 'search', 'sort', 'page', 'strict']);
