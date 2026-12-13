@@ -13,6 +13,7 @@ use Inertia\Middleware;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\Tables;
 
 /**
  * The Inertia middleware of a xitekit app (in the `web` group): it shares only `xk` (from
@@ -52,11 +53,13 @@ final class HandleXitekitRequests extends Middleware
      */
     public static function pageUrl(Request $request): string
     {
-        $url = Str::start(Str::after($request->fullUrl(), $request->getSchemeAndHttpHost()), '/');
+        $path = Str::start(Str::before(Str::after($request->url(), $request->getSchemeAndHttpHost()), '?'), '/');
         if (str_ends_with(Str::before($request->getRequestUri(), '?'), '/')) {
-            $query = Str::contains($url, '?') ? '?'.Str::after($url, '?') : '';
-            $url = Str::finish(Str::before($url, '?'), '/').$query;
+            $path = Str::finish($path, '/');
         }
+        // The query as the client sent it: Laravel's `fullUrl()` sorts and re-encodes it.
+        $query = Tables::raw($request);
+        $url = $query !== '' ? $path.'?'.$query : $path;
 
         return Href::encodeLocal($url);
     }

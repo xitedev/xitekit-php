@@ -18,7 +18,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
-use InvalidArgumentException;
 use LogicException;
 use stdClass;
 use Workbench\App\Models\User;
@@ -37,14 +36,7 @@ use Xite\Xitekit\Core\Layout\LayoutKind;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Layout\SharedUser;
 use Xite\Xitekit\Core\Page;
-use Xite\Xitekit\Core\Table\Cell;
-use Xite\Xitekit\Core\Table\Column;
-use Xite\Xitekit\Core\Table\Row;
-use Xite\Xitekit\Core\Table\Selection;
-use Xite\Xitekit\Core\Table\SelectionRequest;
 use Xite\Xitekit\Core\Table\Table;
-use Xite\Xitekit\Core\Table\TableData;
-use Xite\Xitekit\Core\Table\TableMeta;
 use Xite\Xitekit\Laravel\Answers;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
@@ -138,7 +130,7 @@ final class CaseApp implements ResourceBackend
             $this->dashboard($case->input);
         }
         if ($subject === 'table') {
-            $this->table($case->input);
+            (new CaseTables($this, $case, $this->control))->register();
         }
         if (isset($case->input->signOut)) {
             $this->signOut($case->input->signOut);
@@ -225,7 +217,7 @@ final class CaseApp implements ResourceBackend
     }
 
     /** The case actor signed in on `$request`, if any. */
-    private function actorOf(Request $request): ?CaseActor
+    public function actorOf(Request $request): ?CaseActor
     {
         $id = $request->user()?->getAuthIdentifier();
 
@@ -322,7 +314,7 @@ final class CaseApp implements ResourceBackend
     }
 
     /** The rows of `$input->resource` in the actor's scope (`scope.where` unless it holds `scope.bypass`). */
-    private function scoped(stdClass $input, CaseActor $actor): Builder
+    public function scoped(stdClass $input, CaseActor $actor): Builder
     {
         $rows = DB::connection(self::CONNECTION)->table((string) $input->resource->table);
         $scope = $input->scope ?? null;
@@ -333,68 +325,6 @@ final class CaseApp implements ResourceBackend
         }
 
         return $rows;
-    }
-
-    /**
-     * The case table page (its text and badge columns only: no actions, commands or sort, which
-     * come with PHP-6) and its selection endpoint. Enough for cases that check the page's
-     * headers and `page.schema.json`, not a conforming table.
-     */
-    private function table(stdClass $input): void
-    {
-        $spec = $input->table;
-        Route::middleware(['web', 'auth'])->get((string) $spec->url, function (Request $request) use ($input, $spec) {
-            $actor = $this->actorOf($request) ?? abort(403);
-            $table = Table::make((string) $spec->id)->title((string) $spec->title)->endpoint((string) $spec->endpoint)->perPage((int) $spec->perPage);
-            $names = [];
-            foreach ($spec->columns as $column) {
-                $built = match ($column->type) {
-                    'text' => Column::text((string) $column->name),
-                    'badge' => Column::badge((string) $column->name),
-                    default => null,
-                };
-                if ($built === null) {
-                    continue;
-                }
-                $names[] = (string) $column->name;
-                $table->column($built->title((string) $column->title));
-            }
-            if (($spec->selectable ?? false) === true) {
-                $table->selectable();
-            }
-            $table->authorize($actor->abilities);
-            $records = $this->scoped($input, $actor)->orderBy((string) $input->resource->key)->limit((int) $spec->perPage)->get();
-            $rows = [];
-            foreach ($records as $record) {
-                $row = Row::of((int) $record->{$input->resource->key});
-                foreach ($names as $name) {
-                    $value = $record->{$name};
-                    $row->cell($name, Cell::of(is_int($value) || is_string($value) ? $value : null));
-                }
-                $rows[] = $row;
-            }
-            $total = $this->scoped($input, $actor)->count();
-
-            return Pages::render(Page::table($table, $table->visibleData(TableData::of($rows, TableMeta::paginate(1, (int) $spec->perPage, $total)))));
-        });
-        Route::middleware(['web', 'auth'])->post((string) $spec->endpoint.'/selection', function (Request $request) use ($input) {
-            $actor = $this->actorOf($request) ?? abort(403);
-            try {
-                $selection = SelectionRequest::fromJson(json_decode($request->getContent()));
-            } catch (InvalidArgumentException) {
-                abort(400);
-            }
-            if ($selection->op !== 'all') {
-                abort(400);
-            }
-
-            $answer = new JsonResponse(new Selection($this->scoped($input, $actor)->count(), false));
-            if ($this->control === 'grants-cors') {
-                $answer->headers->set('Access-Control-Allow-Origin', (string) $request->headers->get('Origin', '*'));
-            }
-
-            return $answer;
-        });
     }
 
     /** The sign-out endpoint: ends the login session and sends the browser to the sign-in page. */

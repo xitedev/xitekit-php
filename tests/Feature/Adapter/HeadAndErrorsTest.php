@@ -107,7 +107,7 @@ it('sends the page url as a localHref and refuses a page whose url cannot be one
     $page = fn () => Pages::render(Page::dashboard(Dashboard::make('home')->authorize([])));
     Route::middleware('web')->get('/items/{any}', $page)->where('any', '.*');
     $inertia = ['X-Inertia' => 'true'];
-    expect($this->get('/items/a%5Bb%5D?search=C:%5Cx', $inertia)->assertOk()->json('url'))->toBe('/items/a%5Bb%5D?search=C%3A%5Cx');
+    expect($this->get('/items/a%5Bb%5D?search=C:%5Cx', $inertia)->assertOk()->json('url'))->toBe('/items/a%5Bb%5D?search=C:%5Cx');
     expect($this->get('/items/'.rawurlencode('ü'), $inertia)->assertOk()->json('url'))->toBe('/items/%C3%BC');
     foreach (['/items/a/../b', '/items/a//b', '/items/a%2Fb', '/items/a%5Cb'] as $bad) {
         $this->get($bad, $inertia)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
@@ -146,4 +146,10 @@ it('reads an HTTP-date Retry-After into the error page', function (): void {
     $this->travelTo('2026-01-05 10:00:00');
     Route::middleware('web')->get('/busy', fn () => abort(503, '', ['Retry-After' => 'Mon, 05 Jan 2026 10:01:30 GMT']));
     expect($this->get('/busy', ['X-Inertia' => 'true'])->json('props.retryAfter'))->toBeGreaterThanOrEqual(89)->toBeLessThanOrEqual(90);
+});
+
+it('keeps the query of the page url as the client sent it', function (): void {
+    Route::middleware('web')->get('/items', fn () => Pages::render(Page::dashboard(Dashboard::make('home')->authorize([]))));
+    expect($this->get('/items?sort=id&filter[status]=a+b&z=%41', ['X-Inertia' => 'true'])->assertOk()->json('url'))
+        ->toBe('/items?sort=id&filter[status]=a+b&z=%41');
 });

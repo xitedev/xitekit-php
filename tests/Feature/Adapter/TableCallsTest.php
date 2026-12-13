@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Xite\Xitekit\Core\Access\Reached;
+use Xite\Xitekit\Core\Access\Scopes;
+use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Table\Column;
+use Xite\Xitekit\Core\Table\Filter;
+use Xite\Xitekit\Core\Table\SelectedRows;
+use Xite\Xitekit\Core\Table\Table;
+use Xite\Xitekit\Laravel\BuilderScope;
+use Xite\Xitekit\Laravel\Calls;
+use Xite\Xitekit\Laravel\Records;
+use Xite\Xitekit\Laravel\Tables;
+use Xite\Xitekit\Tests\Support\AdapterApp;
+
+beforeEach(function (): void {
+    AdapterApp::install();
+    Schema::create('notes', function (Blueprint $table): void {
+        $table->id();
+        $table->integer('team_id');
+        $table->string('title');
+        $table->integer('position')->default(0);
+    });
+    DB::table('notes')->insert([
+        ['id' => 1, 'team_id' => 10, 'title' => 'One'],
+        ['id' => 2, 'team_id' => 20, 'title' => 'Two'],
+        ['id' => 3, 'team_id' => 10, 'title' => 'Three'],
+    ]);
+    $this->scope = BuilderScope::over(fn () => DB::table('notes')->where('team_id', 10));
+    // The calls are registered without the session middleware: the readers need none.
+    $this->json = ['X-Xitekit' => '1', 'Accept' => 'application/json'];
+});
+
+it('reaches rows of the scoped query only, integer keys by canonical decimal', function (): void {
+    expect(Records::reach($this->scope, Key::of(1))->record->title)->toBe('One')
+        ->and(Records::reach($this->scope, Key::of('3'))->record->title)->toBe('Three')
+        ->and(fn () => Records::reach($this->scope, Key::of(2)))->toThrow(NotFoundHttpException::class)
+        ->and(fn () => Records::reach($this->scope, Key::of('03')))->toThrow(NotFoundHttpException::class)
+        ->and(fn () => Records::reachAll($this->scope, [Key::of(1), Key::of(2)]))->toThrow(NotFoundHttpException::class)
+        ->and(array_map(fn (Reached $row) => $row->record->id, Records::reachPresent($this->scope, [Key::of(3), Key::of(2), Key::of(1)])))->toBe([3, 1]);
+});
+
+it('pairs a record only with the key it carries', function (): void {
+    $untitled = BuilderScope::over(fn () => DB::table('notes')->where('team_id', 10)->select('title'));
+    $text = BuilderScope::over(fn () => DB::table('notes')->where('team_id', 10), 'id', false);
+    $wide = BuilderScope::over(fn () => DB::table('notes')->where('team_id', 10)->orWhere('title', 'One'));
+    expect(Records::reachPresent($untitled, [Key::of(1), Key::of('abc'), Key::of('03')]))->toBe([])
+        ->and(Scopes::reach($untitled, Key::of(1)))->toBeNull()
+        // A text-key scope over an integer column is a mistake: it reaches nothing.
+        ->and(Records::reachPresent($text, [Key::of('1'), Key::of(2)]))->toBe([])
+        ->and(Scopes::reach($wide, Key::of(999)))->toBeNull()
+        ->and(Scopes::reach($wide, Key::of(2)))->toBeNull()
+        ->and(Scopes::reach($wide, Key::of(3))?->record->title)->toBe('Three')
+        ->and(array_map(fn (Reached $row) => $row->record->id, Records::reachPresent($wide, [Key::of(2), Key::of(3)])))->toBe([3]);
+});
+
+it('starts every lookup from a fresh query', function (): void {
+    $shared = DB::table('notes')->where('team_id', 10);
+    $scope = BuilderScope::over(fn () => $shared);
+    expect(Scopes::reach($scope, Key::of(1))?->record->title)->toBe('One')
+        ->and(Scopes::reach($scope, Key::of(3))?->record->title)->toBe('Three');
+});
+
+it('reaches a selection again through the scope', function (): void {
+    $picked = SelectedRows::fromArray(['keys' => [1, 2]]);
+    $all = SelectedRows::fromArray(['all' => true, 'keys' => [3]]);
+    $ids = fn (array $rows) => array_map(fn (Reached $row) => $row->record->id, $rows);
+    expect($ids(Records::reachSelected($this->scope, $picked, [Key::of(3)])))->toBe([1])
+        ->and($ids(Records::reachSelected($this->scope, $all, [Key::of(1), Key::of(2), Key::of(3)])))->toBe([1]);
+});
+
+it('reads a route key as a URL carries it and refuses a route without the parameter', function (): void {
+    Route::middleware('web')->get('/notes/{note}', fn (Request $request) => ['title' => Records::reachParam($request, 'note', $this->scope)->record->title]);
+    Route::middleware('web')->get('/broken/{note}', fn (Request $request) => Records::reachParam($request, 'nope', $this->scope)->record->title);
+    $this->getJson('/notes/1')->assertOk()->assertExactJson(['title' => 'One']);
+    $this->getJson('/notes/2')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->getJson('/notes/01')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->getJson('/broken/1')->assertServerError();
+});
+
+it('reads a selection call in the spec order', function (): void {
+    $selectable = Table::make('notes')->column(Column::text('title'))->selectable()->authorize([]);
+    $plain = Table::make('notes')->column(Column::text('title'))->authorize([]);
+    Route::post('/_xk/table/notes/selection', fn (Request $request) => Calls::selection($request, $selectable, $this->scope)->toArray());
+    Route::post('/_xk/table/plain/selection', fn (Request $request) => Calls::selection($request, $plain, $this->scope)->toArray());
+    $this->postJson('/_xk/table/notes/selection', ['op' => 'add', 'keys' => [1, 2, '3']], $this->json)->assertOk()->assertExactJson(['op' => 'add', 'keys' => [1, '3']]);
+    $this->postJson('/_xk/table/notes/selection', ['op' => 'add', 'keys' => [2]], $this->json)->assertOk()->assertExactJson(['op' => 'add']);
+    $this->postJson('/_xk/table/notes/selection', ['op' => 'bogus'], $this->json)->assertStatus(400)->assertExactJson(['message' => 'The selection request is invalid.']);
+    $this->postJson('/_xk/table/plain/selection', ['op' => 'all'], $this->json)->assertNotFound();
+    $this->call('POST', '/_xk/table/notes/selection', [], [], [], ['HTTP_X_XITEKIT' => '1', 'HTTP_ACCEPT' => 'application/json', 'HTTP_SEC_FETCH_SITE' => 'same-origin', 'CONTENT_TYPE' => 'application/json'], '{nope')
+        ->assertStatus(400);
+});
+
+it('reads a reorder call: 404 without row order, 404 for one row outside the scope', function (): void {
+    $ordered = Table::make('notes')->column(Column::dragHandle(), Column::text('title'))->sort('position')->sortableRowsBy('position')->authorize([]);
+    $plain = Table::make('notes')->column(Column::text('title'))->authorize([]);
+    Route::post('/_xk/table/notes/reorder', function (Request $request) use ($ordered) {
+        [$reorder, $rows] = Calls::reorder($request, $ordered, $this->scope);
+
+        return ['op' => $reorder->op, 'rows' => array_map(fn (Reached $row) => $row->record->id, $rows)];
+    });
+    Route::post('/_xk/table/plain/reorder', fn (Request $request) => Calls::reorder($request, $plain, $this->scope)[0]->op);
+    $this->postJson('/_xk/table/notes/reorder', ['op' => 'order', 'keys' => [3, 1]], $this->json)->assertOk()->assertExactJson(['op' => 'order', 'rows' => [3, 1]]);
+    $this->postJson('/_xk/table/notes/reorder', ['op' => 'order', 'keys' => [3, 2]], $this->json)->assertNotFound();
+    $this->postJson('/_xk/table/notes/reorder', ['op' => 'order', 'keys' => [3]], $this->json)->assertStatus(400);
+    $this->postJson('/_xk/table/plain/reorder', ['op' => 'up', 'key' => 1], $this->json)->assertNotFound();
+});
+
+it('answers invalid filters by client class (D48)', function (): void {
+    $table = Table::make('notes')->column(Column::text('title'))->filter(Filter::dateRange('updated')->title('Updated'))->authorize([]);
+    Route::middleware('web')->get('/notes', function (Request $request) use ($table) {
+        $query = Tables::query($request, $table);
+
+        return ['invalid' => array_keys($query->invalid), 'filters' => array_keys($query->filters)];
+    });
+    $this->get('/notes?filter[updated][from]=2026-13-45', $this->json)->assertStatus(422)
+        ->assertJsonPath('errors', ['filter.updated.from' => ['Updated: invalid value.']]);
+    $this->get('/notes?filter[updated][from]=2026-13-45', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('filters', []);
+    $this->get('/notes?filter[updated][from]=2026-13-45')->assertOk()->assertJsonPath('filters', []);
+});
