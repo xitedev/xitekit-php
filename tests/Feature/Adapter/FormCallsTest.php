@@ -164,3 +164,31 @@ it('reaches the owner of an owner-scoped form from the path, header first (D147)
         // A create generation names no record.
         ->and($post('10', ['values' => new stdClass, 'key' => 1])->getStatusCode())->toBe(404);
 });
+
+it('refuses a secret-creating save from any client but plain JSON, before anything else (D197)', function (): void {
+    $reached = false;
+    Route::post('/_xk/form/keys.create', function (Request $request) use (&$reached): Response {
+        $save = Forms::secretSave($request);
+        $reached = true;
+
+        return response()->json(['name' => $save->values['name'] ?? null]);
+    });
+    Route::get('/_xk/form/keys.create', fn (Request $request): Response => response()->json(['key' => Forms::loadCreate($request)->key, 'fill' => Forms::loadCreate($request)->fill]));
+    Route::post('/keys-answer', fn (Request $request): Response => Forms::saveAnswer($request, SaveResponse::created()->secret(CreatedSecret::of('API key', 'created-key-value-one'))));
+    $body = ['values' => ['name' => 'Key']];
+    expect($this->postJson('/_xk/form/keys.create', $body, $this->json)->assertOk()->json('name'))->toBe('Key')
+        ->and($reached)->toBeTrue();
+    $reached = false;
+    foreach ([['X-Inertia' => 'true', 'X-Xitekit' => '1'], ['X-Inertia' => 'true'], ['Accept' => 'application/json']] as $headers) {
+        $refused = $this->postJson('/_xk/form/keys.create', $body, $headers);
+        expect($refused->getStatusCode())->toBe(400)->and($refused->getContent())->not->toContain('Key');
+    }
+    expect($this->post('/_xk/form/keys.create', $body)->getStatusCode())->toBe(400)
+        // The last line of defence: a secret goes to a plain-JSON client only.
+        ->and($this->postJson('/keys-answer', [], ['Accept' => 'application/json'])->getStatusCode())->toBe(500)
+        ->and($this->postJson('/keys-answer', [], $this->json)->assertOk()->headers->get('Cache-Control'))->toBe('no-store');
+    expect($reached)->toBeFalse()
+        // A create form ignores `key` (D213) and needs the header.
+        ->and($this->getJson('/_xk/form/keys.create?key=6', $this->json)->assertOk()->json('key'))->toBeNull()
+        ->and($this->getJson('/_xk/form/keys.create', ['Accept' => 'application/json'])->getStatusCode())->toBe(400);
+});

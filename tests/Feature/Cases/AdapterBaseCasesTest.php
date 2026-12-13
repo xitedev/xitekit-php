@@ -251,7 +251,7 @@ it('runs `as` steps only as another actor of their own, captured names after the
         $named($steps, 'peer-run')->at = 0;
     });
     $secret = editedCase('action-per-row-policy', fn (string $dir) => editJson("{$dir}/expected.manager.protocol.json", function (stdClass $expected): void {
-        $expected->steps[4]->capture = (object) ['run' => '/secret/value'];
+        $expected->steps[4]->capture = (object) ['run' => '/secret/label'];
     }));
     foreach ([$runningActor, $withRestart, $usedBefore, $notActor, $withAt, $secret] as $dir) {
         expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);

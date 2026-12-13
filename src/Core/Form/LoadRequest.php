@@ -21,6 +21,12 @@ final readonly class LoadRequest
     /** @param array<string, string|list<string>> $fill */
     private function __construct(public ?Key $key, public array $fill) {}
 
+    /** The same request without its `key`: the load of a form that never edits a record. */
+    public function withoutKey(): self
+    {
+        return new self(null, $this->fill);
+    }
+
     public static function parse(string $query): self
     {
         $key = null;
