@@ -95,7 +95,11 @@ final readonly class TimeAxis
 
             return $hour->format('Y-m-d\TH:00:00\Z');
         }
-        if ($at instanceof DateTimeInterface || ! Validate::date($at)) {
+        if ($at instanceof DateTimeInterface) {
+            // The application already cut the date in the zone it means: its calendar day counts.
+            $at = $at->format('Y-m-d');
+        }
+        if (! Validate::date($at)) {
             throw new InvalidArgumentException('a date axis takes dates `YYYY-MM-DD`, not instants');
         }
 
@@ -110,9 +114,13 @@ final readonly class TimeAxis
         if ($from > $to) {
             throw new InvalidArgumentException("time axis from {$from} is after to {$to}");
         }
+        $first = self::bucketStart(self::date($from), $unit);
+        if ((int) $first->format('Y') < 1) {
+            throw new InvalidArgumentException("time axis from {$from} starts before year 1");
+        }
         $last = self::bucketStart(self::date($to), $unit);
         $labels = [];
-        for ($at = self::bucketStart(self::date($from), $unit); $at <= $last; $at = self::next($at, $unit)) {
+        for ($at = $first; $at <= $last; $at = self::next($at, $unit)) {
             if (count($labels) === ChartData::MAX_LABELS) {
                 throw new InvalidArgumentException("time axis {$from}..{$to} has more than ".ChartData::MAX_LABELS." {$unit->value} buckets");
             }
@@ -135,7 +143,7 @@ final readonly class TimeAxis
 
     private static function hourOf(string $instant): ?DateTimeImmutable
     {
-        if (! Validate::instant($instant) || ! str_ends_with($instant, 'Z')) {
+        if (! Validate::instant($instant)) {
             return null;
         }
         $hour = DateTimeImmutable::createFromFormat('!Y-m-d\TH', substr($instant, 0, 13), new DateTimeZone('UTC'));

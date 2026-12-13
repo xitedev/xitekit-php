@@ -31,17 +31,13 @@ final readonly class ValueFormat
     }
 
     /**
-     * Fraction digits, 0 to 6, for `number` and `percent`.
+     * Fraction digits, 0 to 6, for `number` and `percent` (the renderer ignores them for money).
      *
      * @throws InvalidArgumentException
      */
     public function decimals(int $decimals): self
     {
-        if ($this->style === FormatStyle::Money) {
-            throw new InvalidArgumentException('a money valueFormat takes the currency digits');
-        }
-
-        return new self($this->style, null, Check::between($decimals, 0, 6, 'valueFormat decimals'));
+        return new self($this->style, $this->currency, Check::between($decimals, 0, 6, 'valueFormat decimals'));
     }
 
     /** @return array<string, string|int> */

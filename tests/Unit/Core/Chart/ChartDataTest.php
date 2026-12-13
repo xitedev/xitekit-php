@@ -85,7 +85,7 @@ describe('data', function (): void {
         '21 series' => [function () {
             $data = ChartData::categories(['a']);
             foreach (range(1, 21) as $i) {
-                $data->values("s{$i}", 'S', [1]);
+                $data = $data->values("s{$i}", 'S', [1]);
             }
         }],
     ]);
@@ -104,6 +104,25 @@ describe('data', function (): void {
         'unsorted dates' => [ChartKind::Line, fn () => ChartData::categories(['2026-12-02', '2026-12-01']), XType::Date],
     ]);
 
+    it('places by label and keeps every built value apart (review)', function (): void {
+        $base = ChartData::categories(['a', 'b', 'c']);
+        $one = $base->seriesByLabel('s', 'S', ['c' => 3, 'a' => '1.50']);
+        $two = $base->values('t', 'T', [1, 2, 3]);
+        expect(chWire($one->toArray()))->toEqual(CanonicalJson::decode('{"labels": ["a", "b", "c"], "series": [{"key": "s", "label": "S", "values": ["1.5", null, 3]}]}'))
+            ->and($two->toArray()['series'])->toHaveCount(1)
+            ->and($base->toArray()['series'])->toBe([]);
+        $hours = ChartData::over(TimeAxis::hours('2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z'))
+            ->seriesAt('s', 'S', [[new DateTimeImmutable('2026-12-01T03:30:00+02:00'), 5]]);
+        $days = ChartData::over(TimeAxis::days('2026-12-01', '2026-12-02'))->seriesAt('s', 'S', [[new DateTimeImmutable('2026-12-02 23:00', new DateTimeZone('Europe/Kyiv')), 1]]);
+        expect($hours->toArray()['series'][0]['values'])->toBe([null, 5])
+            ->and($days->toArray()['series'][0]['values'])->toBe([null, 1])
+            ->and(fn () => ChartData::waterfall('w', 'W', [WaterfallStep::change('a', 2 ** 52), WaterfallStep::change('b', 2 ** 52), WaterfallStep::total('t')]))->toThrow(InvalidArgumentException::class)
+            ->and(fn () => WaterfallStep::change('a', 'abc'))->toThrow(InvalidArgumentException::class)
+            ->and(fn () => ChartData::categories(['a'])->values('s', 'S', ['0.'.str_repeat('0', 45).'1']))->toThrow(InvalidArgumentException::class)
+            ->and(TimeAxis::weeks('0001-01-03', '0001-01-10')->labels)->toBe(['0001-01-01', '0001-01-08'])
+            ->and(fn () => ChartWidgetResponse::of(ChartKind::Line, ChartData::over(TimeAxis::hours('2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z')), XType::Date)->toArray())->toThrow(InvalidPayload::class);
+    });
+
     it('tells empty charts apart', function (): void {
         expect(ChartData::parts('s', 'S', ['a' => 0, 'b' => '0.0'])->isEmpty(ChartKind::Pie))->toBeTrue()
             ->and(ChartData::categories(['a'])->values('s', 'S', [0])->isEmpty(ChartKind::Bar))->toBeFalse()
@@ -117,6 +136,7 @@ describe('data', function (): void {
         expect(ValueFormat::percent()->decimals(1)->toArray())->toBe(['style' => 'percent', 'decimals' => 1])
             ->and(ValueFormat::money('UAH')->toArray())->toBe(['style' => 'money', 'currency' => 'UAH'])
             ->and(fn () => ValueFormat::number()->decimals(7))->toThrow(InvalidArgumentException::class)
+            ->and(ValueFormat::money('UAH')->decimals(2)->toArray())->toBe(['style' => 'money', 'currency' => 'UAH', 'decimals' => 2])
             ->and(TimeAxis::days('2026-12-01', '2026-12-01')->unit)->toBe(XUnit::Day);
     });
 });

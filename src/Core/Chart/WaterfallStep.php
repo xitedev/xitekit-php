@@ -12,9 +12,10 @@ final readonly class WaterfallStep
     private function __construct(public string $label, public ?BigDecimal $change) {}
 
     /** A change, drawn from where the previous bar ended. */
+    /** @throws \InvalidArgumentException for a value that is no safe figure */
     public static function change(string $label, BigDecimal|int|string $value): self
     {
-        return new self($label, BigDecimal::of($value));
+        return new self($label, BigDecimal::of(ChartData::figureOf($value, "waterfall step `{$label}`")));
     }
 
     /** The running sum so far, drawn from zero. */

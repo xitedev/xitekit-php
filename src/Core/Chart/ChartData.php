@@ -15,7 +15,8 @@ use Xite\Xitekit\Core\Validate;
 
 /**
  * The data of a chart (`$defs/chartData`, D78): labels with series of values, one part-of-whole
- * series, scatter points, a gauge reading or a waterfall (D228). It takes aggregates the
+ * series, scatter points, a gauge reading or a waterfall (D228). Immutable: each builder call
+ * returns a new value. It takes aggregates the
  * application has already scoped and authorized and lays them out; every figure is a safe
  * integer or a canonical decimal string (D68). Builders throw `InvalidArgumentException` at once.
  */
@@ -124,7 +125,7 @@ final class ChartData
             }
             $labels[] = $step->label;
         }
-        $data = self::categories($labels)->values($key, $label, $values);
+        $data = self::categories($labels)->values($key, $label, array_map(static fn (BigDecimal $value): int|string => self::figureOf($value, "series `{$key}`"), $values));
         $data->totals = $totals === [] ? null : $totals;
 
         return $data;
@@ -140,7 +141,7 @@ final class ChartData
     public static function gauge(BigDecimal|int|string $value, BigDecimal|int|string $min, BigDecimal|int|string $max): self
     {
         $data = new self;
-        $data->gauge = ['value' => self::figure($value), 'min' => self::figure($min), 'max' => self::figure($max)];
+        $data->gauge = ['value' => self::figureOf($value, 'gauge'), 'min' => self::figureOf($min, 'gauge'), 'max' => self::figureOf($max, 'gauge')];
         if (self::compare($data->gauge['min'], $data->gauge['max']) >= 0) {
             throw new InvalidArgumentException('gauge min is not below max');
         }
@@ -160,7 +161,7 @@ final class ChartData
     {
         $figures = [];
         foreach ($values as $value) {
-            $figures[] = $value === null ? null : self::figure($value, "series `{$key}`");
+            $figures[] = $value === null ? null : self::figureOf($value, "series `{$key}`");
         }
         if ($this->labels === null && $figures !== []) {
             throw new InvalidArgumentException("series `{$key}` has values but the chart has no labels");
@@ -169,7 +170,7 @@ final class ChartData
             throw new InvalidArgumentException("series `{$key}` has ".count($figures).' values for '.count($this->labels).' labels');
         }
 
-        return $this->push(['key' => $key, 'label' => $label, 'values' => $figures]);
+        return (clone $this)->push(['key' => $key, 'label' => $label, 'values' => $figures]);
     }
 
     /**
@@ -217,10 +218,10 @@ final class ChartData
         }
         $out = [];
         foreach ($points as [$x, $y]) {
-            $out[] = ['x' => self::figure($x, "series `{$key}`"), 'y' => self::figure($y, "series `{$key}`")];
+            $out[] = ['x' => self::figureOf($x, "series `{$key}`"), 'y' => self::figureOf($y, "series `{$key}`")];
         }
 
-        return $this->push(['key' => $key, 'label' => $label, 'points' => $out]);
+        return (clone $this)->push(['key' => $key, 'label' => $label, 'points' => $out]);
     }
 
     /** A color token for the series `$key`. */
@@ -228,9 +229,10 @@ final class ChartData
     {
         foreach ($this->series as $index => $series) {
             if ($series['key'] === $key) {
-                $this->series[$index]['color'] = Check::color($color);
+                $copy = clone $this;
+                $copy->series[$index]['color'] = Check::color($color);
 
-                return $this;
+                return $copy;
             }
         }
 
@@ -382,10 +384,10 @@ final class ChartData
                 throw new InvalidArgumentException("series `{$key}`: label `{$at}` is given twice");
             }
             $seen[$at] = true;
-            $figures[$index[$at]] = $value === null ? null : self::figure($value, "series `{$key}`");
+            $figures[$index[$at]] = $value === null ? null : self::figureOf($value, "series `{$key}`");
         }
 
-        return $this->push(['key' => $key, 'label' => $label, 'values' => array_values($figures)]);
+        return (clone $this)->push(['key' => $key, 'label' => $label, 'values' => array_values($figures)]);
     }
 
     /** @param array{key: string, label: string, values?: list<int|string|null>, points?: list<array{x: int|string, y: int|string}>} $series */
@@ -419,6 +421,24 @@ final class ChartData
         }
 
         return $label;
+    }
+
+    /**
+     * A figure for `$value`: a safe integer or a canonical decimal string of at most 40
+     * characters (D68).
+     *
+     * @internal
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function figureOf(BigDecimal|int|string $value, string $where = 'chart'): int|string
+    {
+        $figure = self::figure($value, $where);
+        if (is_string($figure) && ! Number::isCanonicalDecimal($figure)) {
+            throw new InvalidArgumentException("{$where}: `{$figure}` has more than 40 characters");
+        }
+
+        return $figure;
     }
 
     private static function figure(BigDecimal|int|string $value, string $where = 'chart'): int|string
