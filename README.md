@@ -25,6 +25,22 @@ SQLite, PostgreSQL and MySQL, never skipped. Until then it claims no conformance
 |-------------|------|-------------|
 | — | `1.4.0` | not yet |
 
+## Compatibility
+
+xitekit-php versions by compatibility with the spec (the table above), not by laravel-rust; so
+does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
+`docs/compatibility.md`, "Version policy"). The xitekit packages by spec version, as of
+2026-12-13:
+
+| Spec | xitekit-rs | `@xitedev/xitekit` (vue) | xitekit-php |
+|------|------------|--------------------------|-------------|
+| `1.0.0` | `1.0.0`, `1.1.0` | `1.0.0`, `1.0.1` | — |
+| `1.1.0` | `1.2.0` | `1.1.0`, `1.2.2` | — |
+| `1.2.0` | `1.3.0` | — | — |
+| `1.3.0` | `1.4.0` | — | — |
+| `1.4.0` | `1.5.0` | `1.3.0` | in development (`spec.lock` `1.4.0`, commit `80edcd7`) |
+| `1.5.0` | `1.6.0`, `1.6.1` | `1.4.0` | — |
+
 ## Layout
 
 | Path | What |
