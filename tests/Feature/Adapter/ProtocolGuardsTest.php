@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Workbench\App\Models\User;
+use Xite\Xitekit\Laravel\Client;
+use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
+use Xite\Xitekit\Laravel\Protocol;
+use Xite\Xitekit\Tests\Support\AdapterApp;
+
+beforeEach(function (): void {
+    AdapterApp::install();
+    Route::middleware('web')->post('/_xk/table/items/selection', fn () => response()->json(['ok' => true]));
+    Route::middleware('web')->get('/_xk/table/items', fn () => response()->json(['accept' => request()->header('Accept')]));
+    Route::middleware('web')->post('/_xk/auth/login', fn () => response()->json(['ok' => true]));
+    Route::middleware('web')->get('/_xk/abort', fn () => abort(403));
+});
+
+it('answers 400 without X-Xitekit under the prefix, before routing (D24)', function (string $method, string $url): void {
+    $this->call($method, $url)->assertStatus(400)->assertExactJson(['message' => 'Bad Request']);
+})->with([
+    ['GET', '/_xk/table/items'],
+    ['GET', '/_xk/nowhere'],
+    ['POST', '/_xk/table/items/selection'],
+    ['GET', '/_xk'],
+    ['GET', '/%5Fxk/table/items'],
+    ['GET', '/_xk%2Ftable/items'],
+]);
+
+it('lets other paths, X-Inertia and X-Xitekit: 1 through', function (): void {
+    $this->get('/elsewhere')->assertNotFound();
+    $this->get('/_xkx')->assertNotFound();
+    $this->get('/_xk/table/items', ['X-Xitekit' => ' 1 '])->assertOk()->assertExactJson(['accept' => 'application/json']);
+    $this->get('/_xk/table/items', ['X-Inertia' => 'true'])->assertOk();
+    $this->get('/_xk/table/items', ['X-Xitekit' => '2'])->assertStatus(400);
+});
+
+it('answers a JSON client as JSON whatever its Accept (D50)', function (): void {
+    $this->get('/_xk/abort', ['X-Xitekit' => '1', 'Accept' => 'text/html'])->assertForbidden()->assertHeader('Content-Type', 'application/json')->assertJsonStructure(['message']);
+});
+
+it('checks the session before CSRF on signed-in JSON calls (D169)', function (): void {
+    $this->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1'])->assertStatus(401)->assertExactJson(['message' => 'Unauthenticated.']);
+    // A guest endpoint keeps CSRF first.
+    $this->post('/_xk/auth/login', [], ['X-Xitekit' => '1'])->assertStatus(419);
+    // Signed in, the CSRF token is still needed.
+    $user = (new User)->forceFill(['id' => 1, 'name' => 'Synthetic', 'email' => 'synthetic@example.test']);
+    $this->actingAs($user)->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1'])->assertStatus(419);
+    $this->actingAs($user)->withSession(['_token' => 'synthetic-token'])
+        ->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1', 'X-CSRF-TOKEN' => 'synthetic-token'])->assertOk();
+});
+
+it('orders only state-changing calls under the prefix outside guest paths', function (): void {
+    config(['xitekit.guest_prefixes' => ['/_xk/public']]);
+    $orders = fn (string $method, string $path): bool => SessionBeforeCsrf::orders(Request::create($path, $method));
+    expect($orders('POST', '/_xk/table/items/selection'))->toBeTrue()
+        ->and($orders('DELETE', '/_xk'))->toBeTrue()
+        ->and($orders('POST', '/_xk/authx'))->toBeTrue()
+        ->and($orders('POST', '/_xk/%61uth/login'))->toBeTrue();
+    foreach ([['GET', '/_xk/table/items'], ['OPTIONS', '/_xk/table/items'], ['POST', '/_xk/auth'], ['POST', '/_xk/auth/login'],
+        ['POST', '/_xk/public/form'], ['POST', '/_xkx/table'], ['POST', '/broadcasting/auth'], ['POST', '/login']] as [$method, $path]) {
+        expect($orders($method, $path))->toBeFalse("{$method} {$path}");
+    }
+});
+
+it('reads the client class from headers only (D48)', function (): void {
+    $client = fn (array $headers): Client => Client::of(tap(Request::create('/x'), fn ($r) => $r->headers->add($headers)));
+    expect($client(['X-Inertia' => 'true', 'X-Xitekit' => '1']))->toBe(Client::Inertia)
+        ->and($client(['X-Xitekit' => '1']))->toBe(Client::Json)
+        ->and($client(['X-Inertia' => 'yes']))->toBe(Client::Document)
+        ->and($client([]))->toBe(Client::Document);
+});
+
+it('drops a named error bag (D51)', function (): void {
+    Route::middleware('web')->get('/bag', fn () => response(request()->header('X-Inertia-Error-Bag') ?? 'none'));
+    expect($this->get('/bag', ['X-Inertia-Error-Bag' => 'login'])->getContent())->toBe('none');
+});
+
+it('refuses a prefix that is no endpoint path', function (): void {
+    config(['xitekit.prefix' => '_xk']);
+    expect(fn () => Protocol::prefix())->toThrow(InvalidArgumentException::class, 'not an endpoint path');
+});
