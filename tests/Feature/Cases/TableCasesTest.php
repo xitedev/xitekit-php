@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked']);
+})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope']);
 
 it('catches a table fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), tableCase($name))))->toContain($problem);
@@ -30,4 +30,19 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'a sort by a masked column' => ['sorts-masked', 'masked-sort-blocked', 'manager: sort-search: body'],
     'invalid filters dropped for a JSON call' => ['drops-invalid', 'filter-invalid-422', 'bad-date: status 200, expected 422'],
     'a visit without its query errors' => ['no-query-errors', 'table-query-rules', 'bad-filter-visit: body'],
+    'a reveal without its audit entry' => ['reveals-unaudited', 'reveal-audit', 'manager: effects: the audit log holds []'],
+    'a reveal without the right' => ['reveals-without-right', 'reveal-audit', 'readonly: own-row: status 200, expected 403'],
+    'related rows outside their scope' => ['unscoped', 'relation-counts', 'manager: teams: leak: the body leaks `/items/4`'],
+    'a many relation counting past its scope' => ['relation-more-unscoped', 'relation-counts', '"more":4'],
+    'a related link without its blank filters' => ['relation-link-no-blank', 'relation-counts', '"href":"/items?filter%5Bteam%5D%5B%5D=10"'],
+    'a list filter linked in scalar form' => ['relation-link-scalar', 'relation-counts', '"href":"/items?filter%5Bteam%5D=10&filter%5Bstatus%5D="'],
+    'a neutral cell for a hidden relation' => ['relation-neutral-cell', 'relation-counts', '"v":"Not available"'],
+    'related links without their see' => ['no-see', 'relation-counts', 'readonly: teams: body'],
+    'included rows outside their scope' => ['unscoped', 'include-scope', 'manager: include: leak: the body leaks `Beta Gadget`'],
+    'the include cap before the scope' => ['include-cap-before-scope', 'include-scope', 'manager: include: body'],
+    'a to-one include outside its scope' => ['to-one-unscoped', 'include-scope', 'manager: to-one: leak: the body leaks `Delta Part`'],
+    'an included column without its see' => ['no-see', 'include-scope', 'manager: include: leak: the body leaks `AC-00`'],
+    'an included sensitive column in clear' => ['unmasked', 'include-scope', 'manager: include: leak: the body leaks `+380501234567`'],
+    'an Inertia visit reading include=' => ['visit-reads-include', 'include-scope', 'manager: inertia: body'],
+    'a reveal outside the scope' => ['unscoped', 'reveal-audit', 'manager: foreign-row: status 200, expected 404'],
 ]);

@@ -13,6 +13,7 @@ use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scope;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Table\ReorderRequest;
+use Xite\Xitekit\Core\Table\RevealRequest;
 use Xite\Xitekit\Core\Table\SelectionRequest;
 use Xite\Xitekit\Core\Table\Table;
 
@@ -76,6 +77,34 @@ final class Calls
         }
 
         return [$reorder, Records::reachAll($scope, $reorder->keys)];
+    }
+
+    /**
+     * The body of `POST {endpoint}/reveal` (§6a.5), in this order: the header (`400`), the body
+     * (`400`), a column that is not a revealable masked column of `$table` (`404`), the row
+     * through the actor's scope (`404`). Then check the reveal right (`403`) and answer with
+     * {@see Reveal::answer()}, which writes the audit entry before the value goes out. Pass the
+     * table as declared for the resource, its column masked and `revealable` whoever asks (see
+     * {@see Reveal}); its `see` gates authorized for the actor.
+     *
+     * @param  Scope<T>  $scope
+     * @return Reveal<T>
+     *
+     * @template T
+     */
+    public static function reveal(Request $request, Table $table, Scope $scope): Reveal
+    {
+        self::requireHeader($request);
+        try {
+            $reveal = RevealRequest::fromJson(self::body($request, 'The reveal request is invalid.'));
+        } catch (InvalidArgumentException) {
+            throw new BadRequestHttpException('The reveal request is invalid.');
+        }
+        if ($table->revealableColumn($reveal->column) === null) {
+            throw new NotFoundHttpException;
+        }
+
+        return Reveal::of($reveal, Records::reach($scope, $reveal->key));
     }
 
     private static function requireHeader(Request $request): void

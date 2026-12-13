@@ -56,10 +56,12 @@ final class ResourceCases
         try {
             foreach ($case->running() as $actor) {
                 $expected = $case->expected($actor->nameInCase);
-                if ($case->effects($actor->nameInCase) !== null) {
-                    throw new MalformedCase("{$case->id}: this runner does not check `effects` yet");
-                }
+                $effects = self::effectsOf($case, $actor);
                 $backend->start($case);
+                $seeded = [];
+                foreach ($effects['db'] as $table => [, $columns]) {
+                    $seeded[$table] = $backend->tableRows($table, $columns);
+                }
                 self::travel($case->clock());
                 $jar = new Jar;
                 if (($case->case->session ?? null) !== 'guest') {
@@ -68,7 +70,8 @@ final class ResourceCases
                     }
                     self::travel($case->clock());
                 }
-                foreach (self::replay($backend, $case, $actor, $expected, $jar) as $problem) {
+                $found = self::replay($backend, $case, $actor, $expected, $jar);
+                foreach ([...$found, ...self::effectsProblems($backend, $case, $effects, $seeded)] as $problem) {
                     $problems[] = "{$actor->nameInCase}: {$problem}";
                 }
             }
@@ -78,6 +81,127 @@ final class ResourceCases
         }
 
         return $problems;
+    }
+
+    /**
+     * `effects` of the actor's expected file (D104, D139): the `db` tables with their listed rows
+     * and columns, and the `audit` list; null `audit` when the case lists none.
+     *
+     * @return array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, other: list<string>}
+     */
+    private static function effectsOf(ResourceCase $case, CaseActor $actor): array
+    {
+        $effects = $case->effects($actor->nameInCase);
+        $out = ['db' => [], 'audit' => null, 'other' => []];
+        if ($effects === null) {
+            return $out;
+        }
+        if (! $effects instanceof stdClass || get_object_vars($effects) === []) {
+            throw new MalformedCase("{$case->id}: effects is not an object of effects");
+        }
+        foreach (get_object_vars($effects) as $kind => $value) {
+            $kind = (string) $kind;
+            match ($kind) {
+                'db' => $out['db'] = self::dbEffects($case, $value),
+                'audit' => $out['audit'] = is_array($value) ? array_values($value) : throw new MalformedCase("{$case->id}: effects.audit is not a list"),
+                'sms', 'mail' => $out['other'][] = $kind,
+                default => throw new MalformedCase("{$case->id}: effects holds a key the case DSL does not define: {$kind}"),
+            };
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, array{list<stdClass>, list<string>}> */
+    private static function dbEffects(ResourceCase $case, mixed $db): array
+    {
+        if (! $db instanceof stdClass) {
+            throw new MalformedCase("{$case->id}: effects.db is not an object");
+        }
+        $tables = [];
+        foreach (get_object_vars($db) as $table => $rows) {
+            $table = (string) $table;
+            if (! is_array($rows)) {
+                throw new MalformedCase("{$case->id}: effects.db.{$table} is not a list");
+            }
+            $want = [];
+            $columns = [];
+            foreach ($rows as $row) {
+                if (! $row instanceof stdClass || ! property_exists($row, 'id')) {
+                    throw new MalformedCase("{$case->id}: effects.db.{$table}: a row without id");
+                }
+                $want[] = $row;
+                foreach (array_keys(get_object_vars($row)) as $column) {
+                    if (! in_array((string) $column, $columns, true)) {
+                        $columns[] = (string) $column;
+                    }
+                }
+            }
+            $tables[$table] = [$want, $columns];
+        }
+
+        return $tables;
+    }
+
+    /**
+     * How the application after the replay differs from the listed effects: each `db` table
+     * holds the listed rows on the listed columns and its other rows as seeded; the audit log
+     * is exactly `audit`, in order.
+     *
+     * @param  array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, other: list<string>}  $effects
+     * @param  array<string, list<stdClass>>  $seeded
+     * @return list<string>
+     */
+    private static function effectsProblems(ResourceBackend $backend, ResourceCase $case, array $effects, array $seeded): array
+    {
+        $problems = [];
+        foreach ($effects['other'] as $kind) {
+            $problems[] = "effects.{$kind}: the resource runner records no ".($kind === 'sms' ? 'messages' : 'mail');
+        }
+        if ($effects['audit'] !== null) {
+            $got = $backend->auditEntries();
+            if (! JsonValue::equal($got, $effects['audit'])) {
+                $problems[] = sprintf('effects: the audit log holds %s, expected %s', JsonValue::show($got), JsonValue::show($effects['audit']));
+            }
+        }
+        foreach ($effects['db'] as $table => [$want, $columns]) {
+            $got = $backend->tableRows($table, $columns);
+            array_push($problems, ...Effects::unlistedProblems($table, $want, $seeded[$table] ?? [], $got));
+            $listed = array_values(array_filter($got, static function (stdClass $row) use ($want): bool {
+                foreach ($want as $listed) {
+                    if (Effects::sameValue($listed->id, $row->id ?? null)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+            array_push($problems, ...Effects::rowsProblems($table, $want, $listed, self::repeaterColumns($case, $table)));
+        }
+
+        return $problems;
+    }
+
+    /**
+     * D142: the columns of the resource table that hold a top-level repeater of the case form.
+     *
+     * @return list<string>
+     */
+    private static function repeaterColumns(ResourceCase $case, string $table): array
+    {
+        [, $resourceTable] = Pointer::get($case->input, '/resource/table');
+        [, $fields] = Pointer::get($case->input, '/form/fields');
+        if ($resourceTable !== $table || ! is_array($fields)) {
+            return [];
+        }
+        $columns = [];
+        foreach ($fields as $field) {
+            if ($field instanceof stdClass && ($field->type ?? null) === 'repeater' && is_string($field->name ?? null)) {
+                $columns[] = $field->name;
+            }
+        }
+
+        return $columns;
     }
 
     /** Replays the case in `$dir` and throws with the report when anything differs. */
