@@ -456,6 +456,11 @@ final class Column
         return $this->option([ColumnType::Component], 'props', $props);
     }
 
+    public function titleText(): ?string
+    {
+        return $this->title === '' ? null : $this->title;
+    }
+
     public function isMasked(): bool
     {
         return $this->mask !== null;

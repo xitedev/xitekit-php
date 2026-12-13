@@ -16,3 +16,5 @@ README.
   payload kind; the spec's `i18n/` dictionaries are vendored.
 - Core II part 2 (XIT-532): table builders (`Core\Table`), permission gates (`Core\Access`),
   `Secret` and secret-name refusals, form refs, confirmations, breadcrumbs, select options.
+- Core II part 3a (XIT-532): the table query (`TableQuery`, D35–D48, D120 `include=`, widget
+  features), `TableMeta`, and filter defaults checked against their filter (D36, D68).

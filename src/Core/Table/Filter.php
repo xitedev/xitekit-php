@@ -297,6 +297,11 @@ final class Filter
         return ! $this->isRange() && $this->type !== FilterType::Boolean;
     }
 
+    public function titleText(): ?string
+    {
+        return $this->title === '' ? null : $this->title;
+    }
+
     public function hasDefault(): bool
     {
         return $this->default !== null;
@@ -324,8 +329,34 @@ final class Filter
         if ($this->type === FilterType::AsyncSelect && $this->source === null) {
             return "async_select filter `{$this->name}` needs a source";
         }
+        $problem = $this->defaultProblem();
 
-        return null;
+        return $problem === null ? null : "filter `{$this->name}`: `default` {$problem} (D36, D68)";
+    }
+
+    /**
+     * D36, D68: a `default` fits the filter. Outside ranges a present `options` list is
+     * authoritative: the default is one of its values (a non-empty list of them for a list
+     * filter). It must also read back from the query string as exactly the declared value.
+     */
+    private function defaultProblem(): ?string
+    {
+        $default = $this->default;
+        if ($default === null) {
+            return null;
+        }
+        if ($this->options !== null && ! $this->isRange()) {
+            $values = array_map(static fn (SelectOption $option): string|bool|int => $option->value, $this->options);
+            $list = $this->multiple === true || $this->state === FilterState::List;
+            $fits = $list
+                ? is_array($default) && array_is_list($default) && $default !== [] && array_all($default, static fn (mixed $item): bool => in_array($item, $values, true))
+                : ! is_array($default) && in_array($default, $values, true);
+            if (! $fits) {
+                return 'is not one of the option values';
+            }
+        }
+
+        return TableQuery::defaultInput($this) === null ? 'is not a valid value of this filter' : null;
     }
 
     /**

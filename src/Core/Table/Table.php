@@ -411,19 +411,55 @@ final class Table implements JsonSerializable
     /** The default sort when this actor may use it: every key allowed or not hidden or masked. */
     public function usableSortDefault(): ?string
     {
-        if ($this->sortDefault === null) {
-            return null;
-        }
-        ['hidden' => $hidden, 'masked' => $masked] = $this->unusableKeys();
-        $allowed = array_filter($this->sortAllowed ?? [], static fn (string $key): bool => ! isset($hidden[$key]) && ! isset($masked[$key]));
-        foreach (explode(',', $this->sortDefault) as $part) {
-            $key = ltrim($part, '-');
-            if (! in_array($key, $allowed, true) && (isset($hidden[$key]) || isset($masked[$key]))) {
-                return null;
+        return $this->queryScope()->sortDefault;
+    }
+
+    /**
+     * What a query may apply for this actor: filters, sort and search keys that are neither a
+     * hidden nor a masked column's, the includes offered. Gates not resolved count as hidden.
+     *
+     * @internal read by {@see TableQuery}
+     */
+    public function queryScope(): QueryScope
+    {
+        $visible = [];
+        $hidden = [];
+        $labels = [];
+        foreach ($this->columns as $column) {
+            $column->collectKeys($visible, $hidden);
+            if ($column->isShown()) {
+                foreach ([$column, ...$column->cellColumns()] as $cell) {
+                    $labels[$cell->name] ??= $cell->titleText() ?? $cell->name;
+                }
             }
         }
+        ['hidden' => $hiddenKeys, 'masked' => $masked] = $this->unusableKeys();
+        $unusable = $hiddenKeys + $masked;
+        // A relation key of a hidden or masked column (`brand.name` of `brand`) is unusable too.
+        $usable = static fn (string $key): bool => ! isset($unusable[$key]) && ! isset($unusable[explode('.', $key, 2)[0]]);
+        $filters = [];
+        foreach ($this->filters ?? [] as $filter) {
+            if ($filter->isVisible() && ! $filter->isSecretName() && $usable($filter->name) && ! isset($filters[$filter->name]) && $filter->problem() === null) {
+                $filters[$filter->name] = $filter;
+            }
+        }
+        $sortAllowed = array_values(array_filter($this->sortAllowed ?? [], static fn (string $key): bool => $usable($key) && Validate::path($key)));
+        $search = null;
+        $strict = false;
+        if ($this->search !== null && $this->search->isEnabled()) {
+            $search = array_values(array_filter($this->search->allowlisted(), static fn (string $key): bool => $usable($key) && Validate::path($key)));
+            $strict = $this->search->isStrictToggle();
+        }
+        $includes = [];
+        foreach ($this->includes ?? [] as $include) {
+            if ($include->isVisible()) {
+                $includes[] = $include->name;
+            }
+        }
+        $scope = static fn (?string $default): QueryScope => new QueryScope($labels, $visible, $masked, $unusable, array_values($filters), $sortAllowed, $default, $search, $strict, $includes);
+        $default = $this->sortDefault !== null && $scope(null)->sortUsable($this->sortDefault) ? $this->sortDefault : null;
 
-        return $this->sortDefault;
+        return $scope($default);
     }
 
     /**
