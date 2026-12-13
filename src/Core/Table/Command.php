@@ -6,9 +6,14 @@ namespace Xite\Xitekit\Core\Table;
 
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Access\Gated;
+use Xite\Xitekit\Core\Access\Permissions;
+use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Confirm;
+use Xite\Xitekit\Core\Form\Field;
+use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\FormRef;
+use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Target;
 use Xite\Xitekit\Core\Validate;
 
@@ -42,6 +47,9 @@ final class Command
     private ?bool $backgroundOnly = null;
 
     private ?bool $realtime = null;
+
+    /** @var list<Field>|null */
+    private ?array $fields = null;
 
     private function __construct(
         public readonly string $key,
@@ -149,7 +157,12 @@ final class Command
     /** Whether it shows a confirmation: its own `confirm` other than `false`, or D87's default for an action. */
     public function confirms(): bool
     {
-        return $this->confirm === null ? $this->kind === CommandKind::Action : ! $this->confirm->isOff();
+        if ($this->confirm !== null) {
+            return ! $this->confirm->isOff();
+        }
+
+        return $this->kind === CommandKind::Action
+            && ! array_any($this->fields ?? [], static fn (Field $field): bool => $field->isVisible());
     }
 
     /** No confirmation, also for an action the renderer would confirm by default (D87). */
@@ -164,6 +177,53 @@ final class Command
     public function size(int $size): self
     {
         $this->size = Check::between($size, 1, 12, 'command size');
+
+        return $this;
+    }
+
+    /**
+     * Bulk: the parameter form asked before the action runs. No group, repeater (D121, D122) or
+     * upload field (D69 item 12). A field gated with `can()` / `visibleIf()` is left out like
+     * any form field, and the fields sent do not name it.
+     *
+     * @param  array<mixed>  $fields
+     *
+     * @throws InvalidArgumentException
+     */
+    public function fields(array $fields): self
+    {
+        if ($this->scope !== CommandScope::Bulk) {
+            throw new InvalidArgumentException("command `{$this->key}`: fields are for bulk actions");
+        }
+        foreach ($fields as $field) {
+            if (! $field instanceof Field) {
+                throw new InvalidArgumentException("command `{$this->key}`: fields are Field builders");
+            }
+            if ($field->isNested()) {
+                throw new InvalidArgumentException("command `{$this->key}`: parameter `fields` have no group or repeater (D121, D122)");
+            }
+            if ($field->isUpload()) {
+                throw new InvalidArgumentException("command `{$this->key}`: parameter `fields` have no upload field (D69)");
+            }
+        }
+        $this->fields = array_map(static fn (Field $field): Field => clone $field, array_values($fields));
+
+        return $this;
+    }
+
+    /** @return list<Field> the parameter fields, every one of them */
+    public function parameterFields(): array
+    {
+        return $this->fields ?? [];
+    }
+
+    /** Resolve the `can()` gates of the command and of its parameter fields. */
+    public function authorize(Permissions $permissions): self
+    {
+        $this->gate()->authorize($permissions);
+        foreach ($this->fields ?? [] as $field) {
+            $field->authorize($permissions);
+        }
 
         return $this;
     }
@@ -190,9 +250,16 @@ final class Command
         return $this->modal;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws InvalidPayload for parameter fields that break a secure default (D51, D112)
+     * @throws UnresolvedPermission when a parameter field's gate is unresolved
+     */
     public function toWire(): array
     {
+        $fields = $this->fields === null ? null : Form::sentParameters($this->key, $this->fields);
+
         return array_filter([
             'key' => $this->key,
             'scope' => $this->scope->value,
@@ -209,6 +276,7 @@ final class Command
             'size' => $this->size,
             'backgroundOnly' => $this->backgroundOnly,
             'realtime' => $this->realtime,
+            'fields' => $fields,
         ], static fn (mixed $value): bool => $value !== null);
     }
 
@@ -216,6 +284,9 @@ final class Command
     {
         if ($this->gate !== null) {
             $this->gate = clone $this->gate;
+        }
+        if ($this->fields !== null) {
+            $this->fields = array_map(static fn (Field $field): Field => clone $field, $this->fields);
         }
     }
 

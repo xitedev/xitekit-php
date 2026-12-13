@@ -32,3 +32,9 @@ README.
   `GenerateRequest`/`GenerateResponse` (D81), `LoadRequest` (`key`, `fill[]`), translatable
   values (`Translations`, D71), `Field::stringList()` (D60), `Form::optionsField()`,
   `Form::uploadField()`, `Table::optionsFilter()`.
+- Core III part 3 (XIT-533): uploads (D69, D128): token, file name and type rules,
+  `UploadResponse` (token redacted from dumps), `Upload::sentFiles()` reading kept ids as the
+  field's own stored keys and new tokens with one 422 key per item; bulk command parameter
+  forms (`Command::fields()`, no group, repeater or upload; gated fields left out; D51, D112
+  refusals, also of a dependency on a one-time-code input, stricter than the reference; D87
+  default confirmation only without a form). `Field` copies own their gate.

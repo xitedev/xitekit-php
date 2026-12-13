@@ -247,7 +247,7 @@ final class Table implements JsonSerializable
             $include->gate()->authorize($permissions);
         }
         foreach ($this->commands() as $command) {
-            $command->gate()->authorize($permissions);
+            $command->authorize($permissions);
         }
 
         return $this;

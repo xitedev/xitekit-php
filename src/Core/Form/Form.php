@@ -320,6 +320,51 @@ final class Form implements JsonSerializable
         return null;
     }
 
+    /**
+     * The parameter fields of a bulk command as it sends them: gated fields left out, keys naming
+     * hidden inputs stripped. Refuses a `current_password` input without its autocomplete token
+     * (D51) and a field depending on a password, masked, sensitive or secret input (D112).
+     *
+     * @internal
+     *
+     * @param  list<Field>  $fields
+     * @return list<array<string, mixed>>
+     *
+     * @throws InvalidPayload
+     * @throws UnresolvedPermission
+     */
+    public static function sentParameters(string $command, array $fields): array
+    {
+        $form = new self($command, '/');
+        $form->fields = $fields;
+        foreach ($fields as $field) {
+            $field->gate()->check();
+        }
+        foreach ($fields as $field) {
+            if ($field->isPassword() && $field->name === 'current_password' && $field->get('autocomplete') !== 'current-password') {
+                throw new InvalidPayload("command `{$command}`: parameter input `current_password` sends `autocomplete: \"current-password\"` (D51, D112)");
+            }
+            $problem = $field->problem();
+            if ($problem !== null) {
+                throw new InvalidPayload("command `{$command}`: parameter {$problem}");
+            }
+        }
+        $hidden = $form->hiddenNames();
+        $sends = static fn (string $name): bool => self::sends($hidden, $name);
+        $secret = $form->secretProblem(new stdClass, $sends);
+        if ($secret !== null) {
+            throw new InvalidPayload("command `{$command}`: parameter {$secret}");
+        }
+        $sent = [];
+        foreach ($fields as $field) {
+            if ($field->isVisible()) {
+                $sent[] = self::strip($field, $sends)->wire();
+            }
+        }
+
+        return $sent;
+    }
+
     public function fieldNamed(string $name): ?Field
     {
         foreach ($this->fields as $field) {
