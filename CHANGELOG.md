@@ -146,6 +146,14 @@ README.
   the history, a missing `SecurityHeaders`, a CORS grant and a repeated request id. The
   workbench still computes the scoped figures, the table page and the sign-in itself: the
   adapter's resources, dashboards and auth flows come in PHP-6, PHP-8 and PHP-10.
+- Resources and scoping part a (XIT-536): `Core\Access\Scope`, `Reached` and `Scopes` (keys from
+  the client reach records only through the actor's scope, paired by key); `Laravel\Records`
+  (`reach`, `reachParam`, `reachAll`, `reachPresent`, `reachSelected`: out of scope is the shared
+  `404`), `BuilderScope` over a scoped Eloquent or query builder, `Tables::query()` (D48: a
+  plain-JSON call gets `InvalidTableQuery`, a `422` with `filter.*` keys; a visit or document
+  gets the query with the invalid filters dropped), `Calls::selection()` and `Calls::reorder()`.
+  The page `url` keeps the query as the client sent it. `access/scoping`, `column-hidden`,
+  `filter-invalid-422`, `table-query-rules` and `masked-sort-blocked` pass on the workbench.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
