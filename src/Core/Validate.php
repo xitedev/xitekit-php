@@ -98,6 +98,12 @@ final class Validate
         return strlen($icon) <= 128 && preg_match('/^[a-z0-9]+([:-][a-z0-9]+)*$/D', $icon) === 1;
     }
 
+    /** `$defs/plainText`: UTF-8, at most 4000 characters. */
+    public static function plainText(string $text): bool
+    {
+        return Text::isUtf8($text) && Text::length($text) <= self::MAX_PLAIN_TEXT;
+    }
+
     /** `$defs/plainText` for a title: 1 to 4000 characters. */
     public static function title(string $text): bool
     {

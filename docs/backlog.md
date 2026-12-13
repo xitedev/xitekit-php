@@ -16,7 +16,7 @@ schemas; a contract map lists every decision from D35 on, with its code and test
 |---|---|---|---|---|
 | PHP-0 | XIT-530 | Bootstrap: Composer package, testbench workbench, `spec.lock` 1.4.0 and `spec/`, checks (`scripts/check-all.sh`), manual workflow, docs | gate runs | done (#2) |
 | PHP-1 | XIT-531 | Core I: canonical JSON, keys, `localHref`, endpoints, masks, money, phone, numbers; the schema test harness | vectors canonical, money, mask; every unit fixture against the schemas | done (#3) |
-| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | part 1 in review (lint) |
+| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | part 1 done (#4), part 2 in review |
 | PHP-3 | XIT-533 | Core III: forms and fields (groups, repeaters, steps, translatable values, rules), upload values, created secrets, the options, resolve, validate, generate, load and save requests | form, field, options, upload, validation-error fixtures | |
 | PHP-4 | XIT-534 | Core IV: dashboards and widgets, charts, detail pages and blocks, layout, menus, head, palette, shared and error props, notifications, auth presets, flow (D228); the case runner core | every payload fixture; cookie and CSP vectors | |
 | PHP-5 | XIT-535 | **security** Adapter base: provider, routes, `render`, the `xk` prop, `{values}` bodies, page-form answers, throttled submits, `X-Xitekit`, session before CSRF, security headers with CSP nonces, document head, error pages, `localHref` page URLs, idle timeout | security-headers, page-form-errors, rate-limited-submit, idle-session | |
@@ -94,5 +94,16 @@ check that no valid unit fixture has a problem and that each of the 216 invalid 
 schemas accept has one. The spec's dictionaries (`i18n/`) are vendored now: preset forms take
 their field labels from `auth.field.*`.
 
-Part 2: table, column, filter, command and search builders. Part 3: the table query
-(D35–D48), table data, `include`, selection and reorder requests.
+Part 2, the table builders in `Core\Table`: `Table`, `Column` (the ten primitives),
+`Decoration`, `Filter`, `Search` / `SearchRelation`, `Command`, `Pagination`, `TableInclude`,
+and the shared `FormRef`, `Confirm`, `Breadcrumb`, `SelectOption`. Setters check their
+argument at once (`InvalidArgumentException`); serializing a table checks the rest and throws
+`InvalidPayload`, then runs `Lint`. Ported from xitekit-rs: permission gates (`Access\Gate`,
+`can()` / `visibleIf()`, `authorize()`; an unresolved gate throws `UnresolvedPermission`), what
+a hidden column takes with it (its filter, sort and search keys, `dependsOnSensitive`, quick
+filters), masked columns never sorted, filtered or searched, secret-looking names refused
+(`SecretName`, `Secret`, XIT-154), engine search only over ungated, unmasked, non-sensitive
+columns (D124), `sortableRows` only in a default order the actor may use (D93). Command
+parameter `fields` come with the form fields in PHP-3.
+
+Part 3: the table query (D35–D48), table data, `include`, selection and reorder requests.
