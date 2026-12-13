@@ -14,6 +14,7 @@ use Xite\Xitekit\Core\Dashboard\StatContent;
 use Xite\Xitekit\Core\Dashboard\TableWidgetResponse;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\InvalidPayload;
+use Xite\Xitekit\Laravel\Http\BareRefusal;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Http\Middleware\Passive;
 
@@ -56,6 +57,19 @@ final class Answers
         ExactHeaderBag::cacheControl($response, 'no-store');
 
         return $response;
+    }
+
+    /**
+     * A bare refusal (D130, D157): `$status` with no body, no `Content-Type` and exactly
+     * `Cache-Control: no-store`, for refusals that must tell nothing but their status (a detail
+     * page with a page ability, its activity calls). Return it from the handler; an aborted
+     * request renders the error page instead.
+     *
+     * @throws InvalidArgumentException for a status that is no client error
+     */
+    public static function refusal(int $status): BareRefusal
+    {
+        return new BareRefusal($status);
     }
 
     /**

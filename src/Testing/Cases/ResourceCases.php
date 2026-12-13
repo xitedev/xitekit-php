@@ -42,10 +42,13 @@ final class ResourceCases
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
      * cases break instead of passing without them.
      */
-    private const array LATER_SUBJECTS = ['detail', 'media', 'notifications'];
+    private const array LATER_SUBJECTS = ['media', 'notifications'];
 
-    /** Subjects whose `404`s of URLs that differ only in their last segment answer the same bytes. */
-    private const array SAME_404_SUBJECTS = ['dashboard'];
+    /**
+     * D95, D99: subjects whose `404`s of URLs that differ only in their last segment (an owner,
+     * a record) answer the same bytes.
+     */
+    private const array SAME_404_SUBJECTS = ['dashboard', 'detail'];
 
     private function __construct() {}
 
@@ -264,6 +267,9 @@ final class ResourceCases
         $seenNonces = [];
         $lastAt = 0;
         $sameNotFound = in_array($case->case->subject ?? null, self::SAME_404_SUBJECTS, true);
+        // D157: refusals of a detail case with a page ability are bare.
+        [, $pageAbility] = Pointer::get($case->input, '/detail/ability');
+        $bareRefusals = ($case->case->subject ?? null) === 'detail' && is_string($pageAbility);
         /** @var array<string, list<array{string, Wire}>> $notFound */
         $notFound = [];
         foreach ($case->steps as $index => $declared) {
@@ -382,6 +388,13 @@ final class ResourceCases
                     }
                 }
             }
+            // D157: in a detail case with a page ability, a refusal of the page or an activity
+            // call is bare: no body, no type, `Cache-Control: no-store`.
+            if ($bareRefusals && in_array($want->status ?? null, [403, 404], true)) {
+                foreach (self::bareRefusalProblems($answer) as $problem) {
+                    $problems[] = "{$id}: a refusal is not bare: {$problem}";
+                }
+            }
             // D151: another actor's answer joins none of the running actor's groups and is
             // never scanned for the running actor's leaks.
             if ($other !== null) {
@@ -412,6 +425,29 @@ final class ResourceCases
                     $problems[] = "{$other}: answers unlike {$first} ({$difference}): out of reach must answer like unknown";
                 }
             }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * D157: what keeps a refusal from being bare: a body, a `Content-Type`, or a
+     * `Cache-Control` other than exactly `no-store`.
+     *
+     * @return list<string>
+     */
+    private static function bareRefusalProblems(Answer $answer): array
+    {
+        $problems = [];
+        if ($answer->body !== '') {
+            $problems[] = sprintf('body %s', JsonValue::show(mb_substr($answer->body, 0, 120)));
+        }
+        foreach ($answer->header('Content-Type') as $type) {
+            $problems[] = "Content-Type {$type}";
+        }
+        $cache = $answer->header('Cache-Control');
+        if ($cache !== ['no-store']) {
+            $problems[] = sprintf('Cache-Control %s, expected exactly no-store', JsonValue::show($cache));
         }
 
         return $problems;

@@ -42,26 +42,6 @@ it('catches a form without its submit limit', function (): void {
         ->toContain('save-json-client: status 422, expected 429');
 });
 
-/** A copy of a spec case in a temporary directory, changed by `$edit`. */
-function editedCase(string $name, Closure $edit): string
-{
-    $dir = sys_get_temp_dir().'/xk-case-'.bin2hex(random_bytes(6));
-    mkdir($dir);
-    foreach (glob(adapterCase($name).'/*') ?: [] as $file) {
-        copy($file, $dir.'/'.basename($file));
-    }
-    $edit($dir);
-
-    return $dir;
-}
-
-function editJson(string $path, Closure $edit): void
-{
-    $value = json_decode((string) file_get_contents($path), false, 512, JSON_THROW_ON_ERROR);
-    $edit($value);
-    file_put_contents($path, json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-}
-
 it('breaks a case whose step, expected entry, effects or subject it does not check yet', function (): void {
     $stepKey = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
         $request->steps[0]->tamper = 'values';
@@ -70,7 +50,7 @@ it('breaks a case whose step, expected entry, effects or subject it does not che
         $expected->effects = (object) ['bogus' => []];
     }));
     $subject = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/case.json", function (stdClass $case): void {
-        $case->subject = 'detail';
+        $case->subject = 'media';
     }));
     foreach ([$stepKey, $effects, $subject] as $dir) {
         expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);

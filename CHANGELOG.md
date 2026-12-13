@@ -238,6 +238,13 @@ README.
   figure over a column the actor may not see unmasked (D78 item 8), and answers table widgets
   and their reorder endpoints (D136). dashboard-widgets and widget-reorder pass, with their
   fault controls.
+- Detail pages part b1 (XIT-538): `Answers::refusal()` (`Laravel\Http\BareRefusal`) answers a
+  bare 4xx: no body, no `Content-Type`, exactly `Cache-Control: no-store` (D130, D157). The
+  case runner checks `detail` cases: `404`s of URLs that differ only in their last segment
+  answer the same bytes, and with `detail.ability` every `403` and `404` is bare. The workbench
+  detail page builds fields, media and component blocks or sections, and the header meta and
+  status, from the columns the actor may see (D165, D181–D183, D185, D198, D206, D212).
+  detail-blocks and detail-sections pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

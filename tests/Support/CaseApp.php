@@ -137,6 +137,9 @@ final class CaseApp implements ResourceBackend
         if ($subject === 'dashboard') {
             (new CaseDashboard($this, $case, $this->control))->register();
         }
+        if ($subject === 'detail') {
+            (new CaseDetail($this, $case, $this->control))->register();
+        }
         if ($subject === 'table') {
             (new CaseTables($this, $case, $this->control))->register();
         }

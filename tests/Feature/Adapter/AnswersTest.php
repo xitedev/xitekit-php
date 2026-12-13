@@ -38,6 +38,8 @@ beforeEach(function (): void {
 
         return Answers::tableWidget(TableWidgetResponse::of($table, TableData::of([Row::of(7)->cell('name', Cell::of('Theta Rig'))], TableQuery::firstPage($table)->meta(1))));
     });
+    Route::middleware('web')->get('/refused', fn () => Answers::refusal(404));
+    Route::middleware('web')->get('/forbidden', fn () => Answers::refusal(403));
     Route::middleware('web')->post('/logout', function (Request $request) {
         Auth::logout();
         $request->session()->invalidate();
@@ -67,6 +69,14 @@ it('answers a table widget no-store and not passive', function (): void {
     // Paging a table is the actor's own action: it keeps the session.
     $this->travel(20)->minutes();
     $this->get('/_xk/recent', $this->json)->assertOk();
+});
+
+it('refuses bare: no body, no type, exactly no-store', function (): void {
+    $answer = $this->get('/refused')->assertNotFound()->assertHeader('Cache-Control', 'no-store')->assertHeaderMissing('Content-Type');
+    $this->get('/forbidden')->assertForbidden()->assertHeader('Cache-Control', 'no-store')->assertHeaderMissing('Content-Type');
+    expect($answer->getContent())->toBe('')
+        ->and(fn () => Answers::refusal(500))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => Answers::refusal(404)->setContent('{"message":"Not Found"}'))->toThrow(InvalidArgumentException::class);
 });
 
 it('signs out with a cleared cache and history, never to another origin', function (): void {
