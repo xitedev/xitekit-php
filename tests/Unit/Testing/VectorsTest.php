@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
+use Xite\Xitekit\Core\Http\Csp;
 use Xite\Xitekit\Testing\Cases\Cookies;
-use Xite\Xitekit\Testing\Cases\Csp;
 use Xite\Xitekit\Testing\Cases\SetCookie;
 use Xite\Xitekit\Tests\Support\Spec;
 

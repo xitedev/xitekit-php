@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xite\Xitekit\Testing\Cases;
+namespace Xite\Xitekit\Core\Http;
 
 /** The Content-Security-Policy rules of the spec's `docs/fixtures.md`. */
 final class Csp

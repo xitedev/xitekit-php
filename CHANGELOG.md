@@ -89,6 +89,18 @@ README.
   D156, D159 request ids and CSP nonces, repeated request ids); body comparison with the
   runner's leniencies (`Bodies`: `ignore` pointers, table defaults, Inertia page keys, D101,
   D102) and `effects.db` rows (`Effects`, D104, D142) over `JsonValue` (serde-like equality).
+- Adapter base part a (XIT-535): `XitekitServiceProvider` with `config/xitekit.php` and
+  `XitekitServiceProvider::middleware()`; `SecurityHeaders` (strict CSP with a fresh nonce per
+  response, shared with Vite; HSTS, frame, referrer, permissions and cache defaults that keep a
+  handler's header or, in strengthen mode, raise it; exact `no-store` on child calls; static
+  file cache), `RequireXitekitHeader` (both first in the global stack; 400 under the protocol prefix without `X-Xitekit: 1` or
+  Inertia, raw and decoded paths), `SessionBeforeCsrf` (401 for a guest JSON call before the
+  CSRF check, 419 otherwise), `IgnoreErrorBag`, `Untrusted::file` (D74) and `Client`.
+  Settings fail at start-up: a CSP that is not strict (D133) or has no `{nonce}`, unknown keys,
+  a guest prefix outside the protocol prefix, a bad `xitekit.guard`; outside the console the
+  provider refuses to serve when the middleware was not installed (`xitekit.check_install`).
+  `Csp` and `Unicode` moved from `Testing\Cases` to `Core\Http`. `docs/laravel-gaps.md` lists
+  where Laravel differs from the spec and how the adapter covers it.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
