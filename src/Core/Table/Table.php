@@ -665,6 +665,45 @@ final class Table implements JsonSerializable
         return null;
     }
 
+    /**
+     * The command `POST {endpoint}/buttons/{key}` runs (D39): with a `rowKey` in the body, the
+     * row `action` of the key sent to the actor, else its global `action`; without one, the
+     * global `action`, else {@see ButtonRefusal::RowKeyMissing} when only a row `action` has
+     * the key. {@see ButtonRefusal::NotFound} for a key no `action` has, or a gated one the actor
+     * fails. The Laravel reader takes the table as declared, so an actor without the
+     * command's ability gets the handler's `403` after the row's scope (`404`).
+     *
+     * @throws UnresolvedPermission
+     */
+    public function buttonCall(string $key, bool $withRowKey): ButtonCall|ButtonRefusal
+    {
+        $row = self::action($this->rowButtons ?? [], $key);
+        $global = self::action($this->globalButtons ?? [], $key);
+
+        return match (true) {
+            $row !== null && $withRowKey => ButtonCall::row($row),
+            $global !== null => ButtonCall::global($global),
+            $row !== null => ButtonRefusal::RowKeyMissing,
+            default => ButtonRefusal::NotFound,
+        };
+    }
+
+    /**
+     * @param  list<Command>  $commands
+     *
+     * @throws UnresolvedPermission
+     */
+    private static function action(array $commands, string $key): ?Command
+    {
+        foreach ($commands as $command) {
+            if ($command->key === $key && $command->kind === CommandKind::Action && $command->gate()->check()) {
+                return $command;
+            }
+        }
+
+        return null;
+    }
+
     /** Whether the table declares any bulk action, whoever asks (run polls answer `404` without one). */
     public function hasBulkActions(): bool
     {

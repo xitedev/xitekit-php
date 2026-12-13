@@ -16,7 +16,10 @@ use stdClass;
  * case's `leaks`.
  *
  * This runner covers the step and expected keys of the adapter base (PHP-5): `at`, `restart`,
- * `anonymous`, `csrf`, `jarFrom` after a sign-out, `headers`, `body`; `status`, `statusIn`,
+ * `anonymous`, `csrf`, `jarFrom` after a sign-out, `headers`, `body`, `as` (D151: another actor
+ * of `actor.json` in a login session of its own, signed in before its first `as` step, its
+ * answers never scanned for the running actor's leaks); `capture` (D126: values of 4 or more
+ * characters are leak values of later answers); `status`, `statusIn`,
  * `location`, `headers`, `headersLike`, `csp`, `document`, `bodyValues`, `schema`, `body`,
  * `bodyFile`, `ignore`, `has`; in a dashboard case the `404`s of one path answer the same bytes.
  * A case using another key breaks with {@see MalformedCase}
@@ -25,7 +28,10 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as'];
+
+    /** D151 item 1: the step keys an `as` step never carries. */
+    private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
 
     /**
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
@@ -233,6 +239,13 @@ final class ResourceCases
             $problems = self::schemaProblems($backend, $case, $actor, $jar, $tablePage, [...$always, ...self::needles($leaks, null)]);
         }
         $placeholders = new Placeholders($case->id, $case->request);
+        foreach (self::capturedByOthers($case, $expected) as $name) {
+            $placeholders->capturedByOthers($name);
+        }
+        /** @var array<string, Jar> $otherJars D151: each other actor's own login session */
+        $otherJars = [];
+        /** @var list<string> $capturedLeaks */
+        $capturedLeaks = [];
         /** @var array<string, Jar> $jarsBefore */
         $jarsBefore = [];
         /** @var list<string> $seenNonces */
@@ -285,9 +298,26 @@ final class ResourceCases
                 }
                 $earlier = $jarsBefore[$from] ?? throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no earlier step");
             }
-            $needles = [...$always, ...self::needles($leaks, $id)];
+            $digitNeedles = [...$always, ...self::needles($leaks, $id)];
+            // Captured values are matched whole: a re-issued URL or token shares digit runs
+            // (a timestamp) with the earlier one.
+            $needles = [...$digitNeedles, ...$capturedLeaks];
+            $other = is_string($step->as ?? null) ? $step->as : null;
+            if ($other !== null && ! isset($otherJars[$other])) {
+                $otherJar = new Jar;
+                foreach ($backend->signIn($case, $case->actor($other)) as $signedIn) {
+                    $otherJar->take($signedIn->header('Set-Cookie'));
+                }
+                if (! self::hasOwnSession($otherJar, $jar)) {
+                    $problems[] = "{$id}: signing `{$other}` in gave no session cookie of its own";
+                }
+                // The sign-in may move the clock: the step runs at the case time.
+                self::travel($case->clock()->modify("+{$lastAt} seconds"));
+                $otherJars[$other] = $otherJar;
+            }
+            $sending = $other !== null ? $otherJars[$other] : ($earlier ?? $jar);
             // A `jarFrom` step sends the earlier cookies, also when it is `anonymous` too.
-            $answer = Requests::send($step, $earlier ?? $jar, $tablePage, $backend->origin(), $earlier);
+            $answer = Requests::send($step, $sending, $tablePage, $backend->origin(), $earlier);
             if ($earlier !== null && $answer->status >= 200 && $answer->status < 300) {
                 $problems[] = "{$id}: the signed-out session's cookies were served ({$answer->status})";
             }
@@ -299,10 +329,33 @@ final class ResourceCases
                     $seenNonces[] = $nonce;
                 }
             }
-            if (($step->method ?? 'GET') !== 'OPTIONS' && ! $anonymous && $earlier === null) {
+            if ($other !== null) {
+                if (($step->method ?? 'GET') !== 'OPTIONS') {
+                    $otherJars[$other]->take($answer->header('Set-Cookie'), $idle);
+                }
+            } elseif (($step->method ?? 'GET') !== 'OPTIONS' && ! $anonymous && $earlier === null) {
                 $jar->take($answer->header('Set-Cookie'), $idle);
             }
-            $problems = [...$problems, ...Steps::problems($backend, $case, $step, $want, $answer)];
+            $stepProblems = Steps::problems($backend, $case, $step, $want, $answer);
+            $problems = [...$problems, ...$stepProblems];
+            if (isset($want->capture)) {
+                if ($stepProblems !== []) {
+                    $problems[] = "{$id}: nothing captured from a failed step";
+                } else {
+                    foreach (self::capture($placeholders, $id, $step, $want, $answer) as $kept) {
+                        if (is_string($kept)) {
+                            $problems[] = $kept;
+                        } elseif (mb_strlen((string) $kept[0]) >= 4 && ! in_array((string) $kept[0], $capturedLeaks, true)) {
+                            $capturedLeaks[] = (string) $kept[0];
+                        }
+                    }
+                }
+            }
+            // D151: another actor's answer joins none of the running actor's groups and is
+            // never scanned for the running actor's leaks.
+            if ($other !== null) {
+                continue;
+            }
             // D95, D99: out of reach answers like unknown, byte for byte.
             if ($sameNotFound && ($want->status ?? null) === 404 && is_string($step->url ?? null)) {
                 $path = substr($step->url, 0, strcspn($step->url, '?#'));
@@ -311,7 +364,7 @@ final class ResourceCases
                     $notFound[substr($path, 0, $slash)][] = [$id, Wire::of($answer)];
                 }
             }
-            foreach (Leaks::problems($answer, $needles, $needles) as $leak) {
+            foreach (Leaks::problems($answer, $needles, $digitNeedles) as $leak) {
                 $problems[] = "{$id}: leak: {$leak}";
             }
         }
@@ -331,6 +384,108 @@ final class ResourceCases
         }
 
         return $problems;
+    }
+
+    /**
+     * Keeps what `capture` names from `$answer` (D126): each value as a one-item list, or why
+     * nothing could be captured.
+     *
+     * @return list<array{string|int}|string>
+     */
+    private static function capture(Placeholders $placeholders, string $id, stdClass $step, stdClass $want, Answer $answer): array
+    {
+        if (! $want->capture instanceof stdClass) {
+            throw new MalformedCase("{$id}: capture is not an object");
+        }
+        $decoded = json_decode($answer->body);
+        $hasBody = json_last_error() === JSON_ERROR_NONE;
+        $body = $hasBody ? Bodies::pagePayload($step, is_string($want->schema ?? null) ? $want->schema : null, $decoded) : null;
+        $kept = [];
+        foreach (get_object_vars($want->capture) as $name => $from) {
+            $from = is_string($from) ? $from : '';
+            if ($from === '/secret' || str_starts_with($from, '/secret/')) {
+                // D160: a created secret has checks of its own, not ported yet.
+                throw new MalformedCase("{$id}: this runner does not capture created secrets yet");
+            }
+            $headers = str_starts_with($from, 'header:') ? $answer->header(substr($from, 7)) : [];
+            $value = Placeholders::capturedValue($from, $body, $hasBody, $headers);
+            if ($value === null) {
+                $kept[] = "{$id}: nothing to capture as {$name} at {$from}";
+
+                continue;
+            }
+            $placeholders->keep((string) $name, $value);
+            $kept[] = [$value];
+        }
+
+        return $kept;
+    }
+
+    /**
+     * Whether `$other` holds a session cookie of its own (D151): one not named `XSRF-TOKEN`
+     * whose name and value are not in `$running`.
+     */
+    private static function hasOwnSession(Jar $other, Jar $running): bool
+    {
+        $pairs = static fn (Jar $jar): array => $jar->header() === null ? [] : explode('; ', $jar->header());
+        $theirs = $pairs($running);
+        foreach ($pairs($other) as $pair) {
+            if (! str_starts_with($pair, 'XSRF-TOKEN=') && ! in_array($pair, $theirs, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The names `as` steps capture (D151), after checking each `as` step: another actor than
+     * the running ones, outside `auth` cases, without the keys of {@see NOT_WITH_AS}, and no
+     * step using a name before the `as` step that captures it, nor the running actor capturing
+     * it too.
+     *
+     * @param  list<stdClass>  $expected
+     * @return list<string>
+     */
+    private static function capturedByOthers(ResourceCase $case, array $expected): array
+    {
+        $names = [];
+        $used = [];
+        $own = [];
+        foreach ($case->steps as $index => $step) {
+            $id = is_string($step->id ?? null) ? $step->id : '?';
+            array_push($used, ...Placeholders::names($step));
+            $captures = ($expected[$index]->capture ?? null) instanceof stdClass ? array_map(strval(...), array_keys(get_object_vars($expected[$index]->capture))) : [];
+            if (! property_exists($step, 'as')) {
+                array_push($own, ...$captures);
+
+                continue;
+            }
+            if (! is_string($step->as)) {
+                throw new MalformedCase("{$case->id}: {$id}: `as` is not an actor name");
+            }
+            if (($case->case->subject ?? null) === 'auth' || in_array($step->as, is_array($case->case->actors ?? null) ? $case->case->actors : [], true)) {
+                throw new MalformedCase("{$case->id}: {$id}: `as` names an actor the case runs, or goes in an auth case");
+            }
+            foreach (self::NOT_WITH_AS as $key) {
+                if (property_exists($step, $key)) {
+                    throw new MalformedCase("{$case->id}: {$id}: `as` goes without `{$key}`");
+                }
+            }
+            foreach ($captures as $name) {
+                if (in_array($name, $used, true)) {
+                    throw new MalformedCase("{$case->id}: {$id}: {$name} is used before the `as` step that captures it");
+                }
+                $names[] = $name;
+            }
+        }
+        foreach ($names as $name) {
+            if (in_array($name, $own, true)) {
+                throw new MalformedCase("{$case->id}: {$name} is captured both by an `as` step and by the running actor");
+            }
+        }
+
+        return array_values(array_unique($names));
     }
 
     /**

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core;
 
+use InvalidArgumentException;
+
 /**
  * Link and target rules of `common.schema.json`: `href` (display links), `localHref`
  * (same-origin targets, D25) and `navHref` (menu links), and the encoders that build them.
@@ -61,6 +63,26 @@ final class Href
         }
 
         return true;
+    }
+
+    /**
+     * Where the `303` of an Inertia command call lands (D40): `$return` when it is a `localHref`
+     * whose path is the path of the table page `$page`, else the page's path without its query.
+     * Never the `Referer`.
+     *
+     * @throws InvalidArgumentException when `$page` is not a `localHref`
+     */
+    public static function landing(string $page, ?string $return): string
+    {
+        if (! self::isLocal($page)) {
+            throw new InvalidArgumentException('a table page is a localHref');
+        }
+        $path = static fn (string $href): string => substr($href, 0, strcspn($href, '?#'));
+        if ($return !== null && self::isLocal($return) && $path($return) === $path($page)) {
+            return $return;
+        }
+
+        return $path($page);
     }
 
     /**

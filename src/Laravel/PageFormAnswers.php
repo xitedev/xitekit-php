@@ -103,8 +103,14 @@ final class PageFormAnswers
         return is_numeric($retry) ? max(1, (int) ceil((float) $retry)) : 1;
     }
 
-    /** @param array<string, string> $errors */
-    private static function back(Request $request, string $page, array $errors): RedirectResponse
+    /**
+     * `303 See Other` to `$page` with `$errors` flashed in the default bag.
+     *
+     * @internal
+     *
+     * @param  array<string, string>  $errors
+     */
+    public static function back(Request $request, string $page, array $errors): RedirectResponse
     {
         $response = new RedirectResponse($page, 303);
         if ($request->hasSession()) {

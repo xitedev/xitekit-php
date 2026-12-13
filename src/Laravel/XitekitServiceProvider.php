@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel;
 
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
@@ -14,6 +16,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
@@ -24,6 +27,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\Passive;
 use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
 use Xite\Xitekit\Laravel\Http\Middleware\RobotsTag;
+use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 
@@ -106,6 +110,12 @@ final class XitekitServiceProvider extends ServiceProvider
                 }
             });
         }
+        // D132: a login session never inherits the runs of an earlier one on the same cookie.
+        Event::listen([Login::class, Logout::class], function (): void {
+            if ($this->app->bound('session.store')) {
+                Runs::forgetAll($this->app->make('session.store'));
+            }
+        });
         Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');
         if ($this->app->runningInConsole()) {
             $this->publishes([
@@ -140,7 +150,7 @@ final class XitekitServiceProvider extends ServiceProvider
             prepend: [IgnoreErrorBag::class],
             replace: [PreventRequestForgery::class => SessionBeforeCsrf::class],
         );
-        $middleware->alias(['xitekit.passive' => Passive::class]);
+        $middleware->alias(['xitekit.passive' => Passive::class, 'xitekit.run-channels' => RunChannels::class]);
     }
 
     private static function foundationHandler(object $handler): ?Handler

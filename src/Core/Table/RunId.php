@@ -39,6 +39,15 @@ final readonly class RunId
     }
 
     /**
+     * The run id of a private run channel name exactly as the wire has it,
+     * `private-xk.run.{runId}`; null for any other name (`presence-`, no prefix, a suffix).
+     */
+    public static function fromChannel(string $name): ?self
+    {
+        return str_starts_with($name, 'private-xk.run.') ? self::tryFrom(substr($name, strlen('private-xk.run.'))) : null;
+    }
+
+    /**
      * The private channel of this run's progress (D82), `private-xk.run.{runId}` on the wire; a
      * Laravel broadcaster names it `xk.run.{runId}` and adds the prefix. Authorize it only for the
      * actor and login session that started the run.
