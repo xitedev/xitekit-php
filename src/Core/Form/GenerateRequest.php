@@ -32,11 +32,15 @@ final readonly class GenerateRequest
     }
 
     /**
-     * The text input `$name` with a generator, when a save would write it and it is not hidden;
-     * null answers 404.
+     * The text input `$name` with a generator, when a save would write it and it is not hidden,
+     * on a form that is not an `auth.*` preset (guest forms never generate, D81 item 1); null
+     * answers 404.
      */
     public function target(Form $form, string $name): ?Field
     {
+        if ($form->isAuthPreset()) {
+            return null;
+        }
         $field = $form->fieldNamed($name);
 
         return $field !== null

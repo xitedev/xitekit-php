@@ -65,6 +65,16 @@ README.
   private channel names (D82, D137), the inbox page with menu badges limited to the actor's
   menu (D75) and the page reader (D156); error page props (`Core\ErrorPage\ErrorProps`, D127)
   with generic texts; `ClientAction`.
+- Core IV part 5 (XIT-534): auth and profile presets (§8.6): `Form::preset()` with
+  `FormPreset`, `links()`, `providers()` (D215), `twoFactor()` (D76), `social()` (D215),
+  `withoutRemember()`, `rememberDevice()`, and the preset rules (page form under
+  `/_xk/auth|profile/`, `autocomplete` on email and password inputs, D29 labels, D112
+  two-factor inputs, one-time codes never echoed, state only on its own preset with a
+  re-authentication input); `Core\Auth\AuthForms` builds every preset of the spec fixtures
+  (email and phone flows, D109); `AuthLinks`, `AuthResponse`, `AuthProvider`, `TwoFactorState`,
+  `TwoFactorResponse` (setup and recovery codes, redacted from dumps), `RecoveryCodes`,
+  `SocialProvider`, `SocialState`, `SocialResponse`. Generate calls on `auth.*` forms answer 404
+  (D81).
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
