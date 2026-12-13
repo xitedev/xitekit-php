@@ -21,7 +21,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -47,6 +47,21 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'a resolve of a change the actor cannot write' => ['resolves-anything', 'resolve-scope', 'manager: status-published: body'],
     'a resolve ignoring the visibility' => ['no-visibility', 'resolve-scope', 'admin: status-draft: body'],
     'a resolve checking the ability first' => ['ability-first', 'resolve-scope', 'readonly: other-team: status 403, expected 404'],
+    'options outside the scope' => ['unscoped', 'options-scope', 'manager: related: leak: the body leaks `Gamma Tool`'],
+    'options ignoring the search' => ['options-search-ignored', 'options-scope', 'manager: search-hit: body'],
+    'options searching a hidden column' => ['options-search-any-column', 'options-scope', 'manager: search-hidden: body'],
+    'options ignoring their dependencies' => ['options-dependency-ignored', 'options-scope', 'admin: dep-hit: body'],
+    'options trusting sent dependency values' => ['options-dependency-sent', 'options-scope', 'manager: dep-readonly: body'],
+    'options using an unseen dependency' => ['options-dependency-unseen', 'options-scope', 'manager: dep-hidden: body'],
+    'options offering the record itself' => ['options-keep-self', 'options-scope', 'manager: key-self: body'],
+    'options checking the ability before the key' => ['ability-first', 'options-scope', 'viewer: key-unknown: status 403, expected 404'],
+    'options of a hidden field' => ['no-see', 'options-scope', 'manager: internal: status 200, expected 404'],
+    'a generator from a name the actor cannot write' => ['no-update', 'generate-scope', 'manager: gen-code: body'],
+    'a generator of a hidden field' => ['no-see', 'generate-scope', 'manager: gen-note: status 200, expected 404'],
+    'a generator outside the scope' => ['unscoped', 'generate-scope', 'manager: gen-blank-out-of-scope: status 200, expected 404'],
+    'a generator slugging a missing input' => ['generator-blank-slug', 'generate-scope', 'admin: gen-code-blank: status 200, expected 422'],
+    'a unique suffix counting past the scope' => ['generator-unique-unscoped', 'generate-scope', 'manager: gen-code: body'],
+    'a unique suffix counting the record itself' => ['generator-unique-self', 'generate-scope', 'admin: gen-code-self: body'],
 ]);
 
 it('requires a required field the save writes even when the body leaves it out', function (): void {

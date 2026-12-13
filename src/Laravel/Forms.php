@@ -101,6 +101,15 @@ final class Forms
         return [$query, $query->key === null ? null : Records::reach($scope, $query->key)];
     }
 
+    /**
+     * The answer of an options call: `$options` (built over the actor's scope) for `$query`,
+     * `OptionsRequest::forField()` of the field it serves, never the request as sent.
+     */
+    public static function optionsAnswer(ModelOptions $options, OptionsRequest $query): JsonResponse
+    {
+        return new JsonResponse($options->answer($query));
+    }
+
     /** {@see options()} for a form that cannot edit a record: `key` is ignored (D94 item 5). */
     public static function createOptions(Request $request): OptionsRequest
     {

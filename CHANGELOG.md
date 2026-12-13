@@ -193,6 +193,17 @@ README.
   visit). `Form::modal()` without options sends no `modal` member. The workbench builds the
   modal form cases on them: form-readonly, hidden-not-saved, fill-ignores-masked,
   form-nested-scope, validate-scope and resolve-scope pass, each with its fault controls.
+- Forms on the server part b (XIT-537): `Laravel\ModelOptions`, the options source over the
+  actor's scoped query (D42, D58, D94, D149, D150): the base's conditions kept in one group (an
+  Eloquent base through `toBase()`), its columns and order replaced; plain-identifier columns,
+  secret-looking ones refused unless declared; `%token%` search over declared text columns
+  (every token, any column, `ESCAPE '!'` on every driver); dependency narrowing only from
+  `OptionsRequest::forField()` through `Laravel\OptionsDependency` (a missing or blank value
+  answers none unless `optional()`), `dependsOnScoped()` through a parent source's scope;
+  `exclude()`; order by label then value; an offset cursor capped at 5000; only typed values
+  leave (safe integers or short strings), labels scrubbed of control characters; `selected()`
+  labels through the scope; `Forms::optionsAnswer()`. Trees and engine hits are not ported yet.
+  options-scope and generate-scope pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
