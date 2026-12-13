@@ -10,6 +10,13 @@ use stdClass;
 use Xite\Xitekit\Core\Access\HeldPermissions;
 use Xite\Xitekit\Core\Access\Permissions;
 use Xite\Xitekit\Core\Access\UnresolvedPermission;
+use Xite\Xitekit\Core\Auth\AuthForms;
+use Xite\Xitekit\Core\Auth\AuthLinks;
+use Xite\Xitekit\Core\Auth\AuthProvider;
+use Xite\Xitekit\Core\Auth\Social;
+use Xite\Xitekit\Core\Auth\SocialState;
+use Xite\Xitekit\Core\Auth\TwoFactorState;
+use Xite\Xitekit\Core\Auth\TwoFactorStatus;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\InvalidPayload;
@@ -35,6 +42,9 @@ use Xite\Xitekit\Core\Spec;
 final class Form implements JsonSerializable
 {
     public const int MAX_STEPS = 10;
+
+    /** Field names the shared dictionaries label on a preset form (`auth.field.<name>`, D29). */
+    public const array DICTIONARY_FIELD_NAMES = ['code', 'email', 'name', 'password', 'phone', 'recovery_code', 'remember', 'remember_device'];
 
     private FormMode $mode = FormMode::Page;
 
@@ -70,12 +80,108 @@ final class Form implements JsonSerializable
     /** @var list<FormStep>|null */
     private ?array $steps = null;
 
+    private ?FormPreset $preset = null;
+
+    private ?AuthLinks $links = null;
+
+    /** @var list<AuthProvider>|null */
+    private ?array $providers = null;
+
+    private ?TwoFactorState $twoFactor = null;
+
+    private ?SocialState $social = null;
+
     private function __construct(public readonly string $id, public readonly string $endpoint) {}
 
     /** A page form `$id` that submits to `$endpoint` (`POST`, or `PUT {endpoint}/{key}` with a model). */
     public static function make(string $id, string $endpoint): self
     {
         return new self(Check::identifier($id, 'form id'), Check::endpoint($endpoint));
+    }
+
+    /**
+     * An auth or profile page form (§8.6): page mode, no model, an endpoint under `/_xk/auth/`
+     * or `/_xk/profile/`. Prefer the builders of {@see AuthForms}.
+     */
+    public static function preset(FormPreset $preset, string $id, string $endpoint): self
+    {
+        $form = self::make($id, $endpoint);
+        $form->preset = $preset;
+
+        return $form;
+    }
+
+    public function presetKind(): ?FormPreset
+    {
+        return $this->preset;
+    }
+
+    /** Links of an `auth.*` page; empty links remove them. */
+    public function links(AuthLinks $links): self
+    {
+        $this->links = $links->isEmpty() ? null : clone $links;
+
+        return $this;
+    }
+
+    /** D215: the sign-in provider buttons of an `auth.login` page, 1 to 8 with unique ids. */
+    public function providers(AuthProvider ...$providers): self
+    {
+        $providers = array_values($providers);
+        if ($providers === [] || count($providers) > Social::MAX_PROVIDERS) {
+            throw new InvalidArgumentException('`providers` lists 1 to '.Social::MAX_PROVIDERS.' buttons (D215)');
+        }
+        $ids = array_map(static fn (AuthProvider $provider): string => $provider->id, $providers);
+        if (count(array_unique($ids)) !== count($ids)) {
+            throw new InvalidArgumentException('provider ids are unique (D215)');
+        }
+        $this->providers = array_map(static fn (AuthProvider $provider): AuthProvider => clone $provider, $providers);
+
+        return $this;
+    }
+
+    /** D76: the actor's two-factor state, only on a `profile.twofactor` form. */
+    public function twoFactor(TwoFactorState $state): self
+    {
+        $this->twoFactor = $state;
+
+        return $this;
+    }
+
+    /** D215: the actor's sign-in providers, only on a `profile.social` form. */
+    public function social(SocialState $state): self
+    {
+        $this->social = $state;
+
+        return $this;
+    }
+
+    /**
+     * The form without the remember-me checkbox, for an app whose users cannot be remembered.
+     * The login handler must also stop asking for a remember cookie, whatever a client posts.
+     */
+    public function withoutRemember(): self
+    {
+        return $this->withoutField('remember');
+    }
+
+    /**
+     * The unchecked remember-device checkbox of the `auth.twofactor` challenge (D76 item 5); add
+     * it only when the app offers remember-device.
+     */
+    public function rememberDevice(): self
+    {
+        return $this->field(Field::checkbox('remember_device'))->value('remember_device', false);
+    }
+
+    public function isAuthPreset(): bool
+    {
+        return $this->preset?->isAuth() === true;
+    }
+
+    public function isProfilePreset(): bool
+    {
+        return $this->preset?->isProfile() === true;
     }
 
     public function title(string $title): self
@@ -404,6 +510,11 @@ final class Form implements JsonSerializable
         foreach ($this->passwordInputs() as $name) {
             unset($copy->values[$name]);
         }
+        foreach (array_keys($copy->values) as $name) {
+            if ($this->isOneTimeInput((string) $name)) {
+                $copy->values[$name] = '';
+            }
+        }
 
         return $copy;
     }
@@ -499,6 +610,11 @@ final class Form implements JsonSerializable
             'locked' => $this->locked?->toArray(),
             'i18n' => $this->i18n,
             'steps' => $this->sentSteps($sentNames),
+            'preset' => $this->preset?->value,
+            'links' => $this->links?->toArray(),
+            'providers' => $this->providers === null ? null : array_map(static fn (AuthProvider $provider): array => $provider->toArray(), $this->providers),
+            'twoFactor' => $this->twoFactor?->toArray(),
+            'social' => $this->social?->toArray(),
         ], static fn (mixed $value): bool => $value !== null);
 
         $problems = Lint::problems('form', CanonicalJson::decode(CanonicalJson::encode($payload)));
@@ -521,6 +637,13 @@ final class Form implements JsonSerializable
         $values = $this->values;
         foreach ($this->passwordInputs() as $name) {
             if (array_key_exists($name, $values)) {
+                $values[$name] = '[redacted]';
+            }
+        }
+        foreach (array_keys($values) as $name) {
+            $name = (string) $name;
+            $resetToken = $this->isAuthPreset() && $name === 'token';
+            if ($resetToken || $this->isOneTimeInput($name)) {
                 $values[$name] = '[redacted]';
             }
         }
@@ -616,7 +739,118 @@ final class Form implements JsonSerializable
             }
         }
 
-        return $this->stepsProblem() ?? $this->childRefProblem();
+        return $this->presetProblem() ?? $this->stepsProblem() ?? $this->childRefProblem();
+    }
+
+    /** §8.6 presetRules, D29, D76, D109, D112, D215: the rules of auth and profile forms. */
+    private function presetProblem(): ?string
+    {
+        $preset = $this->preset;
+        if ($this->links !== null && $preset?->isAuth() !== true) {
+            return '`links` are only allowed on `auth.*` presets';
+        }
+        if ($this->providers !== null && $preset !== FormPreset::Login) {
+            return '`providers` is only allowed on an `auth.login` form (D215)';
+        }
+        if ($this->twoFactor !== null && $preset !== FormPreset::ProfileTwoFactor) {
+            return '`twoFactor` is only allowed on a `profile.twofactor` form (D76)';
+        }
+        if ($this->social !== null && $preset !== FormPreset::ProfileSocial) {
+            return '`social` is only allowed on a `profile.social` form (D215)';
+        }
+        if ($preset === null) {
+            return null;
+        }
+        if ($preset === FormPreset::Consent || $preset === FormPreset::ProfileMcp) {
+            return "`{$preset->value}` forms are not supported yet (D241, D242)";
+        }
+        if ($this->mode !== FormMode::Page || $this->model !== null) {
+            return 'a preset form is a page form without a model (presetRules)';
+        }
+        if (preg_match('~^/_xk/(auth|profile)(/[a-z0-9-]+)*$~D', $this->endpoint) !== 1) {
+            return "endpoint `{$this->endpoint}` of a preset form is not under `/_xk/auth/` or `/_xk/profile/` (presetRules)";
+        }
+        if ($this->steps !== null) {
+            return '`auth.*` and `profile.*` forms have no steps (D123)';
+        }
+        $sent = array_values(array_filter($this->fields, static fn (Field $field): bool => $field->isVisible()));
+        foreach ($sent as $field) {
+            if (($field->inputTypeIs(InputType::Email) || $field->inputTypeIs(InputType::Password)) && $field->type === FieldType::Text && ! $field->has('autocomplete')) {
+                return "email or password input `{$field->name}` of a preset form needs `autocomplete` (presetRules)";
+            }
+            if ($preset === FormPreset::TwoFactor && (($field->name === 'code' && $field->get('autocomplete') !== 'one-time-code') || ($field->name === 'recovery_code' && $field->get('autocomplete') !== 'off'))) {
+                return "on `auth.twofactor`, `code` sends `autocomplete: \"one-time-code\"` and `recovery_code` `\"off\"`; `{$field->name}` does not (D112)";
+            }
+            $label = $field->get('label');
+            if ($field->get('visible') !== false && ! $field->inputTypeIs(InputType::Hidden) && ! self::dictionaryLabels($field) && (! is_string($label) || trim($label) === '')) {
+                return "field `{$field->name}` of a preset form has no dictionary label and needs a `label` (D29)";
+            }
+        }
+        $currentPassword = array_any($sent, static fn (Field $field): bool => $field->inputTypeIs(InputType::Password) && $field->get('autocomplete') === 'current-password');
+        $code = array_any($sent, static fn (Field $field): bool => $field->name === 'code');
+        if ($preset === FormPreset::ProfileTwoFactor) {
+            if ($this->twoFactor === null) {
+                return 'a `profile.twofactor` form needs `twoFactor` (D76)';
+            }
+            if (! $currentPassword && ! $code) {
+                return 'a `profile.twofactor` form needs a current-password input or a `code` field (D76)';
+            }
+            if ($this->twoFactor->status === TwoFactorStatus::Disabled && ! $currentPassword) {
+                return 'a disabled `profile.twofactor` form needs a current-password input (D76)';
+            }
+        }
+        if ($preset === FormPreset::ProfileSocial) {
+            if ($this->social === null) {
+                return 'a `profile.social` form needs `social` (D215)';
+            }
+            if (! $currentPassword && ! $code) {
+                return 'a `profile.social` form needs a current-password input or a `code` field (D215)';
+            }
+        }
+        if (($preset === FormPreset::ProfileTwoFactor || $preset === FormPreset::ProfileSocial) && ! str_starts_with($this->endpoint, '/_xk/profile/')) {
+            return "the endpoint `{$this->endpoint}` of a `{$preset->value}` form is not under `/_xk/profile/`";
+        }
+        $values = $this->decodedValues();
+        foreach (get_object_vars($values) as $name => $value) {
+            $name = (string) $name;
+            if ($this->isOneTimeInput($name) && $value !== null && $value !== '') {
+                $rule = $preset->isTwoFactor() ? 'two-factor codes are never echoed (D76)' : 'one-time codes are never echoed (D109)';
+
+                return "one-time input `{$name}` carries a value; {$rule}";
+            }
+        }
+
+        return null;
+    }
+
+    /** On a preset form: a two-factor code, the code of a code page, or any `one-time-code` input. */
+    private function isOneTimeInput(string $name): bool
+    {
+        if ($this->preset === null) {
+            return false;
+        }
+        if ($this->preset->isTwoFactor() && in_array($name, ['code', 'recovery_code'], true)) {
+            return true;
+        }
+        if ($this->preset === FormPreset::Otp && $name === 'code') {
+            return true;
+        }
+
+        return $this->fieldNamed($name)?->get('autocomplete') === 'one-time-code';
+    }
+
+    /**
+     * Whether the shared dictionaries label `$field` on a preset form (D29): a new-password
+     * input, the `current_password` input, or a field named in {@see self::DICTIONARY_FIELD_NAMES}.
+     */
+    public static function dictionaryLabels(Field $field): bool
+    {
+        $password = $field->type === FieldType::Text && $field->inputTypeIs(InputType::Password);
+        $autocomplete = $field->get('autocomplete');
+
+        return ($password && $autocomplete === 'new-password')
+            || ($password && $field->name === 'current_password' && $autocomplete === 'current-password')
+            || in_array($field->name, self::DICTIONARY_FIELD_NAMES, true);
     }
 
     private function stepsProblem(): ?string
@@ -695,7 +929,9 @@ final class Form implements JsonSerializable
             if ($owner !== null && ($owner->isMasked() || $owner->isMarkedNotSecret())) {
                 continue;
             }
-            if (SecretName::looks($name)) {
+            // The hidden `token` input of an `auth.*` preset is the reset token the user brought in the link.
+            $resetToken = $this->isAuthPreset() && $name === 'token' && $owner?->inputTypeIs(InputType::Hidden) === true;
+            if (SecretName::looks($name) && ! $resetToken) {
                 return SecretName::refused('value', $name);
             }
             if ($owner !== null && $owner->isUpload()) {
