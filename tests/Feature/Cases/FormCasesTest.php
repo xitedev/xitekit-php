@@ -22,7 +22,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret', 'child-depth', 'child-handle']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -78,6 +78,20 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'a created secret made from the name' => ['secret-from-name', 'created-secret', 'admin: save: created secret holds a submitted value'],
     'a created secret derived from the body' => ['secret-from-body', 'created-secret', 'admin: save-replayed: created secret equals an earlier created secret'],
     'an Inertia submit creating a secret' => ['inertia-saves-secret', 'created-secret', 'admin: save-inertia: status 303, expected 400'],
+    'child refs for an actor who cannot write the field' => ['child-ref-for-all', 'child-handle', 'creator: open: body'],
+    'a handle read before the child ability' => ['child-handle-first', 'child-handle', 'editor: child-load-forged: status'],
+    'child calls that skip the parent re-check' => ['child-calls-skip-parent', 'child-handle', 'admin: child-options-demoted: status 200, expected 404'],
+    'child calls that skip the parent record' => ['child-calls-skip-scope', 'child-handle', 'admin: child-options-moved: status 200, expected 404'],
+    'a sibling form taking the handle' => ['sibling-takes-handle', 'child-handle', 'sibling-handle: status 200, expected 404'],
+    'one handle for both refs' => ['child-shared-handle', 'child-handle', 'child-edit-load'],
+    'a child edit save taking a create handle' => ['child-edit-save-as-create', 'child-handle', 'admin: child-save-create-put: status 200, expected 422'],
+    'a child edit ref without its ability' => ['child-edit-ref-without-ability', 'child-handle', 'admin: peer-open: body'],
+    'a child edit without its ability' => ['child-edit-without-ability', 'child-handle', 'admin: child-edit-load-revoked: status 200, expected 404'],
+    'child options built from the parent' => ['child-options-from-parent', 'child-handle', 'admin: child-options: body'],
+    'a child edit outside its scope' => ['child-edit-unscoped', 'child-handle', 'admin: child-edit-load-pointed: status 200, expected 404'],
+    'a child call that ignores its key' => ['child-call-key-ignored', 'child-handle', 'manager: child-resolve-edit-outside: status 200, expected 404'],
+    'a child generate that ignores its key' => ['child-generate-key-ignored', 'child-handle', 'manager: child-generate-edit-outside: status 200, expected 404'],
+    'child refs past depth 3' => ['no-depth-limit', 'child-depth', 'admin: depth-3: body'],
     'a created secret on the detail page' => ['secret-on-detail', 'created-secret', 'admin: detail: leak: the body leaks'],
     'an owner form outside the scope' => ['unscoped', 'owner-form-calls', 'manager: load-other: status 200, expected 404'],
 ]);

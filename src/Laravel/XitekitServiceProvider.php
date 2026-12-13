@@ -110,10 +110,13 @@ final class XitekitServiceProvider extends ServiceProvider
                 }
             });
         }
-        // D132: a login session never inherits the runs of an earlier one on the same cookie.
+        // D132, D73: a login session never inherits the runs or the parent handles of an
+        // earlier one on the same cookie.
         Event::listen([Login::class, Logout::class], function (): void {
             if ($this->app->bound('session.store')) {
-                Runs::forgetAll($this->app->make('session.store'));
+                $session = $this->app->make('session.store');
+                Runs::forgetAll($session);
+                ParentHandles::endLogin($session);
             }
         });
         Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');

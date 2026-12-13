@@ -28,6 +28,16 @@ interface ResourceBackend extends CaseChecks
     public function signIn(ResourceCase $case, CaseActor $actor): array;
 
     /**
+     * D153 `becomes`: give `$actor` (running, signed in) the roles, abilities and attributes of
+     * `$profile` through the application's own path for such a change (the call an
+     * administrator's change makes), writing the user store only: keep the actor's id, login
+     * session, cookies and CSRF token, and never touch sessions, signed-URL or handle stores or
+     * caches. An application that ends a user's sessions on such a change has that switched
+     * off here.
+     */
+    public function changeAccess(ResourceCase $case, CaseActor $actor, CaseActor $profile): void;
+
+    /**
      * Every row of `$table` with exactly `$columns` (D104), each an object of text, integer,
      * real or null values, for a case whose expected files list `effects.db`. Called right after
      * {@see start()} (the seeded rows) and after the replay.

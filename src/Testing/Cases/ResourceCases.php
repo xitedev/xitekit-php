@@ -18,7 +18,9 @@ use stdClass;
  * This runner covers the step and expected keys of the adapter base (PHP-5): `at`, `restart`,
  * `anonymous`, `csrf`, `jarFrom` after a sign-out, `headers`, `body`, `as` (D151: another actor
  * of `actor.json` in a login session of its own, signed in before its first `as` step, its
- * answers never scanned for the running actor's leaks); `capture` (D126: values of 4 or more
+ * answers never scanned for the running actor's leaks), `becomes` (D153: the running actor
+ * takes another profile's access through {@see ResourceBackend::changeAccess()}, its login
+ * session kept); `capture` (D126: values of 4 or more
  * characters are leak values of later answers); `status`, `statusIn`,
  * `location`, `headers`, `headersLike`, `csp`, `document`, `bodyValues`, `schema`, `body`,
  * `bodyFile`, `ignore`, `has`; in a dashboard case the `404`s of one path answer the same bytes.
@@ -28,10 +30,13 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
+
+    /** D153 item 2: the keys no step after the first `becomes` carries. */
+    private const array NOT_AFTER_BECOMES = ['as', 'restart', 'at', 'jarFrom'];
 
     /**
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
@@ -287,6 +292,10 @@ final class ResourceCases
                     self::travel($case->clock()->modify("+{$lastAt} seconds"));
                 }
             }
+            // D153: the access changes before the step; the session, cookies and CSRF token stay.
+            if (is_string($declared->becomes ?? null)) {
+                $backend->changeAccess($case, $actor, $case->actor($declared->becomes));
+            }
             $step = $placeholders->step($declared);
             if (is_string($step)) {
                 $problems[] = $step;
@@ -460,6 +469,48 @@ final class ResourceCases
     }
 
     /**
+     * D153 item 1: `becomes` names an actor the case neither runs nor sends `as` steps as,
+     * outside `auth` cases, on a step without `as` or the keys of {@see NOT_WITH_AS}; item 2:
+     * after the first change only re-checked calls follow, so a refusal has one cause.
+     */
+    private static function checkBecomes(ResourceCase $case): void
+    {
+        $changed = false;
+        $running = is_array($case->case->actors ?? null) ? $case->case->actors : [];
+        $others = array_filter(array_map(static fn (stdClass $step): mixed => $step->as ?? null, $case->steps), is_string(...));
+        foreach ($case->steps as $step) {
+            $id = is_string($step->id ?? null) ? $step->id : '?';
+            if ($changed) {
+                foreach (self::NOT_AFTER_BECOMES as $key) {
+                    if (property_exists($step, $key)) {
+                        throw new MalformedCase("{$case->id}: {$id}: no `{$key}` after a `becomes`");
+                    }
+                }
+            }
+            if (! property_exists($step, 'becomes')) {
+                continue;
+            }
+            $profile = $step->becomes;
+            if (! is_string($profile)) {
+                throw new MalformedCase("{$case->id}: {$id}: `becomes` is not an actor name");
+            }
+            if (($case->case->subject ?? null) === 'auth') {
+                throw new MalformedCase("{$case->id}: {$id}: `becomes` goes in resource cases");
+            }
+            if (in_array($profile, $running, true) || in_array($profile, $others, true)) {
+                throw new MalformedCase("{$case->id}: {$id}: `becomes` names an actor the case runs or sends `as` steps as");
+            }
+            foreach (['as', ...self::NOT_WITH_AS] as $key) {
+                if (property_exists($step, $key)) {
+                    throw new MalformedCase("{$case->id}: {$id}: `becomes` goes without `{$key}`");
+                }
+            }
+            $case->actor($profile);
+            $changed = true;
+        }
+    }
+
+    /**
      * The names `as` steps capture (D151), after checking each `as` step: another actor than
      * the running ones, outside `auth` cases, without the keys of {@see NOT_WITH_AS}, and no
      * step using a name before the `as` step that captures it, nor the running actor capturing
@@ -470,6 +521,7 @@ final class ResourceCases
      */
     private static function capturedByOthers(ResourceCase $case, array $expected): array
     {
+        self::checkBecomes($case);
         $names = [];
         $used = [];
         $own = [];
