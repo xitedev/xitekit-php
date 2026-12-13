@@ -6,10 +6,12 @@ namespace Xite\Xitekit\Core\Money;
 
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use IntlException;
 use InvalidArgumentException;
 use JsonSerializable;
 use NumberFormatter;
 use stdClass;
+use ValueError;
 
 /**
  * A money value (§8.13): `{amount, currency}` with a decimal string amount at the ISO 4217
@@ -24,7 +26,12 @@ final readonly class Money implements JsonSerializable
     /** Longest amount text read from a client. */
     private const int MAX_AMOUNT_LENGTH = 40;
 
-    private function __construct(public BigDecimal $amount, public Currency $currency) {}
+    private function __construct(public BigDecimal $amount, public Currency $currency)
+    {
+        if (strlen($amount->toString()) > self::MAX_AMOUNT_LENGTH) {
+            throw new InvalidMoney(MoneyError::InvalidAmount, sprintf('the amount has more than %d characters', self::MAX_AMOUNT_LENGTH));
+        }
+    }
 
     /**
      * `$amount` at the minor unit of `$currency`; padding and dropping zeros only.
@@ -165,11 +172,21 @@ final readonly class Money implements JsonSerializable
 
     /**
      * Display text (never parsed back): the locale's currency format, rounded half up (away from
-     * zero) to the CLDR display digits of the currency or to `$scale`.
+     * zero) to the CLDR display digits of the currency or to `$scale`. A negative amount that
+     * rounds to zero keeps its sign, as `Intl.NumberFormat` writes it.
+     *
+     * @throws InvalidArgumentException for a negative scale or a locale ICU refuses
      */
     public function format(string $locale, ?int $scale = null): string
     {
-        $formatter = new NumberFormatter($locale, NumberFormatter::CURRENCY);
+        if ($scale !== null && ($scale < 0 || $scale > self::MAX_PRECISION)) {
+            throw new InvalidArgumentException("display scale {$scale} is outside 0..=".self::MAX_PRECISION);
+        }
+        try {
+            $formatter = new NumberFormatter($locale, NumberFormatter::CURRENCY);
+        } catch (IntlException|ValueError $e) {
+            throw new InvalidArgumentException("locale `{$locale}` is not usable", 0, $e);
+        }
         $formatter->setTextAttribute(NumberFormatter::CURRENCY_CODE, $this->currency->code);
         $formatter->setAttribute(NumberFormatter::ROUNDING_MODE, NumberFormatter::ROUND_HALFUP);
         if ($scale !== null) {
@@ -192,7 +209,7 @@ final readonly class Money implements JsonSerializable
         $rounded = $this->amount->toScale($count($one) - 1, RoundingMode::HalfUp);
         $digits = str_replace(['-', '.'], '', $rounded->toString());
         $intDigits = strlen($rounded->abs()->toScale(0, RoundingMode::Down)->toString());
-        $text = $layout($intDigits, $rounded->isNegative());
+        $text = $layout($intDigits, $this->amount->isNegative());
         if ($text === false || $count($text) !== strlen($digits)) {
             return $rounded->toString().' '.$this->currency->code;
         }

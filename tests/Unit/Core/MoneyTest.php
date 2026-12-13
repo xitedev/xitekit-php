@@ -53,19 +53,45 @@ it('converts and divides as the vectors say', function (): void {
     }
 });
 
-it('formats as the vectors say on their ICU version', function (): void {
+it('formats as the vectors say', function (): void {
     $case = Spec::json('fixtures/money/format/case.json');
-    $wrong = [];
+    $digits = static fn (string $text): string => (string) preg_replace('/\D/', '', $text);
+    $dataDiffers = [];
     foreach (moneyVectors('format') as $vector) {
         $formatted = vectorMoney($vector->input->money)->format($vector->input->locale, $vector->input->scale ?? null);
-        if ($formatted !== $vector->expected->formatted) {
-            $wrong[] = "{$vector->expected->formatted} != {$formatted}";
+        if ($formatted === $vector->expected->formatted) {
+            continue;
         }
+        // Separators and affixes come from CLDR; the digits and the sign never do.
+        expect(INTL_ICU_VERSION)->not->toBe($case->data->icu, "{$vector->expected->formatted} != {$formatted}")
+            ->and($digits($formatted))->toBe($digits($vector->expected->formatted))
+            ->and(str_contains($formatted, '-'))->toBe(str_contains($vector->expected->formatted, '-'));
+        $dataDiffers[] = "{$vector->expected->formatted} != {$formatted}";
     }
-    if ($wrong !== [] && $case->data->icu !== INTL_ICU_VERSION) {
-        $this->markTestSkipped(sprintf('ICU %s, vectors recorded on %s: %s', INTL_ICU_VERSION, $case->data->icu, implode('; ', $wrong)));
+    if ($dataDiffers !== []) {
+        fwrite(STDERR, sprintf("money/format: ICU %s, vectors recorded on %s; data-dependent: %s\n", INTL_ICU_VERSION, $case->data->icu, implode('; ', $dataDiffers)));
     }
-    expect($wrong)->toBe([]);
+});
+
+it('formats exact digits into the locale layout', function (string $amount, string $code, string $locale, ?int $scale, string $expected): void {
+    expect(Money::canonicalize($amount, $code, 4)->format($locale, $scale))->toBe($expected);
+})->with([
+    'carry' => ['999.995', 'USD', 'en', null, '$1,000.00'],
+    'negative' => ['-1234.5', 'USD', 'en', null, '-$1,234.50'],
+    'negative to zero' => ['-0.001', 'USD', 'en', null, '-$0.00'],
+    'scale' => ['0.5', 'USD', 'en', 0, '$1'],
+    'eastern arabic digits' => ['1234.5', 'EUR', 'ar-EG', null, "\u{200F}١٬٢٣٤٫٥٠\u{00A0}€"],
+]);
+
+it('formats amounts longer than a float holds', function (): void {
+    expect(Money::of('123456789012345678901234567890123.45', 'USD')->format('en'))
+        ->toBe('$123,456,789,012,345,678,901,234,567,890,123.45');
+});
+
+it('refuses a bad display scale or locale', function (): void {
+    expect(fn () => Money::of('1', 'USD')->format('en', -1))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => Money::of('1', 'USD')->format(str_repeat('x', 200)))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => Money::of(str_repeat('9', 39), 'USD'))->toThrow(InvalidMoney::class);
 });
 
 it('takes the minor unit and never rounds silently', function (string $amount, string $code, string|MoneyError $expected): void {

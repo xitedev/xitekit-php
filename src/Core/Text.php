@@ -54,9 +54,16 @@ final class Text
         return preg_match('/[\p{Cc}'.self::WHITE_SPACE.'\x{FEFF}'.$extra.']/u', $text) === 1;
     }
 
-    /** `$text` without leading and trailing White_Space (not PHP's ASCII `trim()`). */
+    /**
+     * `$text` without leading and trailing White_Space (not PHP's ASCII `trim()`); ill-formed
+     * UTF-8 comes back unchanged.
+     */
     public static function trim(string $text): string
     {
+        if (! self::isUtf8($text)) {
+            return $text;
+        }
+
         return (string) preg_replace('/^['.self::WHITE_SPACE.']+|['.self::WHITE_SPACE.']+$/u', '', $text);
     }
 }

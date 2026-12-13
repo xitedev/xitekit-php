@@ -53,6 +53,8 @@ final class CanonicalJson
 
     /**
      * A JSON number token for `$number`, as ECMAScript `Number.prototype.toString` writes it.
+     * Integers are written exactly, also beyond 2^53: wire payloads go through
+     * `Number::checkJson` first, which refuses them.
      *
      * @throws JsonException for NAN and INF
      */
@@ -69,7 +71,13 @@ final class CanonicalJson
         }
 
         // PHP's shortest round-trip digits (serialize_precision -1), laid out the ECMAScript way.
-        $shortest = json_encode($number, JSON_THROW_ON_ERROR);
+        $precision = ini_get('serialize_precision');
+        ini_set('serialize_precision', '-1');
+        try {
+            $shortest = json_encode($number, JSON_THROW_ON_ERROR);
+        } finally {
+            ini_set('serialize_precision', $precision === false ? '-1' : $precision);
+        }
         if (preg_match('/^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/', $shortest, $m) !== 1) {
             throw new JsonException("unexpected float form {$shortest}");
         }

@@ -16,7 +16,7 @@ it('matches every unit fixture against the vendored schemas', function (): void 
         static fn (string $line): bool => $line !== '' && ! str_starts_with($line, '#'),
     ));
     $fixtures = Spec::unitFixtures();
-    expect(count($fixtures))->toBeGreaterThan(1500);
+    expect($fixtures)->toHaveCount(1682);
 
     $problems = [];
     $accepted = [];
@@ -38,3 +38,12 @@ it('matches every unit fixture against the vendored schemas', function (): void 
 
     expect($problems)->toBe([]);
 });
+
+it('reads the schema patterns the ECMAScript way', function (string $value, bool $valid): void {
+    expect(Spec::errors('common', 'localHref', $value) === [])->toBe($valid);
+})->with([
+    'U+180E in a fragment' => ["/a#\u{180E}x", true],
+    'U+3000 after U+180E' => ["/\u{180E}\u{3000}", false],
+    'U+FEFF' => ["/a\u{FEFF}", false],
+    'U+0085 in a fragment' => ["/a#\u{85}", false],
+]);

@@ -153,7 +153,7 @@ final class Spec
      * `$schema` with every `pattern` and `patternProperties` key turned from an ECMAScript
      * regular expression (with the `u` flag, as the spec's checker runs them) into PCRE: `\uXXXX`
      * becomes `\x{XXXX}`, and `\s` / `\S` take the ECMAScript set (White_Space less U+0085,
-     * plus U+FEFF), which PCRE's ASCII `\s` is not.
+     * plus U+FEFF), which PCRE's `\s` is not. `.` stays: the schemas use it only before ASCII.
      */
     private static function pcreSchema(mixed $schema): mixed
     {
@@ -185,6 +185,8 @@ final class Spec
     private static function pcre(string $pattern): string
     {
         $space = '\x{0009}-\x{000D}\x{0020}\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}';
+        // `[\s\S]` is any code point; PCRE's `\S` under `/u` leaves out more than ECMAScript's.
+        $pattern = str_replace(['[\\s\\S]', '[\\S\\s]'], '[\\x{0}-\\x{10FFFF}]', $pattern);
         $out = '';
         $inClass = false;
         $length = strlen($pattern);
@@ -203,10 +205,6 @@ final class Spec
                     $i++;
                 } elseif ($next === 'S' && ! $inClass) {
                     $out .= '[^'.$space.']';
-                    $i++;
-                } elseif ($next === 'S' && str_contains($pattern, '[\\s\\S]')) {
-                    // `[\s\S]` is any character either way.
-                    $out .= '\\S';
                     $i++;
                 } elseif ($next === 'S') {
                     throw new RuntimeException("cannot translate \\S inside a class: {$pattern}");
