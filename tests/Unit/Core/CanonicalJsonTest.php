@@ -5,8 +5,8 @@ declare(strict_types=1);
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Tests\Support\Spec;
 
-it('re-encodes every spec fixture to the same bytes', function (): void {
-    $files = Spec::files('fixtures');
+it('re-encodes every spec fixture and dictionary to the same bytes', function (): void {
+    $files = [...Spec::files('fixtures'), ...Spec::files('i18n')];
     expect(count($files))->toBeGreaterThan(2000);
     $drift = [];
     foreach ($files as $file) {
