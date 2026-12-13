@@ -16,7 +16,7 @@ schemas; a contract map lists every decision from D35 on, with its code and test
 |---|---|---|---|---|
 | PHP-0 | XIT-530 | Bootstrap: Composer package, testbench workbench, `spec.lock` 1.4.0 and `spec/`, checks (`scripts/check-all.sh`), manual workflow, docs | gate runs | done (#2) |
 | PHP-1 | XIT-531 | Core I: canonical JSON, keys, `localHref`, endpoints, masks, money, phone, numbers; the schema test harness | vectors canonical, money, mask; every unit fixture against the schemas | done (#3) |
-| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | part 1 done (#4), part 2 in review |
+| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | parts 1 (#4) and 2 (#5) done, part 3a in review |
 | PHP-3 | XIT-533 | Core III: forms and fields (groups, repeaters, steps, translatable values, rules), upload values, created secrets, the options, resolve, validate, generate, load and save requests | form, field, options, upload, validation-error fixtures | |
 | PHP-4 | XIT-534 | Core IV: dashboards and widgets, charts, detail pages and blocks, layout, menus, head, palette, shared and error props, notifications, auth presets, flow (D228); the case runner core | every payload fixture; cookie and CSP vectors | |
 | PHP-5 | XIT-535 | **security** Adapter base: provider, routes, `render`, the `xk` prop, `{values}` bodies, page-form answers, throttled submits, `X-Xitekit`, session before CSRF, security headers with CSP nonces, document head, error pages, `localHref` page URLs, idle timeout | security-headers, page-form-errors, rate-limited-submit, idle-session | |
@@ -106,4 +106,14 @@ filters), masked columns never sorted, filtered or searched, secret-looking name
 columns (D124), `sortableRows` only in a default order the actor may use (D93). Command
 parameter `fields` come with the form fields in PHP-3.
 
-Part 3: the table query (D35–D48), table data, `include`, selection and reorder requests.
+Part 3a, the table query: `TableQuery` reads the raw query string (`QueryString`, never
+`parse_str()`) for a page, a plain-JSON client (`include=`, D120) or a table widget
+(`TableFeatures`, pinned sorts), applies page, page size (D42), sort (last wins), search
+(strict drops relation keys, S5), filters with defaults (D36), blank values (D37), typed
+values (D38) and ranges, lists what it dropped in `ignored` with the spec's reasons (Q13), and
+fails with `InvalidFilters` (422, or the page with `pageErrors()`, D48). Never a key of a
+hidden or masked column, a relation key under one included; filter defaults are checked
+(D36, D68). `meta()` builds `TableMeta`.
+
+Part 3b: table data (rows, cells), `Table::visibleData()`, `included`, selection and reorder
+requests.
