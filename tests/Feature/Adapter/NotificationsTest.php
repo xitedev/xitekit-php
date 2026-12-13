@@ -68,5 +68,18 @@ it('refuses another actor\'s notifications channel in the broadcasting middlewar
         ->and($call('private-xk.notifications.8', 7))->toBe(403)
         ->and($call('presence-xk.notifications.7', 7))->toBe(403)
         ->and($call('private-xk.notifications.7', null))->toBe(403)
+        ->and($call('PRIVATE-XK.NOTIFICATIONS.7', 7))->toBe(403)
         ->and($call('private-orders.7', 7))->toBe(200);
+});
+
+it('takes the channel key from the app when it names one', function (): void {
+    Notifications::resolveKeyUsing(static fn (Request $request): ?string => 'admin-'.$request->user()?->getAuthIdentifier());
+    try {
+        expect(Notifications::keyOf(inboxRequest()))->toBe('admin-7')
+            ->and(Notifications::ownsChannel('private-xk.notifications.admin-7', Notifications::keyOf(inboxRequest())))->toBeTrue();
+        Notifications::resolveKeyUsing(static fn (): string => 'Admin.7');
+        expect(Notifications::keyOf(inboxRequest()))->toBeNull();
+    } finally {
+        Notifications::resolveKeyUsing(null);
+    }
 });

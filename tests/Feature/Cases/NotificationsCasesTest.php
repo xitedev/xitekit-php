@@ -54,3 +54,24 @@ it('pairs only reads of two ids and needs the inbox effects (D104, D156)', funct
     expect(fn () => ResourceCases::problems(new CaseApp, $sameId))->toThrow(MalformedCase::class, 'pairs reads of two ids')
         ->and(fn () => ResourceCases::problems(new CaseApp, $noEffects))->toThrow(MalformedCase::class, 'effects.db.notifications (D104)');
 });
+
+it('needs refused reads in a pair and groups refused reads with a query (D104, D156)', function (): void {
+    $ownPair = editedCase('notifications-scope', function (string $dir): void {
+        editJson("{$dir}/request.json", function (stdClass $request): void {
+            foreach ($request->steps as $step) {
+                if ($step->id === 'read-unknown') {
+                    $step->sameAs = 'read-n1';
+                }
+            }
+        });
+    });
+    expect(implode("\n", ResourceCases::problems(new CaseApp, $ownPair)))->toContain('admin: read-n1: a notifications pair step expects a 404');
+    $queried = editedCase('notifications-scope', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
+        foreach ($request->steps as $step) {
+            if ($step->id === 'read-n3') {
+                $step->url .= '?x=1';
+            }
+        }
+    }));
+    expect(implode("\n", ResourceCases::problems(new CaseApp('header-tells-owners'), $queried)))->toContain('admin: read-unknown: answers unlike read-n3 (header x-reason)');
+});

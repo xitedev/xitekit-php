@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel;
 
+use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +28,22 @@ final class Notifications
     /** The channel prefix of D137; the actor key follows it. */
     public const string CHANNEL_PREFIX = 'private-xk.notifications.';
 
+    /** @var (Closure(Request): ?string)|null */
+    private static ?Closure $keyResolver = null;
+
     private function __construct() {}
+
+    /**
+     * How {@see keyOf()} names the signed-in actor's channel key, for apps that compose keys
+     * (`admin-7`) or whose identifiers are no channel keys; usually set in a service provider's
+     * `boot()`. Return null for a request without an actor.
+     *
+     * @param  (Closure(Request): ?string)|null  $resolver  null restores the default
+     */
+    public static function resolveKeyUsing(?Closure $resolver): void
+    {
+        self::$keyResolver = $resolver;
+    }
 
     /**
      * The page `GET /_xk/notifications?page=` asks for (D156): 1 without `page`.
@@ -91,11 +107,18 @@ final class Notifications
         return $signedIn !== null && self::isChannelKey($signedIn) && hash_equals(self::CHANNEL_PREFIX.$signedIn, $channel);
     }
 
-    /** The default actor key: the authenticated user's int or string identifier, when it is a channel key. */
+    /**
+     * The signed-in actor's channel key: from {@see resolveKeyUsing()}, else the authenticated
+     * user's int or string identifier; null when it is no channel key.
+     */
     public static function keyOf(Request $request): ?string
     {
-        $id = $request->user()?->getAuthIdentifier();
-        $key = is_int($id) ? (string) $id : (is_string($id) ? $id : null);
+        if (self::$keyResolver !== null) {
+            $key = (self::$keyResolver)($request);
+        } else {
+            $id = $request->user()?->getAuthIdentifier();
+            $key = is_int($id) ? (string) $id : (is_string($id) ? $id : null);
+        }
 
         return $key !== null && self::isChannelKey($key) ? $key : null;
     }

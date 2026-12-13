@@ -405,8 +405,8 @@ final class ResourceCases
             }
             // D175: a detail pair answers like its twin: status, headers, cookie names, body.
             if (in_array($id, $paired, true)) {
-                if ($subject === 'detail' && ($want->status ?? null) !== 404) {
-                    $problems[] = "{$id}: a detail pair step expects a 404 (D175)";
+                if (($want->status ?? null) !== 404) {
+                    $problems[] = sprintf('%s: a %s pair step expects a 404 (D156, D175)', $id, $subject === 'detail' ? 'detail' : 'notifications');
                 }
                 $mine = [Wire::of($answer), Cookies::twinNames($answer->header('Set-Cookie'), Carbon::now()->getTimestamp())];
                 if (is_string($step->sameAs ?? null)) {
@@ -441,7 +441,7 @@ final class ResourceCases
             // notifications answer joins the D159 fresh request id check.
             if ($subject === 'notifications') {
                 $inboxWires[] = [$id, Wire::of($answer)];
-                if (($want->status ?? null) === 404 && ($step->method ?? 'GET') === 'POST' && is_string($step->url ?? null) && str_ends_with($step->url, '/read')) {
+                if (($want->status ?? null) === 404 && self::readOf($declared) !== null) {
                     $notFound['notifications reads'][] = [$id, Wire::of($answer)];
                 }
             }
@@ -518,10 +518,8 @@ final class ResourceCases
             }
             if ($subject === 'notifications') {
                 // D156 item 2: reads of two ids, `POST /_xk/notifications/{id}/read`.
-                $readOf = static fn (stdClass $step): ?string => ($step->method ?? 'GET') === 'POST' && is_string($step->url ?? null)
-                    && preg_match('#^/_xk/notifications/([^/?\#]+)/read$#D', $step->url, $match) === 1 ? $match[1] : null;
-                $read = $readOf($step);
-                $twinRead = $readOf($twin);
+                $read = self::readOf($step);
+                $twinRead = self::readOf($twin);
                 if ($read === null || $twinRead === null || $read === $twinRead) {
                     throw new MalformedCase("{$case->id}: {$id}: sameAs in a notifications case pairs reads of two ids");
                 }
@@ -570,6 +568,17 @@ final class ResourceCases
         }
 
         return $paired;
+    }
+
+    /** D156: the id a step reads (`POST /_xk/notifications/{id}/read`, any query), else null. */
+    private static function readOf(stdClass $step): ?string
+    {
+        if (! is_string($step->method ?? null) || strtoupper($step->method) !== 'POST' || ! is_string($step->url ?? null)) {
+            return null;
+        }
+        $path = substr($step->url, 0, strcspn($step->url, '?#'));
+
+        return preg_match('#^/_xk/notifications/(.+)/read$#Ds', $path, $match) === 1 && $match[1] !== 'read-all' ? $match[1] : null;
     }
 
     /**

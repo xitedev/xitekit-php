@@ -270,8 +270,9 @@ README.
 - Notifications part d (XIT-538): `Laravel\Notifications`: `page()` (D156, a bare `400` for
   `0`, `02`, `two`, an empty, negative or repeated `page`), `answer()` (exactly `no-store`),
   `channelOf()`, `settingsFor()` and `ownsChannel()` of the actor's own
-  `private-xk.notifications.{key}` channel (D137, D170), `keyOf()`. The `xitekit.run-channels`
-  middleware now also refuses another actor's notifications channel. The case runner checks
+  `private-xk.notifications.{key}` channel (D137, D170), `keyOf()` and `resolveKeyUsing()`. The
+  `xitekit.run-channels` middleware now also refuses another actor's notifications channel, and
+  matches both channel kinds in any case. The case runner checks
   `notifications` cases: `sameAs` read pairs of two ids answer the same bytes (D156), every
   refused read of an actor answers the same bytes (D104), answers carry fresh request ids
   (D159), and the expected effects list exactly the inbox table. notifications-scope passes,
