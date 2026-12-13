@@ -245,6 +245,17 @@ README.
   detail page builds fields, media and component blocks or sections, and the header meta and
   status, from the columns the actor may see (D165, D181–D183, D185, D198, D206, D212).
   detail-blocks and detail-sections pass, with their fault controls.
+- Detail pages part b2 (XIT-538): `Laravel\ActivityPaging` serves activity blocks and their
+  older pages (D77, D99, D161): sealed cursors (AES-256-GCM under a key derived from `APP_KEY`,
+  the actor and a per-login secret; bound to record, block and URL; `CursorLifetime` 1 to 1440
+  minutes, 60 by default), at most 10 loader calls per page, hidden entries skipped, a bad or
+  foreign cursor answers the end, unseen and unknown blocks answer the same bare 404, every
+  answer `no-store`. `Laravel\Sealing` holds the sealing shared with parent handles; the
+  per-login secret moved to the session key `xitekit.login_secret` (signing in again ends old
+  handles and cursors, as before; a page render never creates the secret, so a session gets
+  `older` links once a parent handle or a sign-in has made one). The case runner pairs `sameAs` steps in detail cases (D175):
+  same status, same bytes and same cookie names as their twin. detail-activity passes, with
+  its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

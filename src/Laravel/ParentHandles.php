@@ -6,11 +6,8 @@ namespace Xite\Xitekit\Laravel;
 
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Container\Container;
-use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Encryption\MissingAppKeyException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,20 +65,9 @@ final class ParentHandles
     /** The message of a refused child save (D73 item 7). */
     public const string REFUSED_MESSAGE = 'This form is out of date. Close it and open it again from its parent.';
 
-    private const string SESSION_KEY = 'xitekit.parent';
-
-    /** Stands in for a missing per-login secret on resolve; nothing is ever sealed with it. */
-    private const string NO_SECRET = '-';
-
     private const int VERSION = 1;
 
     private const string AAD = 'xitekit parent handle v1';
-
-    private const string CIPHER = 'aes-256-gcm';
-
-    private const int NONCE = 12;
-
-    private const int TAG = 16;
 
     private function __construct() {}
 
@@ -122,7 +108,7 @@ final class ParentHandles
 
             return $form;
         }
-        $key = self::sealingKey(self::actor($request), self::loginSecret($request, true) ?? throw new LogicException('a parent handle needs a per-login secret'));
+        $key = Sealing::key(self::AAD, self::actor($request), Sealing::loginSecret($request, true) ?? throw new LogicException('a parent handle needs a per-login secret'));
         $load = random_bytes(16);
         $parentKey = $form->modelKey();
         foreach ($fields as $field) {
@@ -136,7 +122,7 @@ final class ParentHandles
                     $parentKey === null ? null : Key::of($parentKey),
                     $depth + 1,
                 );
-                $handle = self::seal($key, self::encode($context, $load));
+                $handle = Sealing::seal($key, self::AAD, self::encode($context, $load));
                 if (! Validate::parentHandle($handle)) {
                     throw new LogicException('a parent handle is longer than 256 characters: shorten the form ids, the field name or the key');
                 }
@@ -233,7 +219,7 @@ final class ParentHandles
      */
     public static function endLogin(Session $session): void
     {
-        $session->put(self::SESSION_KEY, self::encodeBase64(random_bytes(32)));
+        Sealing::endLogin($session);
     }
 
     /** @param Closure(ParentContext): bool $reach */
@@ -245,15 +231,15 @@ final class ParentHandles
         }
         $first = $sent[0] ?? null;
         $handle = is_string($first) ? $first : '';
-        $actor = self::actorOf($request);
+        $actor = Sealing::actorOf($request);
         if ($actor === null || ! $request->hasSession()) {
             // The same work as any other refusal.
-            self::open(self::sealingKey(self::NO_SECRET, self::NO_SECRET), $handle);
+            Sealing::open(Sealing::key(self::AAD, Sealing::NO_SECRET, Sealing::NO_SECRET), self::AAD, $handle, Validate::parentHandle($handle));
 
             return ParentCheck::refused();
         }
-        $key = self::sealingKey($actor, self::loginSecret($request, false) ?? self::NO_SECRET);
-        $opened = self::open($key, $handle);
+        $key = Sealing::key(self::AAD, $actor, Sealing::loginSecret($request, false) ?? Sealing::NO_SECRET);
+        $opened = Sealing::open($key, self::AAD, $handle, Validate::parentHandle($handle));
         $context = $opened === null ? null : self::decode($opened);
         if ($context === null
             || count($sent) !== 1
@@ -274,64 +260,7 @@ final class ParentHandles
     /** The signed-in actor as text, typed so `1` and `"1"` differ and two providers never match. */
     private static function actor(Request $request): string
     {
-        return self::actorOf($request) ?? throw new LogicException('a parent handle needs a signed-in actor with an int or string auth identifier');
-    }
-
-    private static function actorOf(Request $request): ?string
-    {
-        $user = $request->user();
-        $id = $user?->getAuthIdentifier();
-
-        return match (true) {
-            $user === null => null,
-            is_int($id) => $user::class.'#i:'.$id,
-            is_string($id) => $user::class.'#s:'.$id,
-            default => null,
-        };
-    }
-
-    /**
-     * The per-login secret; with `$create`, a session without one gets one. The provider mints
-     * it at sign-in; the lazy path is a fallback (sessions are written whole, last write wins,
-     * so two concurrent first loads of such a session may leave one load's handles dead).
-     */
-    private static function loginSecret(Request $request, bool $create): ?string
-    {
-        if (! $request->hasSession()) {
-            throw new LogicException('a parent handle needs a session');
-        }
-        $session = $request->session();
-        $secret = $session->get(self::SESSION_KEY);
-        if (is_string($secret) && $secret !== '') {
-            return $secret;
-        }
-        if (! $create) {
-            return null;
-        }
-        self::endLogin($session);
-        $secret = $session->get(self::SESSION_KEY);
-        assert(is_string($secret));
-
-        return $secret;
-    }
-
-    /** HMAC-SHA256 of the actor and the per-login secret under the application key. */
-    private static function sealingKey(string $actor, string $secret): string
-    {
-        try {
-            $appKey = Container::getInstance()->make(Encrypter::class)->getKey();
-        } catch (MissingAppKeyException) {
-            $appKey = '';
-        }
-        if ($appKey === '') {
-            throw new LogicException('parent handles need APP_KEY');
-        }
-        $message = '';
-        foreach ([self::AAD, $actor, $secret] as $part) {
-            $message .= pack('N', strlen($part)).$part;
-        }
-
-        return hash_hmac('sha256', $message, $appKey, true);
+        return Sealing::actorOf($request) ?? throw new LogicException('a parent handle needs a signed-in actor with an int or string auth identifier');
     }
 
     private static function encode(ParentContext $context, string $load): string
@@ -403,55 +332,5 @@ final class ParentHandles
     private static function key(mixed $value): Key|false
     {
         return (is_int($value) || is_string($value)) && Key::problem($value) === null ? Key::of($value) : false;
-    }
-
-    private static function seal(string $key, string $plaintext): string
-    {
-        $nonce = random_bytes(self::NONCE);
-        $tag = '';
-        $sealed = openssl_encrypt($plaintext, self::CIPHER, $key, OPENSSL_RAW_DATA, $nonce, $tag, self::AAD, self::TAG);
-        if ($sealed === false) {
-            throw new LogicException('sealing a parent handle failed');
-        }
-
-        return self::encodeBase64($nonce.$sealed.$tag);
-    }
-
-    /**
-     * The plaintext of `$handle`, or null. A malformed handle still runs one AES-GCM
-     * decryption, so a format failure does not answer measurably faster than a MAC failure.
-     */
-    private static function open(string $key, string $handle): ?string
-    {
-        $bytes = Validate::parentHandle($handle) ? self::decodeBase64($handle) : null;
-        $wellFormed = $bytes !== null && strlen($bytes) > self::NONCE + self::TAG;
-        $sealed = $wellFormed ? $bytes : str_repeat("\0", self::NONCE + self::TAG + 32);
-        $opened = openssl_decrypt(
-            substr($sealed, self::NONCE, -self::TAG),
-            self::CIPHER,
-            $key,
-            OPENSSL_RAW_DATA,
-            substr($sealed, 0, self::NONCE),
-            substr($sealed, -self::TAG),
-            self::AAD,
-        );
-
-        return $wellFormed && is_string($opened) ? $opened : null;
-    }
-
-    private static function encodeBase64(string $bytes): string
-    {
-        return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
-    }
-
-    /** Unpadded URL-safe base64 in its one canonical spelling, or null. */
-    private static function decodeBase64(string $text): ?string
-    {
-        if (preg_match('/^[A-Za-z0-9_-]+$/D', $text) !== 1 || strlen($text) % 4 === 1) {
-            return null;
-        }
-        $bytes = base64_decode(strtr($text, '-_', '+/'), true);
-
-        return is_string($bytes) && self::encodeBase64($bytes) === $text ? $bytes : null;
     }
 }
