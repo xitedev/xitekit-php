@@ -102,7 +102,8 @@ final class Values
     }
 
     /**
-     * A value as a query string carries it: text as is, a number in JSON form, a boolean as
+     * A value as a query string carries it: text as is, a number in its canonical JSON form
+     * (`1.0` reads `1`, as a client's query would carry it), a boolean as
      * `1` or `0`, a list item by item; null for anything else.
      *
      * @return string|list<string>|null

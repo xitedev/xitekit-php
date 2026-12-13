@@ -205,6 +205,17 @@ final class Nested
         return $errors->isEmpty() ? null : $errors;
     }
 
+    /**
+     * A JSON object the client sent, as an array; null for anything else, `[]` included (a
+     * decoded body keeps objects as `stdClass`).
+     *
+     * @return array<array-key, mixed>|null
+     */
+    public static function sentObject(mixed $value): ?array
+    {
+        return $value instanceof stdClass ? get_object_vars($value) : null;
+    }
+
     /** @return array<array-key, mixed>|null an object as an array, null when not an object */
     public static function object(mixed $value): ?array
     {
@@ -384,7 +395,7 @@ final class Nested
     public static function savedValue(Field $field, mixed $sent, mixed $stored): mixed
     {
         if ($field->type === FieldType::Group) {
-            $sentObject = self::object($sent) ?? [];
+            $sentObject = self::sentObject($sent) ?? [];
             $storedObject = self::object($stored);
             $merged = new stdClass;
             foreach ($field->children() as $child) {
@@ -401,7 +412,7 @@ final class Nested
         }
         if ($field->type === FieldType::Repeater && is_array($sent) && array_is_list($sent)) {
             return array_map(static function (mixed $row) use ($field): mixed {
-                $object = self::object($row);
+                $object = self::sentObject($row);
                 if ($object === null) {
                     return $row;
                 }

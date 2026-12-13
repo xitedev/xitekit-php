@@ -77,7 +77,7 @@ final readonly class LoadRequest
                 && ! $field->flag('disabled')
                 && ! $field->isMasked()
                 && ! $field->isPassword()
-                && $field->get('translatable') === null
+                && ! $field->has('translatable')
                 && ! in_array($field->type, [FieldType::Money, FieldType::KeyValue, FieldType::File, FieldType::MediaGallery, FieldType::Component], true);
         }, ARRAY_FILTER_USE_KEY);
     }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Core\Form;
 
 use stdClass;
-use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\SelectOption;
 use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\ValidationError;
@@ -54,7 +53,7 @@ final class Translations
             || ! $field->isVisible() || $field->get('visible') === false || ! $field->translates()) {
             return null;
         }
-        $object = Nested::object($values[$field->name]);
+        $object = Nested::sentObject($values[$field->name]);
         if ($object === null) {
             throw ValidationError::of($field->name, self::VALUE_MESSAGE);
         }
@@ -72,7 +71,9 @@ final class Translations
             }
         }
         if (! $errors->isEmpty()) {
-            $first = array_values($errors->errors())[0][0] ?? '';
+            $byKey = $errors->errors();
+            ksort($byKey, SORT_STRING);
+            $first = array_values($byKey)[0][0] ?? '';
 
             throw $errors->message($first);
         }
@@ -108,7 +109,7 @@ final class Translations
     public static function merged(Field $field, mixed $sent, mixed $stored): ?stdClass
     {
         $locales = $field->locales();
-        $object = Nested::object($sent);
+        $object = Nested::sentObject($sent);
         if ($locales === [] || $object === null) {
             return null;
         }
@@ -158,7 +159,7 @@ final class Translations
                 if ($value === null) {
                     return new stdClass;
                 }
-                $pairs = Nested::object($value);
+                $pairs = Nested::sentObject($value);
                 if ($pairs !== null && array_all($pairs, static fn (mixed $text, int|string $name): bool => ! self::hasControl((string) $name) && is_string($text) && ! self::hasControl($text))) {
                     return $value;
                 }
@@ -198,13 +199,9 @@ final class Translations
         }
     }
 
-    /** JSON equality of an option value and a sent scalar (`1` and `1.0` alike, `"1"` not). */
+    /** An option value and a sent value are the same JSON value of the same type (`1.0` is not `1`). */
     private static function same(string|bool|int $option, mixed $item): bool
     {
-        if (is_float($item) && is_int($option)) {
-            return is_finite($item) && CanonicalJson::number($item) === (string) $option;
-        }
-
         return $option === $item;
     }
 

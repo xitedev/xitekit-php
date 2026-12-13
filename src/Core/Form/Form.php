@@ -243,7 +243,8 @@ final class Form implements JsonSerializable
     }
 
     /**
-     * A copy with `$field` in place of the field of the same name.
+     * A copy with `$field` in place of the field of the same name. `$field` must derive from
+     * the form's own field through `with()` / `without()`, so it keeps that field's gate.
      *
      * @internal
      */

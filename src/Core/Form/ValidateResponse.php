@@ -74,6 +74,8 @@ final readonly class ValidateResponse implements JsonSerializable
             foreach ($current->children() as $candidate) {
                 if ($candidate->name === $segment) {
                     $child = $candidate;
+
+                    break;
                 }
             }
             if ($child === null) {

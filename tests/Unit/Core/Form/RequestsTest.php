@@ -406,6 +406,32 @@ describe('translations', function (): void {
         'list item' => [Field::tags('l')->translatable(['en']), (object) ['en' => [1]], 'l.en.0', 'Must be a text.'],
     ]);
 
+    it('takes a sent list as no object (review)', function (): void {
+        $title = Field::text('title')->translatable(['en']);
+        expect(fn () => Translations::sent($title, ['title' => []]))->toThrow(ValidationError::class)
+            ->and(fn () => Translations::sent(Field::keyValue('kv')->translatable(['en']), ['kv' => (object) ['en' => []]]))->toThrow(ValidationError::class);
+        $form = Form::make('post', '/posts')->field($title)
+            ->field(Field::repeater('lines', [Field::text('sku')]));
+        expect(rqWire(ValidateRequest::of(['title' => [], 'lines' => [[]]], 'title')->valuesForRules($form, ['title' => (object) ['en' => 'Old']])))
+            ->toEqual(CanonicalJson::decode('{"title": [], "lines": [[]]}'));
+    });
+
+    it('summarizes translation errors by the first key, not the sent order (review)', function (): void {
+        try {
+            Translations::sent(Field::text('t')->translatable(['en', 'uk']), ['t' => (object) ['uk' => 1, 'en' => "a\u{0007}"]]);
+            $this->fail('no error');
+        } catch (ValidationError $error) {
+            expect($error->toArray()['message'])->toBe(Translations::CONTROL_MESSAGE);
+        }
+        expect(fn () => Translations::sent(Field::select('s', [SelectOption::of(1, 'One')])->translatable(['en']), ['s' => (object) ['en' => 1.0]]))
+            ->toThrow(ValidationError::class);
+    });
+
+    it('never prefills a translatable field (review)', function (): void {
+        $form = Form::make('item', '/items')->field(Field::text('title')->translatable(null));
+        expect(LoadRequest::parse('fill[title]=x')->fillFor($form))->toBe([]);
+    });
+
     it('shows stored translations in the field shape', function (): void {
         $field = Field::tags('labels')->translatable(['en', 'uk']);
         expect(rqWire(Translations::value($field, ['en' => ['a', 1], 'fr' => ['x']])))
