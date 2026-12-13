@@ -14,8 +14,8 @@ schemas; a contract map lists every decision from D35 on, with its code and test
 
 | Task | XIT | What | Cases green at the end | State |
 |---|---|---|---|---|
-| PHP-0 | XIT-530 | Bootstrap: Composer package, testbench workbench, `spec.lock` 1.4.0 and `spec/`, checks (`scripts/check-all.sh`), manual workflow, docs | gate runs | in review |
-| PHP-1 | XIT-531 | Core I: canonical JSON, keys, `localHref`, endpoints, masks, money, phone, numbers; the schema test harness | vectors canonical, money, phone, i18n | |
+| PHP-0 | XIT-530 | Bootstrap: Composer package, testbench workbench, `spec.lock` 1.4.0 and `spec/`, checks (`scripts/check-all.sh`), manual workflow, docs | gate runs | done (#2) |
+| PHP-1 | XIT-531 | Core I: canonical JSON, keys, `localHref`, endpoints, masks, money, phone, numbers; the schema test harness | vectors canonical, money, mask; every unit fixture against the schemas | in review |
 | PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | |
 | PHP-3 | XIT-533 | Core III: forms and fields (groups, repeaters, steps, translatable values, rules), upload values, created secrets, the options, resolve, validate, generate, load and save requests | form, field, options, upload, validation-error fixtures | |
 | PHP-4 | XIT-534 | Core IV: dashboards and widgets, charts, detail pages and blocks, layout, menus, head, palette, shared and error props, notifications, auth presets, flow (D228); the case runner core | every payload fixture; cookie and CSP vectors | |
@@ -57,3 +57,29 @@ on spec 1.4.0 (`7dfabfd`) with `spec/` vendored by `scripts/sync-spec.sh` and ch
 `scripts/check-spec.sh`, `scripts/check-all.sh` (PHP version, composer validate and audit, Pint,
 PHPStan at max level, layers, Pest, spec, scrub, licence, trailers, gitleaks), the manual
 workflow, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/ci.md`. No library code yet.
+
+## PHP-1 (XIT-531): Core I
+
+Framework-free building blocks in `src/Core`, each checked against the spec's fixtures:
+
+- `Json\CanonicalJson`: the byte form of `docs/canonical-json.md` (two-space indent, keys in
+  UTF-16 order at every depth, ECMAScript number tokens, `JSON.stringify` escaping, one trailing
+  newline). Every file under `spec/fixtures` re-encodes to the same bytes.
+- `Key` (`$defs/key`, `fromUrl`), `Href` (`href`, `localHref` D25, `navHref`, the encoders and
+  `targetProblem`), `Validate` (endpoint, name, identifier, path, sort, command key, CSS class,
+  attribute name, color, icon, title, component name, parent handle), `Text` (Unicode
+  White_Space and Cc, never ASCII `trim()`), `Number` (safe integers, figures, canonical decimal
+  strings, `checkJson`), `Mask` (D113 vectors), `Phone` (wire value and D114 rules).
+- `Money\Currency` (ISO 4217 List One, edition 2026-09-17, 165 codes) and `Money\Money` on
+  `brick/math` `BigDecimal`: canonicalize, parse, round, convert and divide (HALF_EVEN), format
+  (HALF_UP, `NumberFormatter`, exact digits written into a float-shaped layout so no amount goes
+  through a float). The format vectors compare only on the ICU version they were recorded on
+  (78.3); on another version the test reports the differences and skips.
+- Test harness `tests/Support/Spec.php`: opis/json-schema (`CompliantValidator`) over every
+  vendored schema, with `pattern` turned from ECMAScript (`u` flag) into PCRE (`\uXXXX`, and the
+  ECMAScript `\s` set). Every unit fixture gets the schema's verdict;
+  `tests/Support/schema-cannot-reject.txt` lists the 216 invalid fixtures only `check:schema`
+  rejects (the same set as xitekit-rs on spec 1.4.0) and fails on drift.
+
+Deferred: parsing phone text and its display strings (`fixtures/phone/parse`, libphonenumber)
+come with the phone accounts in PHP-12.

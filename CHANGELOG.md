@@ -9,3 +9,6 @@ README.
 - Package work started (2026-12-13; it was deferred on 2026-12-07): Composer package
   `xitedev/xitekit` for PHP 8.5 and Laravel 13, the testbench workbench, spec 1.4.0 pinned and
   vendored, local checks (`scripts/check-all.sh`) and the task backlog (XIT-530).
+- Core I (XIT-531): canonical JSON, keys, link and target rules, string validators, masks,
+  safe numbers, ISO 4217 money on exact decimals, phone wire values, and the schema test harness
+  over every unit fixture of the spec. Requires `brick/math`.
