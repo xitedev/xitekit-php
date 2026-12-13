@@ -83,6 +83,12 @@ README.
   (restart, D161 idle sessions), submitted secrets, and the case file checks
   (`CaseFiles`, `CaseChecks`, D139: closed schemas, actors, step alignment). Every vector of
   `fixtures/cookies` and `fixtures/csp` runs as a test; every access case passes the file checks.
+- Case runner core part 6b (XIT-534): `Answer`; the `leaks` scan (`Leaks`: body without
+  `meta.ignored`, every header with policy names and CSP nonces left out, JSON, HTML-entity and
+  percent decoded forms, 7-digit runs of number needles); read-twin wire comparison (`Wire`,
+  D156, D159 request ids and CSP nonces, repeated request ids); body comparison with the
+  runner's leniencies (`Bodies`: `ignore` pointers, table defaults, Inertia page keys, D101,
+  D102) and `effects.db` rows (`Effects`, D104, D142) over `JsonValue` (serde-like equality).
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
