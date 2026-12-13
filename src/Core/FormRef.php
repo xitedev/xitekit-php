@@ -105,6 +105,25 @@ final class FormRef
         return $this->fillFrom !== [] || $this->parent !== null;
     }
 
+    /**
+     * D73: the `fillFrom` sources, child input name to field name of the opening form.
+     *
+     * @return array<string, string>
+     */
+    public function fillSources(): array
+    {
+        return $this->fillFrom;
+    }
+
+    /** A copy without the `fillFrom` entries whose source `$drop` returns true for. */
+    public function withoutFillSources(\Closure $drop): self
+    {
+        $copy = clone $this;
+        $copy->fillFrom = array_filter($this->fillFrom, static fn (string $source): bool => ! $drop($source));
+
+        return $copy;
+    }
+
     /** The path the client loads the form from. */
     public function loadEndpoint(): string
     {

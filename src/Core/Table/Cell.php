@@ -12,6 +12,7 @@ use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Money\Money;
 use Xite\Xitekit\Core\Number;
 use Xite\Xitekit\Core\Phone;
@@ -207,28 +208,13 @@ final class Cell implements JsonSerializable
     /**
      * Stored files (`common.schema.json#/$defs/media`): `{id, url, thumbnail?, name?, mime?, size?}`.
      *
-     * @param  array<mixed>  $media
+     * @param  array<mixed>  $media  `Media` values or media arrays
      */
     public function media(array $media): self
     {
         $items = [];
         foreach ($media as $item) {
-            if (! is_array($item) || array_diff(array_keys($item), ['id', 'url', 'thumbnail', 'name', 'mime', 'size']) !== []) {
-                throw new InvalidArgumentException('a media item has only id, url, thumbnail, name, mime and size');
-            }
-            $id = $item['id'] ?? null;
-            $link = static fn (mixed $href): bool => is_string($href) && Href::isHref($href);
-            $size = $item['size'] ?? 0;
-            $ok = (is_int($id) || is_string($id)) && Key::problem($id) === null
-                && $link($item['url'] ?? null)
-                && (! array_key_exists('thumbnail', $item) || $link($item['thumbnail']))
-                && (! array_key_exists('name', $item) || (is_string($item['name']) && Validate::plainText($item['name'])))
-                && (! array_key_exists('mime', $item) || (is_string($item['mime']) && preg_match('/^[a-z]+\/[a-z0-9.+-]+$/D', $item['mime']) === 1))
-                && is_int($size) && $size >= 0 && $size <= Number::MAX_SAFE_INTEGER;
-            if (! $ok) {
-                throw new InvalidArgumentException('a media item breaks common.schema.json#/$defs/media');
-            }
-            $items[] = $item;
+            $items[] = ($item instanceof Media ? $item : Media::fromArray(is_array($item) ? $item : throw new InvalidArgumentException('a media item is an object')))->toArray();
         }
 
         return $this->set('media', $items);

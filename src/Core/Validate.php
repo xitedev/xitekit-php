@@ -122,6 +122,45 @@ final class Validate
         return preg_match('/^[A-Za-z0-9._~-]{22,256}$/D', $handle) === 1;
     }
 
+    /** `YYYY-MM-DD` of a real day (`format: date`), year 1 to 9999. */
+    public static function date(string $text): bool
+    {
+        if (preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $text, $parts) !== 1) {
+            return false;
+        }
+        [, $year, $month, $day] = array_map(intval(...), $parts);
+
+        return $year >= 1 && checkdate($month, $day, $year);
+    }
+
+    /** `$defs/instant`: a real UTC instant `YYYY-MM-DDTHH:MM:SSZ`. */
+    public static function instant(string $text): bool
+    {
+        if (preg_match('/^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$/D', $text, $parts) !== 1) {
+            return false;
+        }
+
+        return self::date($parts[1]) && (int) $parts[2] <= 23 && (int) $parts[3] <= 59 && (int) $parts[4] <= 59;
+    }
+
+    /** `$defs/locale`: `^[a-z]{2,3}(-[A-Z]{2})?$`. */
+    public static function locale(string $locale): bool
+    {
+        return preg_match('/^[a-z]{2,3}(-[A-Z]{2})?$/D', $locale) === 1;
+    }
+
+    /** `form.schema.json#/$defs/lockVersion`: 1 to 128 characters of `[A-Za-z0-9._~-]`. */
+    public static function lockVersion(string $version): bool
+    {
+        return preg_match('/^[A-Za-z0-9._~-]{1,128}$/D', $version) === 1;
+    }
+
+    /** An error-bag key (`validation-error.schema.json#/$defs/errors`): dotted, never brackets. */
+    public static function errorKey(string $key): bool
+    {
+        return preg_match('/^[A-Za-z_][A-Za-z0-9_-]*(\.([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[a-z]{2,3}(-[A-Z]{2})?))*$/D', $key) === 1;
+    }
+
     private static function nameSegment(string $name): bool
     {
         return preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $name) === 1;

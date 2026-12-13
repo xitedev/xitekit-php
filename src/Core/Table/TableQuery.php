@@ -663,15 +663,9 @@ final class TableQuery
         return $number;
     }
 
-    /** `YYYY-MM-DD` of a real day, year 1 to 9999. */
     private static function date(string $text): ?string
     {
-        if (preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $text, $parts) !== 1) {
-            return null;
-        }
-        [, $year, $month, $day] = array_map(intval(...), $parts);
-
-        return $year >= 1 && checkdate($month, $day, $year) ? $text : null;
+        return Validate::date($text) ? $text : null;
     }
 
     private static function blank(string $text): bool
