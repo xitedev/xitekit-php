@@ -10,18 +10,13 @@ use Xite\Xitekit\Core\Number;
 /** The selection as the client sees it (`selection.schema.json`, `meta.selection`). */
 final readonly class Selection implements JsonSerializable
 {
-    /** @param array<string, mixed>|null $state the D66 locked-state token */
-    public function __construct(public int $count, public bool $showSelected, public ?array $state = null) {}
+    public function __construct(public int $count, public bool $showSelected) {}
 
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        $wire = ['count' => max(0, min($this->count, Number::MAX_SAFE_INTEGER)), 'showSelected' => $this->showSelected];
-        if ($this->state !== null) {
-            $wire['state'] = $this->state;
-        }
-
-        return $wire;
+        // The D66 `state` token comes with bulk runs (a later task).
+        return ['count' => max(0, min($this->count, Number::MAX_SAFE_INTEGER)), 'showSelected' => $this->showSelected];
     }
 
     /** @return array<string, mixed> */

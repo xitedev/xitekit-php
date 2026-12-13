@@ -22,6 +22,7 @@ use Xite\Xitekit\Core\Table\Row;
 use Xite\Xitekit\Core\Table\RowNames;
 use Xite\Xitekit\Core\Table\Search;
 use Xite\Xitekit\Core\Table\SearchRelation;
+use Xite\Xitekit\Core\Table\SearchState;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Selection;
 use Xite\Xitekit\Core\Table\SelectionRequest;
@@ -274,7 +275,114 @@ it('builds every kind of cell the schema knows', function (): void {
         ->cell('f', Cell::of(12)->href(null)->id(12)->text('12')->format(TextFormat::Id))
         ->class('')
         ->selectable();
-    $wire = dataWire(TableData::of([$row], TableMeta::paginate(1, 25, 1)));
+    $table = Table::make('t')->column(...array_map(static fn (string $name): Column => Column::text($name), ['a', 'b', 'c', 'd', 'e', 'f']));
+    $wire = dataWire($table->visibleData(TableData::of([$row], TableMeta::paginate(1, 25, 1))));
     expect($wire->rows[0]->cells->f->href)->toBeNull()
         ->and($wire->rows[0]->selectable)->toBeTrue();
+});
+
+it('never lets a hidden column ride on a stack name or a twin name', function (): void {
+    $stack = Table::make('t')->column(Column::stack('who', Column::text('nick')), Column::text('who')->can('secret.who'))->authorize([]);
+    $twin = Table::make('t')->column(Column::text('email'), Column::text('n')->can('x'), Column::stack('s', Column::text('email')->can('t.e')))->authorize([]);
+    foreach ([$stack, $twin] as $table) {
+        expect(fn () => $table->visibleData(TableData::of([Row::of(1)->cell('who', Cell::of('SECRET'))], TableMeta::paginate(1, 25, 1))))->toThrow(InvalidPayload::class, 'used twice')
+            ->and(fn () => $table->toArray())->toThrow(InvalidPayload::class, 'used twice');
+    }
+    $ok = Table::make('t')->column(Column::stack('who', Column::text('nick'), Column::text('phone')->masked(Mask::phone(2))));
+    $row = Row::of(1)->cell('who', Cell::of('x'))->cell('nick', Cell::of('n'))->cell('phone', Cell::of('+380501234567'));
+    expect(fn () => $ok->visibleData(TableData::of([$row], TableMeta::paginate(1, 25, 1))))->toThrow(InvalidPayload::class, 'masked column `phone`');
+    $row = Row::of(1)->cell('who', Cell::of('x'))->cell('nick', Cell::of('n'));
+    expect(array_keys(get_object_vars(dataWire($ok->visibleData(TableData::of([$row], TableMeta::paginate(1, 25, 1))))->rows[0]->cells)))->toBe(['nick']);
+});
+
+it('serializes table data only after visibleData', function (): void {
+    expect(fn () => TableData::of([orderRow()], TableMeta::paginate(1, 25, 1))->toArray())->toThrow(InvalidPayload::class, 'visibleData')
+        ->and(fn () => json_encode(TableData::of([], TableMeta::paginate(1, 25, 0)), JSON_THROW_ON_ERROR))->toThrow(InvalidPayload::class);
+});
+
+it('refuses a meta sort or filter by any key of a masked column', function (): void {
+    $table = Table::make('t')->column(Column::text('name'), Column::text('phone')->masked(Mask::phone(4)), Column::relation('card')->masked(Mask::full()));
+    foreach ([
+        TableMeta::paginate(1, 25, 0)->sort('card.number'),
+        TableMeta::paginate(1, 25, 0)->search(new SearchState('', ['card.number' => 'x'])),
+        TableMeta::paginate(1, 25, 0)->filters(['phone' => 'x']),
+    ] as $meta) {
+        expect(fn () => $table->visibleData(TableData::of([], $meta)))->toThrow(InvalidPayload::class, 'masked column');
+    }
+});
+
+it('refuses masked cells with anything but v, masked, class, color and icon', function (Closure $extra): void {
+    expect(fn () => $extra(Cell::masked('••••'))->toArray())->toThrow(InvalidPayload::class);
+})->with([
+    'filter' => [fn (Cell $c) => $c->quickFilter('x', 1)],
+    'id' => [fn (Cell $c) => $c->id(1)],
+    'highlight' => [fn (Cell $c) => $c->highlight(['a'])],
+    'popover' => [fn (Cell $c) => $c->popover('p')],
+    'media' => [fn (Cell $c) => $c->media([['id' => 1, 'url' => '/m']])],
+    'props' => [fn (Cell $c) => $c->props(['a' => 1])],
+    'formatted' => [fn (Cell $c) => $c->formatted('x')],
+]);
+
+it('checks media items and confirms at once', function (): void {
+    foreach ([
+        ['id' => '../x', 'url' => '/ok'],
+        ['id' => 1, 'url' => '/ok', 'evil' => '<b>'],
+        ['id' => 1, 'url' => '/ok', 'name' => ['x']],
+        ['id' => 1, 'url' => '/ok', 'mime' => 'Text/HTML'],
+        ['id' => 1, 'url' => '/ok', 'size' => -1],
+        ['id' => 1, 'url' => 'javascript:x'],
+    ] as $item) {
+        expect(fn () => Cell::empty()->media([$item]))->toThrow(InvalidArgumentException::class);
+    }
+    expect(fn () => Row::of(1)->withConfirm('cancel', Confirm::off(), ['key' => false, 'cells' => []]))->toThrow(InvalidPayload::class)
+        ->and(fn () => Row::of(1)->withConfirm('cancel', Confirm::dialog('ok', "\u{2028}"), ['key' => false, 'cells' => []]))->toThrow(InvalidPayload::class, 'title');
+    $row = Row::of(1);
+    for ($at = 0; $at < 50; $at++) {
+        $row = $row->withConfirm("c{$at}", Confirm::text('x'), ['key' => false, 'cells' => []]);
+    }
+    expect(fn () => $row->withConfirm('c50', Confirm::text('x'), ['key' => false, 'cells' => []]))->toThrow(InvalidPayload::class, '50');
+    // A confirm for a command the row does not list, or quoting a cell masked at send time, is dropped.
+    $listed = orders()->rowConfirm(orderRow()->buttons('archive'), 'cancel', static fn (): string => 'x');
+    expect(isset(dataWire(orders()->visibleData(TableData::of([$listed], TableMeta::paginate(1, 25, 1))))->rows[0]->confirms))->toBeFalse();
+    $plain = Table::make('orders')->column(Column::text('number'))->command(Command::rowAction('cancel', 'Cancel'));
+    $quoted = $plain->rowConfirm(Row::of(1)->cell('number', Cell::of('A-1')), 'cancel', static fn (RowNames $n): string => (string) $n->text('number'));
+    $masking = Table::make('orders')->column(Column::text('number')->masked(Mask::full()))->command(Command::rowAction('cancel', 'Cancel'));
+    expect(isset(dataWire($masking->visibleData(TableData::of([$quoted->cell('number', Cell::masked(Mask::FULL_MASK))], TableMeta::paginate(1, 25, 1))))->rows[0]->confirms))->toBeFalse();
+});
+
+it('links related pages only through filters that take one valid value', function (): void {
+    $table = Table::make('t')->column(Column::text('n'))->filter(
+        Filter::dateRange('at'),
+        Filter::boolean('paid'),
+        Filter::select('tier')->option('gold', 'Gold'),
+        Filter::select('tags')->option('a', 'A')->multiple(),
+    );
+    expect($table->relatedHref('/t', 'at', '2026-01-01'))->toBeNull()
+        ->and($table->relatedHref('/t', 'paid', 1))->toBeNull()
+        ->and($table->relatedHref('/t', 'tier', 'silver'))->toBeNull()
+        ->and($table->relatedHref('/t#x', 'tier', 'gold'))->toBeNull()
+        ->and($table->relatedHref('/t', 'tags', 'a'))->toBe('/t?filter%5Btags%5D%5B%5D=a');
+});
+
+it('reads request bodies decoded as objects', function (): void {
+    expect(SelectionRequest::fromJson(json_decode('{"op":"add","keys":[1,"b"]}'))->toArray())->toBe(['op' => 'add', 'keys' => [1, 'b']])
+        ->and(fn () => SelectionRequest::fromJson(json_decode('{"op":"add","keys":null}')))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => ReorderRequest::fromJson(json_decode('{"op":"up","key":1,"keys":[1,2]}')))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => ReorderRequest::fromJson(['op' => 'order', 'keys' => range(1, 501)]))->toThrow(InvalidArgumentException::class)
+        ->and(ReorderRequest::fromJson(['op' => 'order', 'keys' => range(1, 500)])->keys)->toHaveCount(500)
+        ->and(fn () => SelectionRequest::fromJson(['op' => 'add', 'keys' => range(1, 1001)]))->toThrow(InvalidArgumentException::class);
+});
+
+it('drops hidden include names and checks entries', function (): void {
+    $table = orders();
+    $all = Table::make('orders')->column(Column::text('number'))->include('lines', 'payments');
+    $query = TableQuery::parseJson($all, 'include=lines,payments');
+    $data = TableData::of([Row::of(1)], $query->meta(1))
+        ->include('lines', [[1, Included::one(null)]])
+        ->include('payments', [[1, Included::many([])]]);
+    $narrow = Table::make('orders')->column(Column::text('number'))->include('lines', TableInclude::of('payments')->can('p'))->authorize([]);
+    expect(array_keys(get_object_vars(dataWire($narrow->visibleData($data))->included)))->toBe(['lines'])
+        ->and(fn () => TableData::of([Row::of(1)], $query->meta(1))->include('lines', [[1, 'x']]))->toThrow(InvalidArgumentException::class)
+        ->and(count(Included::many(array_map(static fn (int $k): RelatedRow => RelatedRow::forTable($all, $k, []), range(1, 150)))->value))->toBe(100);
+    expect($table->hasSelection())->toBeFalse();
 });

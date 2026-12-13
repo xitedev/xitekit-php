@@ -22,6 +22,12 @@ final class TableSent
     /** @var array<string, true> cell names of the visible masked columns */
     public array $masked = [];
 
+    /** @var array<string, true> names a row cell may carry: sent leaf columns, never a stack's own name */
+    public array $cellNames = [];
+
+    /** @var array<string, true> every query key of a visible masked column */
+    public array $maskedKeys = [];
+
     /** @var array<string, Mask> mask by visible masked cell name */
     public array $masks = [];
 
@@ -46,7 +52,7 @@ final class TableSent
     /** A key of a visible masked column, or a relation key under one. */
     public function masks(string $key): bool
     {
-        return isset($this->masked[$key]) || isset($this->masked[explode('.', $key, 2)[0]]);
+        return isset($this->maskedKeys[$key]) || isset($this->maskedKeys[explode('.', $key, 2)[0]]);
     }
 
     /** @var array<string, true> query keys only hidden columns use */

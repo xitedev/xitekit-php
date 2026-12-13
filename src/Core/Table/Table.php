@@ -480,12 +480,13 @@ final class Table implements JsonSerializable
     public function visibleData(TableData $data): TableData
     {
         $sent = $this->sent();
+        $this->checkSent($sent);
         $quick = $this->quickFilters($sent);
         $rows = [];
         foreach ($data->rows as $row) {
             $cells = [];
             foreach ($row->cells as $name => $cell) {
-                if (! isset($sent->cells[$name])) {
+                if (! isset($sent->cellNames[$name])) {
                     continue;
                 }
                 $filter = $cell->quickFilterValue();
@@ -518,7 +519,7 @@ final class Table implements JsonSerializable
         $meta = clone $data->meta;
         $sort = $meta->sort === '' ? [] : array_map(static fn (string $part): string => ltrim(trim($part), '-'), explode(',', $meta->sort));
         foreach ([...$sort, ...array_keys($meta->filters), ...array_map(strval(...), array_keys($meta->search->fields))] as $key) {
-            if ($sent->masks((string) $key) && ! $sent->hides((string) $key)) {
+            if ($sent->masks((string) $key)) {
                 throw new InvalidPayload("table `{$this->id}`: meta sorts, filters or searches by masked column `{$key}`");
             }
         }
@@ -575,24 +576,17 @@ final class Table implements JsonSerializable
     public function rowConfirm(Row $row, string $command, \Closure $confirm): Row
     {
         $sent = $this->sent();
+        $this->checkSent($sent);
         if (! isset($sent->rowCommands[$command]) || ! $this->rowConfirms($command)) {
             return $row;
         }
-        $cells = array_filter($row->cells, static fn (Cell $cell, string $name): bool => isset($sent->cells[$name]) && ! isset($sent->masked[$name]) && ! $cell->isMasked(), ARRAY_FILTER_USE_BOTH);
+        $cells = array_filter($row->cells, static fn (Cell $cell, string $name): bool => isset($sent->cellNames[$name]) && ! isset($sent->masked[$name]) && ! $cell->isMasked(), ARRAY_FILTER_USE_BOTH);
         $names = new RowNames($row->key, $cells);
         $entry = $confirm($names);
         if ($entry === null) {
             return $row;
         }
         $entry = is_string($entry) ? Confirm::text($entry) : $entry;
-        if ($entry->isOff()) {
-            throw new InvalidPayload("table `{$this->id}`: a row confirm is never `false` (D96)");
-        }
-        foreach ($entry->texts() as $name => $text) {
-            if (preg_match('/[^'.str_replace('\x{0085}', '', Text::WHITE_SPACE).'\x{FEFF}]/u', $text) !== 1) {
-                throw new InvalidPayload("table `{$this->id}`: row confirm `{$name}` is blank (D96)");
-            }
-        }
 
         return $row->withConfirm($command, $entry, $names->sources());
     }
@@ -615,7 +609,7 @@ final class Table implements JsonSerializable
         }
         $target = null;
         foreach ($this->filters ?? [] as $declared) {
-            if ($declared->name === $filter && isset($sent->filters[$filter])) {
+            if ($declared->name === $filter && isset($sent->filters[$filter]) && $declared->isVisible()) {
                 $target = $declared;
                 break;
             }
@@ -632,7 +626,9 @@ final class Table implements JsonSerializable
             }
         }
 
-        return $page.'?'.implode('&', array_unique($query));
+        $href = $page.'?'.implode('&', array_unique($query));
+
+        return Href::isLocal($href) ? $href : null;
     }
 
     /**
@@ -797,8 +793,12 @@ final class Table implements JsonSerializable
                 $sent->cells[$column->name] = true;
                 foreach ($column->cellColumns() as $cell) {
                     $sent->cells[$cell->name] = true;
+                    $sent->cellNames[$cell->name] = true;
                     if ($cell->isMasked()) {
                         $sent->masked[$cell->name] = true;
+                        foreach ($cell->keys() as $key) {
+                            $sent->maskedKeys[$key] = true;
+                        }
                         $mask = $cell->mask();
                         if ($mask !== null) {
                             $sent->masks[$cell->name] = $mask;
@@ -901,12 +901,11 @@ final class Table implements JsonSerializable
         $pending = $this->columns;
         while ($pending !== []) {
             $column = array_pop($pending);
-            if ($column->children() === []) {
-                if (isset($names[$column->name])) {
-                    throw new InvalidPayload("table `{$id}`: column name `{$column->name}` is used twice (cell names are unique, stack children included)");
-                }
-                $names[$column->name] = true;
+            // A stack's own name counts too, so no column's cell can ride on a stack's name.
+            if (isset($names[$column->name])) {
+                throw new InvalidPayload("table `{$id}`: column name `{$column->name}` is used twice (cell names are unique, stacks and their children included)");
             }
+            $names[$column->name] = true;
             array_push($pending, ...$column->children());
         }
         // D25: every target computed from the endpoint is a same-origin target.
@@ -1105,7 +1104,7 @@ final class Table implements JsonSerializable
     private function filterAccepts(string $name, int|string $value): bool
     {
         foreach ($this->filters ?? [] as $declared) {
-            if ($declared->name === $name) {
+            if ($declared->name === $name && $declared->isVisible()) {
                 return TableQuery::accepts($declared, (string) $value);
             }
         }

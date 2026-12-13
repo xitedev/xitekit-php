@@ -16,6 +16,7 @@ use Xite\Xitekit\Core\Money\Money;
 use Xite\Xitekit\Core\Number;
 use Xite\Xitekit\Core\Phone;
 use Xite\Xitekit\Core\Text;
+use Xite\Xitekit\Core\Validate;
 
 /**
  * One table cell (`table-data.schema.json#/$defs/cell`). Setters check their argument; a cell
@@ -48,6 +49,8 @@ final class Cell implements JsonSerializable
             $v = array_map(static fn (mixed $item): string|bool|int => Check::scalar($item, 'cell value item'), $v);
         } elseif (is_int($v)) {
             Number::checkJson($v);
+        } elseif (is_string($v) && ! Text::isUtf8($v)) {
+            throw new InvalidArgumentException('a cell value is UTF-8 text');
         }
         $cell->wire['v'] = $v;
 
@@ -106,6 +109,9 @@ final class Cell implements JsonSerializable
     {
         $cell = new self;
         $cell->wire['items'] = array_map(static fn (CellItem $item): array => $item->toArray(), $items);
+        if ($more < 0) {
+            throw new InvalidArgumentException('`more` is not negative');
+        }
         if ($more > 0) {
             $cell->wire['more'] = Check::between($more, 0, Number::MAX_SAFE_INTEGER, 'more');
         }
@@ -173,8 +179,8 @@ final class Cell implements JsonSerializable
     /** Text the copy button copies. Never put a value the actor may not see here. */
     public function copy(string $text): self
     {
-        if (! Text::isUtf8($text)) {
-            throw new InvalidArgumentException('cell copy text is UTF-8');
+        if (! Validate::plainText($text)) {
+            throw new InvalidArgumentException('cell copy text is UTF-8 of at most 4000 characters');
         }
 
         return $this->set('copy', $text);
@@ -190,7 +196,7 @@ final class Cell implements JsonSerializable
     public function highlight(array $terms): self
     {
         foreach ($terms as $term) {
-            if (! is_string($term) || $term === '' || ! Text::isUtf8($term)) {
+            if (! is_string($term) || $term === '' || ! Validate::plainText($term)) {
                 throw new InvalidArgumentException('a highlight term is non-empty text');
             }
         }
@@ -205,22 +211,35 @@ final class Cell implements JsonSerializable
      */
     public function media(array $media): self
     {
+        $items = [];
         foreach ($media as $item) {
-            if (! is_array($item) || ! isset($item['id'], $item['url']) || ! is_string($item['url']) || ! Href::isHref($item['url'])) {
-                throw new InvalidArgumentException('a media item has an id and a safe url');
+            if (! is_array($item) || array_diff(array_keys($item), ['id', 'url', 'thumbnail', 'name', 'mime', 'size']) !== []) {
+                throw new InvalidArgumentException('a media item has only id, url, thumbnail, name, mime and size');
             }
-            if (isset($item['thumbnail']) && (! is_string($item['thumbnail']) || ! Href::isHref($item['thumbnail']))) {
-                throw new InvalidArgumentException('a media thumbnail is a safe link');
+            $id = $item['id'] ?? null;
+            $link = static fn (mixed $href): bool => is_string($href) && Href::isHref($href);
+            $size = $item['size'] ?? 0;
+            $ok = (is_int($id) || is_string($id)) && Key::problem($id) === null
+                && $link($item['url'] ?? null)
+                && (! array_key_exists('thumbnail', $item) || $link($item['thumbnail']))
+                && (! array_key_exists('name', $item) || (is_string($item['name']) && Validate::plainText($item['name'])))
+                && (! array_key_exists('mime', $item) || (is_string($item['mime']) && preg_match('/^[a-z]+\/[a-z0-9.+-]+$/D', $item['mime']) === 1))
+                && is_int($size) && $size >= 0 && $size <= Number::MAX_SAFE_INTEGER;
+            if (! $ok) {
+                throw new InvalidArgumentException('a media item breaks common.schema.json#/$defs/media');
             }
-            Number::checkJson($item);
+            $items[] = $item;
         }
 
-        return $this->set('media', array_values($media));
+        return $this->set('media', $items);
     }
 
-    /** @param array<string, mixed> $props a component column's props */
+    /** @param array<mixed> $props a component column's props (an object) */
     public function props(array $props): self
     {
+        if ($props !== [] && array_is_list($props)) {
+            throw new InvalidArgumentException('cell props are an object');
+        }
         Number::checkJson($props);
 
         return $this->set('props', $props);

@@ -23,6 +23,9 @@ final class TableData implements JsonSerializable
 
     public private(set) ?Selection $selection = null;
 
+    /** Set by {@see Table::visibleData()}: only narrowed data is ever serialized. */
+    private bool $narrowed = false;
+
     /** @param list<Row> $rows */
     private function __construct(public private(set) array $rows, public private(set) TableMeta $meta) {}
 
@@ -44,12 +47,15 @@ final class TableData implements JsonSerializable
      * The related records of `$name` for the page's rows (D120): one entry per row key. Call it
      * for every name {@see TableQuery::$includes} applied and no other.
      *
-     * @param  iterable<array{int|string|Key, Included}>  $entries  pairs of row key and entry
+     * @param  iterable<array{int|string|Key, mixed}>  $entries  pairs of row key and entry
      */
     public function include(string $name, iterable $entries): self
     {
         $byKey = [];
         foreach ($entries as [$key, $entry]) {
+            if (! $entry instanceof Included) {
+                throw new \InvalidArgumentException("included `{$name}`: an entry is an Included");
+            }
             $byKey[(string) ($key instanceof Key ? $key->value : $key)] = $entry;
         }
         $this->included ??= [];
@@ -70,6 +76,7 @@ final class TableData implements JsonSerializable
         $data->rows = $rows;
         $data->meta = $meta;
         $data->included = $included === [] ? null : $included;
+        $data->narrowed = true;
 
         return $data;
     }
@@ -77,10 +84,14 @@ final class TableData implements JsonSerializable
     /**
      * @return array<string, mixed>
      *
-     * @throws InvalidPayload when the page breaks the spec
+     * @throws InvalidPayload when the page breaks the spec, or was not narrowed for the actor
+     *                        by {@see Table::visibleData()}
      */
     public function toArray(): array
     {
+        if (! $this->narrowed) {
+            throw new InvalidPayload('table data is sent only through Table::visibleData()');
+        }
         $meta = $this->meta->toArray();
         if ($this->selection !== null) {
             $meta['selection'] = $this->selection->toArray();

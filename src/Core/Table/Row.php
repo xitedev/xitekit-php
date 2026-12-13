@@ -11,6 +11,7 @@ use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Confirm;
 use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\Validate;
 
 /**
@@ -108,6 +109,15 @@ final class Row implements JsonSerializable
      */
     public function withConfirm(string $command, Confirm $confirm, array $sources): self
     {
+        if ($confirm->isOff()) {
+            throw new InvalidPayload('a row confirm is never `false` (D96)');
+        }
+        foreach ($confirm->texts() as $name => $text) {
+            // ECMAScript's `\S`: White_Space but NEL, plus U+FEFF, is a space.
+            if (preg_match('/[^'.str_replace('\x{0085}', '', Text::WHITE_SPACE).'\x{FEFF}]/u', $text) !== 1) {
+                throw new InvalidPayload("row confirm `{$name}` is blank (D96)");
+            }
+        }
         $row = clone $this;
         if (! isset($row->confirms[$command]) && count($row->confirms ?? []) >= self::MAX_CONFIRMS) {
             throw new InvalidPayload('a row has more than '.self::MAX_CONFIRMS.' confirms (D96)');

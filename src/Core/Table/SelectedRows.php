@@ -57,9 +57,8 @@ final class SelectedRows
     public function isSelected(int|string|Key $key): bool
     {
         $text = (string) ($key instanceof Key ? $key->value : $key);
-        $listed = in_array($text, array_map(strval(...), $this->keys), true);
 
-        return $listed !== $this->all;
+        return isset($this->index()[$text]) !== $this->all;
     }
 
     /** The answer for the client; `$total` (rows in scope under the filters) counts only after `all`. */
@@ -77,11 +76,12 @@ final class SelectedRows
     /** @param list<Key> $keys */
     private function remember(array $keys): void
     {
-        $known = array_map(strval(...), $this->keys);
+        $known = $this->index();
         foreach ($keys as $key) {
-            if (! in_array((string) $key->value, $known, true)) {
+            $text = (string) $key->value;
+            if (! isset($known[$text])) {
                 $this->keys[] = $key->value;
-                $known[] = (string) $key->value;
+                $known[$text] = true;
             }
         }
     }
@@ -89,7 +89,21 @@ final class SelectedRows
     /** @param list<Key> $keys */
     private function forget(array $keys): void
     {
-        $gone = array_map(static fn (Key $key): string => (string) $key->value, $keys);
-        $this->keys = array_values(array_filter($this->keys, static fn (int|string $kept): bool => ! in_array((string) $kept, $gone, true)));
+        $gone = [];
+        foreach ($keys as $key) {
+            $gone[(string) $key->value] = true;
+        }
+        $this->keys = array_values(array_filter($this->keys, static fn (int|string $kept): bool => ! isset($gone[(string) $kept])));
+    }
+
+    /** @return array<string, true> stored keys as a URL carries them */
+    private function index(): array
+    {
+        $index = [];
+        foreach ($this->keys as $key) {
+            $index[(string) $key] = true;
+        }
+
+        return $index;
     }
 }

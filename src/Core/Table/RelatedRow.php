@@ -32,7 +32,8 @@ final readonly class RelatedRow
         }
         $visible = $table->visibleData(TableData::of([$row], TableMeta::paginate(1, 1, 1)));
 
-        return new self($visible->rows[0]->key, $visible->rows[0]->cells);
+        // A quick filter belongs to the related table's page, not to `included`.
+        return new self($visible->rows[0]->key, array_map(static fn (Cell $cell): Cell => $cell->withoutQuickFilter(), $visible->rows[0]->cells));
     }
 
     /** @return array{key: int|string, cells: array<string, mixed>|stdClass} */
