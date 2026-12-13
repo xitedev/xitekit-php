@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Xite\Xitekit\Core\Lint\Json;
 use Xite\Xitekit\Core\Lint\Lint;
 use Xite\Xitekit\Tests\Support\Spec;
 
@@ -58,4 +59,27 @@ it('rejects every invalid fixture the schemas accept', function (): void {
 
     expect($checked)->toBe(count($listed))
         ->and($missed)->toBe([]);
+});
+
+function chart(string $kind, string $data, string $extra = ''): mixed
+{
+    return json_decode("{\"chart\": \"{$kind}\", \"data\": {$data}, \"id\": \"c\", \"title\": \"C\", \"type\": \"chart\"{$extra}}");
+}
+
+it('reads numbers and keys the JavaScript way', function (mixed $payload, string $ref, bool $valid): void {
+    expect(Lint::problems($ref, $payload) === [])->toBe($valid);
+})->with([
+    'year below 100 is no date' => [chart('line', '{"labels": ["0050-01-01"], "series": [{"key": "a", "label": "A", "values": [1]}]}', ', "xType": "date"'), 'dashboard#/$defs/chart', false],
+    'year 2026 is a date' => [chart('line', '{"labels": ["2026-01-01"], "series": [{"key": "a", "label": "A", "values": [1]}]}', ', "xType": "date"'), 'dashboard#/$defs/chart', true],
+    'integral float total index' => [chart('waterfall', '{"labels": ["a", "b"], "series": [{"key": "a", "label": "A", "values": [5, 5]}], "totals": [1.0]}'), 'dashboard#/$defs/chart', true],
+    'large integral float figures compare exactly' => [chart('gauge', '{"max": 9007199254740991.0, "min": 9007199254740990, "value": 9007199254740990}'), 'dashboard#/$defs/chart', true],
+    'repeated series key' => [chart('line', '{"labels": ["x"], "series": [{"key": "1", "label": "A", "values": [1]}, {"key": "1", "label": "B", "values": [1.0]}]}'), 'dashboard#/$defs/chart', false],
+]);
+
+it('keeps numeric-string member names as strings', function (): void {
+    expect(Json::keys(json_decode('{"1": true, "a": false}')))->toBe(['1', 'a'])
+        ->and(Json::id([1.0, -0.0]))->toBe('[1,0]')
+        ->and(Json::text(1e15))->toBe('1000000000000000')
+        ->and(Json::isInteger(5.0))->toBeTrue()
+        ->and(Json::isInteger(5.5))->toBeFalse();
 });

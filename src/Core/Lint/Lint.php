@@ -7,6 +7,7 @@ namespace Xite\Xitekit\Core\Lint;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\MathException;
 use Xite\Xitekit\Core\Href;
+use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Money\Currency;
 
 /**
@@ -186,7 +187,7 @@ final class Lint
             }
         }
         foreach (['normalize', 'strategy'] as $map) {
-            foreach (array_keys(Json::members(Json::at($spec, $map))) as $key) {
+            foreach (Json::keys(Json::at($spec, $map)) as $key) {
                 if (! isset($declared[$key])) {
                     $problems[] = "{$map} key {$key} is not in fields, exact or relations";
                 }
@@ -292,7 +293,7 @@ final class Lint
     private static function scalarFits(mixed $type, mixed $value): bool
     {
         return match ($type) {
-            'number', 'number_range' => (is_int($value) && abs($value) <= 9_007_199_254_740_991)
+            'number', 'number_range' => (Json::isInteger($value) && abs($value) <= 9_007_199_254_740_991)
                 || (is_string($value) && strlen($value) <= 40 && preg_match('/^-?(0|[1-9][0-9]*)\.[0-9]*[1-9]$/D', $value) === 1),
             'boolean' => is_bool($value),
             'date', 'date_range' => is_string($value) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $value) === 1,
@@ -424,6 +425,7 @@ final class Lint
             }
         }
         foreach (Json::members($included) as $name => $byRow) {
+            $name = (string) $name;
             if (! Json::isObject($byRow) && ! is_array($byRow)) {
                 continue;
             }
@@ -1035,7 +1037,7 @@ final class Lint
                     return ["value {$where} is an object (D121)"];
                 }
                 $out = [];
-                foreach (array_keys(Json::members($object)) as $key) {
+                foreach (Json::keys($object) as $key) {
                     if (! in_array($key, $names, true)) {
                         $out[] = "value {$where}.{$key} names no field of the template (D121)";
                     }
@@ -1123,6 +1125,7 @@ final class Lint
             foreach (['create', 'edit'] as $ref) {
                 $fillFrom = Json::at(Json::at($field, $ref), 'fillFrom');
                 foreach (Json::members($fillFrom) as $child => $source) {
+                    $child = (string) $child;
                     $where = 'field '.Json::text(Json::get($field, 'name'))." {$ref}.fillFrom.{$child}";
                     $parent = is_string($source) ? ($byName[$source] ?? null) : null;
                     if ($parent === null) {
@@ -1240,6 +1243,7 @@ final class Lint
                     continue;
                 }
                 foreach (Json::members($item) as $key => $child) {
+                    $key = (string) $key;
                     array_push($problems, ...self::childRefPlacementProblems($child, "{$path}[{$i}].{$key}", $key === 'create' || $key === 'edit', false));
                 }
             }
@@ -1254,6 +1258,7 @@ final class Lint
             $problems[] = "{$path}: fillFrom and parent are only for create / edit refs of an async_select field (D73)";
         }
         foreach (Json::members($value) as $key => $child) {
+            $key = (string) $key;
             if (! in_array($key, self::FREE_FORM, true)) {
                 array_push($problems, ...self::childRefPlacementProblems($child, "{$path}.{$key}", false, $key === 'fields'));
             }
@@ -1286,6 +1291,7 @@ final class Lint
         }
         $globalModal = Json::at($value, 'scope') === 'global' && Json::at($value, 'kind') === 'modal';
         foreach (Json::members($value) as $key => $child) {
+            $key = (string) $key;
             if (! in_array($key, self::FREE_FORM, true)) {
                 array_push($problems, ...self::keylessPlacementProblems($child, "{$path}.{$key}", $globalModal && $key === 'modal'));
             }
@@ -1564,7 +1570,7 @@ final class Lint
         $totals = Json::list(Json::at($data, 'totals'));
         $count = $labels === null ? 0 : count($labels);
         foreach ($totals as $at => $index) {
-            if (! is_int($index) || $index < 0 || $index >= $count || ($at > 0 && $index <= $totals[$at - 1])) {
+            if (! Json::isInteger($index) || $index < 0 || $index >= $count || ($at > 0 && $index <= $totals[$at - 1])) {
                 return ["{$where}: totals are ascending unique indexes of labels (D228)"];
             }
         }
@@ -1582,7 +1588,7 @@ final class Lint
             if ($one === null) {
                 return $problems;
             }
-            if (in_array($index, $totals, true)) {
+            if (in_array($index, array_map(static fn (int|float $total): int => (int) $total, $totals), true)) {
                 if (! $sum->isEqualTo($one)) {
                     $problems[] = "{$where}: the total at ".Json::show($labels[$index] ?? null).' is not the sum of the changes before it (D228)';
                 }
@@ -1729,7 +1735,7 @@ final class Lint
             return null;
         }
         try {
-            return BigDecimal::of(is_float($value) ? (string) $value : $value);
+            return BigDecimal::of(is_float($value) ? CanonicalJson::number($value) : $value);
         } catch (MathException) {
             return null;
         }
@@ -1749,7 +1755,7 @@ final class Lint
         $pattern = $xType === 'date'
             ? '/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D'
             : '/^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$/D';
-        if (preg_match($pattern, $label, $m) !== 1 || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        if (preg_match($pattern, $label, $m) !== 1 || (int) $m[1] < 100 || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
             return false;
         }
 
