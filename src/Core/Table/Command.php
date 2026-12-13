@@ -206,7 +206,7 @@ final class Command
                 throw new InvalidArgumentException("command `{$this->key}`: parameter `fields` have no upload field (D69)");
             }
         }
-        $this->fields = array_values($fields);
+        $this->fields = array_map(static fn (Field $field): Field => clone $field, array_values($fields));
 
         return $this;
     }

@@ -36,4 +36,5 @@ README.
   `UploadResponse` (token redacted from dumps), `Upload::sentFiles()` reading kept ids as the
   field's own stored keys and new tokens with one 422 key per item; bulk command parameter
   forms (`Command::fields()`, no group, repeater or upload; gated fields left out; D51, D112
-  refusals; D87 default confirmation only without a form).
+  refusals, also of a dependency on a one-time-code input, stricter than the reference; D87
+  default confirmation only without a form). `Field` copies own their gate.

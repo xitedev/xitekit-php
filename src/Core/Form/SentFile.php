@@ -32,7 +32,10 @@ final readonly class SentFile
         return $this->token !== null;
     }
 
-    /** The sent token, as is: check it against the token store before use. */
+    /**
+     * The sent token, as is: it may be empty or break the token rule. Check it against the token
+     * store with no early exit, so every unusable token answers alike (D69 item 8, D128).
+     */
     public function token(): ?string
     {
         return $this->token?->expose();

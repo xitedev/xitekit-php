@@ -115,8 +115,11 @@ describe('sent files', function (): void {
         'disabled' => [Field::file('photo')->disabled()],
         'gated' => [Field::file('photo')->can('items.photo')],
         'hidden by displayIf' => [Field::file('photo')->visible(false)],
-        'not an upload' => [Field::text('photo')],
     ]);
+
+    it('refuses a field that is no upload', function (): void {
+        expect(fn () => Upload::sentFiles(Field::text('photo'), ['photo' => null]))->toThrow(InvalidArgumentException::class);
+    });
 
     it('refuses bad values with one key per item', function (Field $field, string $json, array $errors): void {
         try {
@@ -175,6 +178,14 @@ describe('command parameters', function (): void {
         $wire = Command::bulk('a', 'A')->fields([Field::text('secret_note')->can('p')->notSecret(), Field::text('y')->dependsOn(['secret_note'])])
             ->authorize(HeldPermissions::of([]))->toWire();
         expect(upWire($wire['fields']))->toEqual(CanonicalJson::decode('[{"name": "y", "type": "text"}]'));
+    });
+
+    it('never lets one copy resolve the gates of another (review)', function (): void {
+        $field = Field::text('x')->can('p');
+        $command = Command::bulk('a', 'A')->fields([$field]);
+        (clone $command)->authorize(HeldPermissions::of(['p']));
+        $field->authorize(['p']);
+        expect(fn () => $command->toWire())->toThrow(UnresolvedPermission::class);
     });
 
     it('confirms an action by default only without a parameter form (D87)', function (): void {

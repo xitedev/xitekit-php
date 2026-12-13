@@ -338,6 +338,9 @@ final class Form implements JsonSerializable
         $form = new self($command, '/');
         $form->fields = $fields;
         foreach ($fields as $field) {
+            $field->gate()->check();
+        }
+        foreach ($fields as $field) {
             if ($field->isPassword() && $field->name === 'current_password' && $field->get('autocomplete') !== 'current-password') {
                 throw new InvalidPayload("command `{$command}`: parameter input `current_password` sends `autocomplete: \"current-password\"` (D51, D112)");
             }
@@ -354,7 +357,6 @@ final class Form implements JsonSerializable
         }
         $sent = [];
         foreach ($fields as $field) {
-            $field->gate()->check();
             if ($field->isVisible()) {
                 $sent[] = self::strip($field, $sends)->wire();
             }

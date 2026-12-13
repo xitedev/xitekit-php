@@ -79,11 +79,15 @@ final class Upload
      * @return list<SentFile>|null
      *
      * @throws ValidationError
+     * @throws \InvalidArgumentException for a field that is no `file` or `media_gallery`
      */
     public static function sentFiles(Field $field, array $values): ?array
     {
         $name = $field->name;
-        if (! $field->isUpload() || ! array_key_exists($name, $values)) {
+        if (! $field->isUpload()) {
+            throw new \InvalidArgumentException("field `{$name}` is no upload field");
+        }
+        if (! array_key_exists($name, $values)) {
             return null;
         }
         if ($field->flag('readonly') || $field->flag('disabled') || ! $field->isVisible() || $field->get('visible') === false) {

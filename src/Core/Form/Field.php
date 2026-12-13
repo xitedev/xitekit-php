@@ -1311,6 +1311,17 @@ final class Field
         return $copy;
     }
 
+    /** A copy owns its gate and its children, so authorizing one copy never resolves another. */
+    public function __clone()
+    {
+        if ($this->gate !== null) {
+            $this->gate = clone $this->gate;
+        }
+        if ($this->children !== null) {
+            $this->children = array_map(static fn (self $child): self => clone $child, $this->children);
+        }
+    }
+
     /**
      * A copy holding `$children` (settled children of a group or repeater).
      *
