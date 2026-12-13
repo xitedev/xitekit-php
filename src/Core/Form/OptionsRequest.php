@@ -45,6 +45,8 @@ final class OptionsRequest
 
     private bool $keyRefused = false;
 
+    private bool $checked = false;
+
     private function __construct() {}
 
     public static function parse(string $query): self
@@ -129,8 +131,15 @@ final class OptionsRequest
             $copy->invalid[$name] = true;
         }
         $copy->values = $texts === [] ? null : $texts;
+        $copy->checked = true;
 
         return $copy;
+    }
+
+    /** Whether this is {@see forField()} of a field: the only request an options source may narrow by. */
+    public function isForField(): bool
+    {
+        return $this->checked;
     }
 
     /** Whether a dependency value is invalid: answer empty items. */

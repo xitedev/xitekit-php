@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,8 @@ use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\FieldType;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormModel;
+use Xite\Xitekit\Core\Form\GenerateRequest;
+use Xite\Xitekit\Core\Form\OptionsRequest;
 use Xite\Xitekit\Core\Form\ResolveDependent;
 use Xite\Xitekit\Core\Form\SaveResponse;
 use Xite\Xitekit\Core\Mask;
@@ -25,6 +28,8 @@ use Xite\Xitekit\Core\SelectOption;
 use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Forms;
+use Xite\Xitekit\Laravel\ModelOptions;
+use Xite\Xitekit\Laravel\OptionsDependency;
 use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -42,7 +47,13 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * that are no field, `no-csrf` exempts the save from the CSRF check, `ignores-lock` skips the `updatedAt` compare, `ability-first` checks the
  * save ability before the key, `ability-on-record` checks it only with a key, `with-message`
  * answers a live validation `422` with a top-level `message`, `resolves-anything` resolves any
- * change from the values as sent, `no-visibility` resolves every dependent as shown.
+ * change from the values as sent, `no-visibility` resolves every dependent as shown,
+ * `options-search-ignored` ignores the term, `options-search-any-column` also searches
+ * `internal_code`, `options-dependency-ignored` drops `source.filter`, `options-dependency-sent`
+ * narrows by the dependency values as sent, `options-dependency-unseen` checks them against a
+ * form without `see` gates, `options-keep-self` offers the record itself,
+ * `generator-blank-slug` slugs a missing input as blank, `generator-unique-unscoped` and
+ * `generator-unique-self` count taken values past the scope or with the record itself.
  */
 final readonly class CaseForms
 {
@@ -58,6 +69,8 @@ final readonly class CaseForms
         }
         Route::middleware(['web', 'auth'])->post($endpoint.'/validate', fn (Request $request): Response => $this->validate($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/resolve', fn (Request $request): Response => $this->resolve($request));
+        Route::middleware(['web', 'auth'])->get($endpoint.'/options/{name}', fn (Request $request, string $name): Response => $this->options($request, $name));
+        Route::middleware(['web', 'auth'])->post($endpoint.'/generate/{name}', fn (Request $request, string $name): Response => $this->generate($request, $name));
     }
 
     private function spec(): stdClass
@@ -87,10 +100,16 @@ final readonly class CaseForms
     /** @return Scope<stdClass> */
     private function scope(CaseActor $actor): Scope
     {
-        $input = $this->case->input;
-        $scope = $this->control === 'unscoped' ? null : ($input->scope ?? null);
+        return BuilderScope::over(fn () => $this->rows($actor), (string) $this->case->input->resource->key);
+    }
 
-        return BuilderScope::over(fn () => $this->app->scopedTable((string) $input->resource->table, $scope, $actor), (string) $input->resource->key);
+    /** The resource's rows in the actor's scope (all rows under `unscoped`). */
+    private function rows(CaseActor $actor, bool $scoped = true): Builder
+    {
+        $input = $this->case->input;
+        $scope = ! $scoped || $this->control === 'unscoped' ? null : ($input->scope ?? null);
+
+        return $this->app->scopedTable((string) $input->resource->table, $scope, $actor);
     }
 
     /**
@@ -114,6 +133,7 @@ final readonly class CaseForms
                 'text' => Field::text((string) $field->name),
                 'textarea' => Field::textarea((string) $field->name),
                 'phone' => Field::phone((string) $field->name),
+                'async_select' => Field::asyncSelect((string) $field->name, (string) $field->name),
                 'select' => Field::select((string) $field->name, array_map(
                     static fn (stdClass $option): SelectOption => SelectOption::of($option->value, (string) $option->label),
                     $field->options,
@@ -122,6 +142,9 @@ final readonly class CaseForms
                 default => throw new LogicException("the workbench builds no `{$field->type}` fields yet"),
             };
             $this->common($built, $field, $actor);
+            if (($field->generator->kind ?? null) === 'slug') {
+                $built->generator('slug');
+            }
             if (is_array($field->dependsOn ?? null)) {
                 $built->dependsOn(array_map(strval(...), $field->dependsOn));
             }
@@ -233,6 +256,7 @@ final readonly class CaseForms
                 $value === null => null,
                 $field->type === 'repeater' => json_decode((string) $value),
                 $field->type === 'phone' => (object) ['number' => (string) $value],
+                $field->type === 'async_select' => (int) $value,
                 default => (string) $value,
             };
         }
@@ -612,5 +636,115 @@ final readonly class CaseForms
         }
 
         return response()->json($resolve->answer($form, $dependents));
+    }
+
+    /**
+     * `GET {endpoint}/options/{name}` (D42, D94, D101, D149, D150): a sent key through the scope
+     * (`404`), the save ability (`403`), the field the actor is sent (`404`), then options from
+     * rows in the actor's scope, narrowed by the field's own dependency values only.
+     */
+    private function options(Request $request, string $name): Response
+    {
+        $actor = $this->actor($request);
+        $maySave = $this->maySave($actor);
+        if ($this->control === 'ability-first' && ! $maySave) {
+            abort(403);
+        }
+        [$query, $reached] = Forms::options($request, $this->scope($actor));
+        if (! $maySave) {
+            abort(403);
+        }
+        $form = $this->form($actor);
+        $field = $form->optionsField($name) ?? abort(404);
+        $source = array_find($this->spec()->fields, static fn (stdClass $spec): bool => $spec->name === $field->name)->source ?? null;
+        if (! $source instanceof stdClass) {
+            abort(404);
+        }
+        $stored = $reached instanceof Reached && $reached->record instanceof stdClass ? $this->stored($reached->record) : null;
+        $checked = $query->forField($this->control === 'options-dependency-unseen' ? $this->unseenForm($actor) : $form, $field, $stored);
+        if ($this->control === 'options-dependency-sent') {
+            // A broken server: the values as sent, passed off as the field's own.
+            $checked = (function (): OptionsRequest {
+                $copy = clone $this;
+                $copy->checked = true;
+
+                return $copy;
+            })->call($query);
+        }
+        $label = (string) $source->label;
+        $options = ModelOptions::scoped(fn () => $this->rows($actor))->value((string) $this->case->input->resource->key)->label($label)->order((string) $this->case->input->resource->key);
+        if ($this->control !== 'options-search-ignored') {
+            $options->search($this->control === 'options-search-any-column' ? [$label, 'internal_code'] : [$label]);
+        }
+        if ($this->control !== 'options-dependency-ignored') {
+            foreach (get_object_vars($source->filter ?? new stdClass) as $dependency => $column) {
+                $options->dependsOn((string) $dependency, static function (Builder $rows, OptionsDependency $dependency) use ($column): ?Builder {
+                    $value = $dependency->value();
+
+                    return $value === null ? null : $rows->where((string) $column, $value);
+                });
+            }
+        }
+        if (($source->excludeSelf ?? false) === true && $this->control !== 'options-keep-self' && $reached instanceof Reached) {
+            $options->exclude([$reached->key->value]);
+        }
+
+        return Forms::optionsAnswer($options, $checked);
+    }
+
+    /** The case form for `$actor` with no `see` gate (the `options-dependency-unseen` control). */
+    private function unseenForm(CaseActor $actor): Form
+    {
+        $forms = new self($this->app, $this->case, 'no-see');
+
+        return $forms->form($actor);
+    }
+
+    /**
+     * `POST {endpoint}/generate/{name}` (D81, D146): the key through the scope (`404`), the save
+     * ability (`403`), only a field the save would write (`404`); the slug comes from the values
+     * the save would use, and a unique one suffixes past values of rows in the actor's scope.
+     */
+    private function generate(Request $request, string $name): Response
+    {
+        $actor = $this->actor($request);
+        [$generation, $reached] = Forms::generate($request, $this->scope($actor));
+        if (! $this->maySave($actor)) {
+            abort(403);
+        }
+        $form = $this->form($actor);
+        $field = $generation->target($form, $name) ?? abort(404);
+        $name = (string) $field->name;
+        $stored = $reached instanceof Reached && $reached->record instanceof stdClass ? $this->stored($reached->record) : [];
+        $values = $generation->valuesForGenerator($form, $stored);
+        $generator = array_find($this->spec()->fields, static fn (stdClass $spec): bool => $spec->name === $name)->generator ?? null;
+        if (! $generator instanceof stdClass) {
+            abort(404);
+        }
+        $from = (string) $generator->from;
+        try {
+            $source = $generation->input($form, $values, $from);
+        } catch (ValidationError $errors) {
+            if ($this->control !== 'generator-blank-slug') {
+                return Forms::generateInvalid($from, $errors);
+            }
+            $source = '';
+        }
+        $value = self::slug($source);
+        if (($generator->unique ?? false) === true) {
+            $taken = $this->rows($actor, $this->control !== 'generator-unique-unscoped')->whereNotNull($name);
+            if ($reached instanceof Reached && $this->control !== 'generator-unique-self') {
+                $taken->where((string) $this->case->input->resource->key, '!=', $reached->key->value);
+            }
+            $value = GenerateRequest::uniqueValue($value, $taken->pluck($name)->filter(static fn (mixed $taken): bool => is_string($taken))->all());
+        }
+
+        return Forms::generateAnswer($field, $value);
+    }
+
+    /** `$text` as a slug: lowercase ASCII letters and digits, every other run one `-`. */
+    private static function slug(string $text): string
+    {
+        return implode('-', preg_split('/[^a-z0-9]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 }
