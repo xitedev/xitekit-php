@@ -136,3 +136,9 @@ it('marks an untrusted file sandboxed (D74)', function (): void {
 it('resolves the middleware from the container', function (): void {
     expect(app(SecurityHeaders::class))->toBeInstanceOf(SecurityHeaders::class);
 });
+
+it('sends redirects without a body', function (): void {
+    Route::middleware('web')->get('/go-home', fn () => redirect('/home'));
+    $answer = $this->get('/go-home')->assertStatus(302)->assertHeader('Location', 'http://localhost/home');
+    expect($answer->getContent())->toBe('')->and($answer->headers->has('Content-Type'))->toBeFalse();
+});

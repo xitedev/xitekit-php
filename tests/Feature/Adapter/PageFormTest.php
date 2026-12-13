@@ -137,3 +137,19 @@ it('drops a client-sent save lock and never flashes save bodies', function (): v
     $this->post('/plain', ['values' => ['email' => 'nope', 'password' => 'synthetic-pass phrase']]);
     expect(session('_old_input', []))->not->toHaveKey('values');
 });
+
+it('checks a 201 Location, which Inertia turns into its own 409 when it has a fragment', function () use ($inertia, $json): void {
+    $this->withoutMiddleware(EnforcedCsrf::class);
+    Route::middleware(['web', FormValues::class, PageForm::at('/c1')])->post('/c1', fn () => response('', 201, ['Location' => 'https://evil.example.test/x#f']));
+    Route::middleware(['web', FormValues::class, PageForm::at('/c2')])->post('/c2', fn () => response('', 201, ['Location' => 'http://localhost/items/7#f']));
+    Route::middleware(['web', FormValues::class, PageForm::at('/c3')])->post('/c3', fn () => response()->json(['ok' => true], 201, ['Location' => 'https://evil.example.test/items']));
+    $this->post('/c1', [], $inertia)->assertStatus(500)->assertHeaderMissing('X-Inertia-Redirect');
+    $this->post('/c2', [], $inertia)->assertStatus(409)->assertHeader('X-Inertia-Redirect', '/items/7#f');
+    $this->postJson('/c3', [], $json)->assertStatus(500)->assertExactJson(['message' => 'Server Error']);
+});
+
+it('sends an empty Inertia answer of a page form to its own page, never back to a Referer', function () use ($inertia): void {
+    $this->withoutMiddleware(EnforcedCsrf::class);
+    Route::middleware(['web', FormValues::class, PageForm::at('/settings')])->post('/e1', fn () => response(''));
+    $this->post('/e1', [], [...$inertia, 'Referer' => 'https://evil.example.test/'])->assertStatus(303)->assertHeader('Location', '/settings');
+});

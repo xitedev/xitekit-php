@@ -127,6 +127,15 @@ README.
   `passive_paths` or `xitekit.passive` routes; an ended session redirects page visits to the
   login page with `Clear-Site-Data: "cache"` and answers JSON calls `401`.
   `Pages::intended()` returns a remembered page only when it is same-origin.
+- Adapter base part d1 (XIT-535): the resource case runner (`Testing\Cases\ResourceCases`,
+  `ResourceCase`, `CaseActor`, the `ResourceBackend` contract, `Requests` through the HTTP
+  kernel, `Steps`): `at`, `restart`, `anonymous`, `csrf`, `jarFrom` after a sign-out, status,
+  `statusIn`, `location`, exact and patterned headers, strict CSP, documents, `bodyValues`,
+  schemas and bodies, leak scans and fresh CSP nonces; keys it does not check yet break the
+  case. `access/page-form-errors` and `access/rate-limited-submit` pass on the workbench.
+  Redirects go out without a body. `PageForm` also checks the `Location` of a `201`, which
+  Inertia turns into its own `409` when it has a fragment, and an empty Inertia answer of a
+  page form goes to the form's page instead of Inertia's `Redirect::back()`.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
