@@ -21,6 +21,17 @@ return [
     // Refuse to serve requests when XitekitServiceProvider::middleware() was not installed.
     'check_install' => true,
 
+    // The idle-session window (D161): a login session ends after `minutes` (1 to 1440) without a
+    // request that extends it; `null` keeps it off. Refreshing widget URLs never extend it: list
+    // them in `passive_paths` (a path ending in `/` covers its subtree) or put the route behind
+    // the `xitekit.passive` middleware.
+    'idle' => [
+        'minutes' => null,
+        'login' => '/login',
+        'passive_paths' => [],
+        'keep_remember_me' => false,
+    ],
+
     // SecurityHeaders (D74, D133). Leave a key out for its default; `null` switches a header
     // off where that is allowed. `allow` adds CSP sources: [['connect-src', 'ws://localhost:5173']].
     'security_headers' => [

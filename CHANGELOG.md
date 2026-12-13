@@ -115,6 +115,18 @@ README.
   `values` are never trimmed nor flashed (`values` is never flashed back);
   `XitekitServiceProvider::keepUntrimmed()` adds other forms'. `PageForm` runs inside the
   Inertia middleware and checks Inertia's own `409` redirects too.
+- Adapter base part c (XIT-535): error pages (`ErrorPages`, D127): a page `GET` that fails
+  answers the `XitekitError` page with a generic message, `retryAfter` on `429`/`503` and an
+  optional reference, never the exception text; JSON error bodies keep only `message` (and
+  `errors` on `422`), without debug output. The document head (`@xitekitHead`, D125): title
+  with its default, description, theme colours, robots and Open Graph on indexed guest pages.
+  `RobotsTag` (global, second): `X-Robots-Tag: noindex, nofollow` under the protocol prefix,
+  on redirects and errors and on `app`/`auth` pages (D163), and `404` for a xitekit page whose
+  `url` is not a `localHref`; `HandleXitekitRequests` percent-encodes the page `url`.
+  `IdleTimeout` (`xitekit.idle`, D161): the idle-session window, never moved by
+  `passive_paths` or `xitekit.passive` routes; an ended session redirects page visits to the
+  login page with `Clear-Site-Data: "cache"` and answers JSON calls `401`.
+  `Pages::intended()` returns a remembered page only when it is same-origin.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

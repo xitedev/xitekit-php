@@ -11,6 +11,8 @@ use Illuminate\Support\ViewErrorBag;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
+use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Validate;
@@ -28,6 +30,9 @@ use Xite\Xitekit\Core\Validate;
  */
 final class Pages
 {
+    /** The request attribute that marks a request answered with a xitekit page. */
+    public const string RENDERED = '_xk_page';
+
     /** @var (Closure(Request): SharedProps)|null */
     private static ?Closure $resolver = null;
 
@@ -74,6 +79,7 @@ final class Pages
     public static function render(Page $page, ?Request $request = null): Response
     {
         $request ??= request();
+        $request->attributes->set(self::RENDERED, true);
         if (! $page->carriesShared()) {
             $page = $page->shared(self::sharedFor($request));
         }
@@ -151,5 +157,30 @@ final class Pages
         }
 
         return $errors;
+    }
+
+    /**
+     * Where to send a user after an auth step: the page they asked for before being sent to sign
+     * in, else `$fallback`. Use it instead of `redirect()->intended()`, which sends back the
+     * absolute `url.intended` Laravel remembered, whose origin came from the `Host` header of that
+     * earlier request. This pulls (reads and forgets) it, keeps it only when its origin is this
+     * request's, and returns the rest when it is a same-origin `localHref` (D25).
+     * Under a sub-directory install the path includes the base path, as Laravel remembered it.
+     * Throws when `$fallback` is not a same-origin path: that is a programming error.
+     */
+    public static function intended(Request $request, string $fallback): string
+    {
+        Check::localHref($fallback);
+        if (! $request->hasSession()) {
+            return $fallback;
+        }
+        $url = $request->session()->pull('url.intended');
+        $origin = $request->getSchemeAndHttpHost();
+        if (! is_string($url) || ! str_starts_with($url, $origin)) {
+            return $fallback;
+        }
+        $rest = substr($url, strlen($origin));
+
+        return str_starts_with($rest, '/') && Href::isLocal($rest) ? $rest : $fallback;
     }
 }

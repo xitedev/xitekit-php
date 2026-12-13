@@ -46,6 +46,35 @@ final class Head
         return new self;
     }
 
+    /**
+     * The head of a page object's `xk.head` (as sent), every member checked again.
+     *
+     * @param  array<array-key, mixed>  $head
+     *
+     * @throws InvalidArgumentException when a member breaks a rule or is unknown
+     */
+    public static function fromArray(array $head): self
+    {
+        $out = new self;
+        foreach ($head as $key => $value) {
+            match ($key) {
+                'title' => is_string($value) ? $out->title($value) : throw new InvalidArgumentException('head.title is text'),
+                'appName' => is_string($value) ? $out->appName($value) : throw new InvalidArgumentException('head.appName is text'),
+                'titleTemplate' => is_string($value) ? $out->titleTemplate($value) : throw new InvalidArgumentException('head.titleTemplate is text'),
+                'description' => is_string($value) ? $out->description($value) : throw new InvalidArgumentException('head.description is text'),
+                'themeColor' => match (true) {
+                    is_string($value) => $out->themeColor($value),
+                    is_array($value) && count($value) === 2 && is_string($value['light'] ?? null) && is_string($value['dark'] ?? null) => $out->themeColor($value['light'], $value['dark']),
+                    default => throw new InvalidArgumentException('head.themeColor is `#rrggbb` or {light, dark}'),
+                },
+                'robots' => is_string($value) && Robots::tryFrom($value) !== null ? $out->robots(Robots::from($value)) : throw new InvalidArgumentException('head.robots is noindex or index'),
+                default => throw new InvalidArgumentException("head has no member `{$key}`"),
+            };
+        }
+
+        return $out;
+    }
+
     public function title(string $title): self
     {
         $this->title = self::text($title, self::MAX_TITLE, 'title');
