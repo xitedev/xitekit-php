@@ -465,6 +465,21 @@ final class Table implements JsonSerializable
     }
 
     /**
+     * The filter an options call of `$name` serves: an async filter the actor may apply; null
+     * answers 404.
+     */
+    public function optionsFilter(string $name): ?Filter
+    {
+        foreach ($this->queryScope()->filters as $filter) {
+            if ($filter->optionsName() === $name) {
+                return $filter;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * `$data` as it may be sent with this table to this actor: cells only of sent columns, quick
      * filters only for a filter the cell's column decorates and the table sends (D90), buttons
      * and links only of sent row commands, confirms only of sent row commands that confirm and

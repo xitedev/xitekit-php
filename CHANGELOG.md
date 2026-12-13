@@ -26,3 +26,9 @@ README.
   that leaves gated fields out with their values and references, refuses secret-looking values,
   pre-filled passwords and raw masked values; `ValidationError`, `SaveResponse` with a created
   secret shown once (D160), `Media`.
+- Core III part 2 (XIT-533): form call readers: `OptionsRequest`/`OptionsResponse` (D42, D58,
+  D94; dependency values only from inputs the actor sees), `ResolveRequest` with
+  `ResolveDependent`/`ResolveResponse` (D25, D114), `ValidateRequest`/`ValidateResponse`,
+  `GenerateRequest`/`GenerateResponse` (D81), `LoadRequest` (`key`, `fill[]`), translatable
+  values (`Translations`, D71), `Field::stringList()` (D60), `Form::optionsField()`,
+  `Form::uploadField()`, `Table::optionsFilter()`.
