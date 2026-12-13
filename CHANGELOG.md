@@ -52,6 +52,10 @@ README.
   `Detail::buttonCall()` and `Detail::revealableItem()` for calls; gated items, sections,
   blocks, entries and flow nodes are left out with their edges and empty lanes; secret-looking
   item names and component prop keys are refused.
+- Core IV part 4a (XIT-534): app chrome (`Core\Layout`): `Menu` with items, groups and
+  dividers (D30; gated entries and empty groups left out, `activate()`/`activatePrefix()`),
+  `UserMenu` (D86), `Layout` with brand, version (D89) and topbar, `forAuth()`/`withKind()`,
+  `PageChrome` with breadcrumbs, back and a tab bar of 2 to 12 visible tabs (D85), `LayoutSlot`.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
