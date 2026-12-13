@@ -146,6 +146,12 @@ final class Command
         return $this;
     }
 
+    /** Whether it shows a confirmation: its own `confirm` other than `false`, or D87's default for an action. */
+    public function confirms(): bool
+    {
+        return $this->confirm === null ? $this->kind === CommandKind::Action : ! $this->confirm->isOff();
+    }
+
     /** No confirmation, also for an action the renderer would confirm by default (D87). */
     public function noConfirm(): self
     {

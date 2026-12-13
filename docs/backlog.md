@@ -16,7 +16,7 @@ schemas; a contract map lists every decision from D35 on, with its code and test
 |---|---|---|---|---|
 | PHP-0 | XIT-530 | Bootstrap: Composer package, testbench workbench, `spec.lock` 1.4.0 and `spec/`, checks (`scripts/check-all.sh`), manual workflow, docs | gate runs | done (#2) |
 | PHP-1 | XIT-531 | Core I: canonical JSON, keys, `localHref`, endpoints, masks, money, phone, numbers; the schema test harness | vectors canonical, money, mask; every unit fixture against the schemas | done (#3) |
-| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | parts 1 (#4) and 2 (#5) done, part 3a in review |
+| PHP-2 | XIT-532 | Core II: tables, the ten column primitives and presets, cells, filters, the table query (D35–D48), table data, `include`, search, reorder, selection, commands | table, column, filter, command fixtures | parts 1 (#4), 2 (#5), 3a (#6) done, 3b in review |
 | PHP-3 | XIT-533 | Core III: forms and fields (groups, repeaters, steps, translatable values, rules), upload values, created secrets, the options, resolve, validate, generate, load and save requests | form, field, options, upload, validation-error fixtures | |
 | PHP-4 | XIT-534 | Core IV: dashboards and widgets, charts, detail pages and blocks, layout, menus, head, palette, shared and error props, notifications, auth presets, flow (D228); the case runner core | every payload fixture; cookie and CSP vectors | |
 | PHP-5 | XIT-535 | **security** Adapter base: provider, routes, `render`, the `xk` prop, `{values}` bodies, page-form answers, throttled submits, `X-Xitekit`, session before CSRF, security headers with CSP nonces, document head, error pages, `localHref` page URLs, idle timeout | security-headers, page-form-errors, rate-limited-submit, idle-session | |
@@ -115,5 +115,11 @@ fails with `InvalidFilters` (422, or the page with `pageErrors()`, D48). Never a
 hidden or masked column, a relation key under one included; filter defaults are checked
 (D36, D68). `meta()` builds `TableMeta`.
 
-Part 3b: table data (rows, cells), `Table::visibleData()`, `included`, selection and reorder
-requests.
+Part 3b, table data: `TableData`, `Row`, `Cell`, `CellItem`, `Selection`, `RelatedRow` /
+`Included` (D120). `Table::visibleData()` sends only what the actor may see: cells of sent
+columns, masked cells only as their mask produces them (D113), quick filters only of sent,
+decorated filters with a valid value (D90), buttons, links and row confirms of sent row
+commands (D96, re-checked against the cells they quote), meta without hidden keys and with
+hidden keys reported as `unknown` (Q13), `included` exactly for the applied includes.
+`Table::rowConfirm()`, `relatedHref()`, `hasSelection()`, `searchKeys()` (the fields a general
+search term may use). Requests: `SelectionRequest` / `SelectedRows`, `ReorderRequest`.

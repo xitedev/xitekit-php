@@ -11,12 +11,14 @@ use Xite\Xitekit\Core\Access\Permissions;
 use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Breadcrumb;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Confirm;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Lint\Lint;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Spec;
+use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\Validate;
 
 /**
@@ -463,6 +465,207 @@ final class Table implements JsonSerializable
     }
 
     /**
+     * `$data` as it may be sent with this table to this actor: cells only of sent columns, quick
+     * filters only for a filter the cell's column decorates and the table sends (D90), buttons
+     * and links only of sent row commands, confirms only of sent row commands that confirm and
+     * still read the same unmasked cells (D96), no meta sort, filter or search key of a hidden
+     * column, ignored entries naming a hidden key reported as `unknown` (Q13), and `included`
+     * exactly for the names the query applied and offered to the actor (D120).
+     *
+     * @throws InvalidPayload when the data would reveal a masked column: a cell of a masked
+     *                        column its mask cannot produce, a meta sort, filter or search by it;
+     *                        or when `included` does not answer the applied includes
+     * @throws UnresolvedPermission
+     */
+    public function visibleData(TableData $data): TableData
+    {
+        $sent = $this->sent();
+        $quick = $this->quickFilters($sent);
+        $rows = [];
+        foreach ($data->rows as $row) {
+            $cells = [];
+            foreach ($row->cells as $name => $cell) {
+                if (! isset($sent->cells[$name])) {
+                    continue;
+                }
+                $filter = $cell->quickFilterValue();
+                if ($filter !== null && (! isset($quick["{$name}:{$filter['name']}"]) || ! $this->filterAccepts($filter['name'], $filter['value']))) {
+                    $cell = $cell->withoutQuickFilter();
+                }
+                // D113: a masked cell is `{v: null}` or a text its column's mask can produce.
+                if (isset($sent->masked[$name]) && ! $cell->isNull() && ! (isset($sent->masks[$name]) && $cell->fitsMask($sent->masks[$name]))) {
+                    throw new InvalidPayload("table `{$this->id}`: the cell of masked column `{$name}` is not masked by its mask");
+                }
+                $cells[$name] = $cell;
+            }
+            $buttons = $row->buttons === null ? null : array_values(array_filter($row->buttons, static fn (string $key): bool => isset($sent->rowCommands[$key])));
+            $links = $row->links === null ? null : array_filter($row->links, static fn (string $key): bool => isset($sent->rowLinks[$key]), ARRAY_FILTER_USE_KEY);
+            $confirms = null;
+            if ($row->confirms !== null) {
+                $confirms = [];
+                foreach ($row->confirms as $key => $confirm) {
+                    $source = $row->confirmSource($key);
+                    $fresh = $source === null || array_all($source['cells'], static fn (string $text, string $column): bool => ! isset($sent->masked[$column])
+                        && isset($cells[$column]) && ! $cells[$column]->isMasked() && $cells[$column]->displayText() === $text);
+                    if (isset($sent->rowCommands[$key]) && $this->rowConfirms($key) && ($buttons === null || in_array($key, $buttons, true)) && $fresh) {
+                        $confirms[$key] = $confirm;
+                    }
+                }
+            }
+            $rows[] = $row->narrowed($cells, $buttons, $links, $confirms);
+        }
+
+        $meta = clone $data->meta;
+        $sort = $meta->sort === '' ? [] : array_map(static fn (string $part): string => ltrim(trim($part), '-'), explode(',', $meta->sort));
+        foreach ([...$sort, ...array_keys($meta->filters), ...array_map(strval(...), array_keys($meta->search->fields))] as $key) {
+            if ($sent->masks((string) $key) && ! $sent->hides((string) $key)) {
+                throw new InvalidPayload("table `{$this->id}`: meta sorts, filters or searches by masked column `{$key}`");
+            }
+        }
+        if (array_any($sort, $sent->hides(...))) {
+            $meta->sort('');
+        }
+        $meta->filters(array_filter($meta->filters, static fn (string $name): bool => ! $sent->hides($name) && ! isset($sent->hiddenFilters[$name]), ARRAY_FILTER_USE_KEY));
+        $meta->search(new SearchState($meta->search->term, array_filter($meta->search->fields, static fn (string $key): bool => ! $sent->hides($key), ARRAY_FILTER_USE_KEY), $meta->search->strict));
+        // A dropped parameter naming a hidden column or filter reads as one that does not exist
+        // (Q13). `disabled` does not depend on the key, so it stays.
+        $ignored = [];
+        foreach ($meta->ignored as $entry) {
+            if ($entry->reason !== IgnoreReason::Disabled && $entry->param !== 'include') {
+                $filter = preg_match('/^filter\[([^\]]*)\]/', $entry->param, $match) === 1 ? $match[1] : null;
+                $hiddenFilter = $filter !== null && isset($sent->hiddenFilters[$filter]) && ! isset($sent->visibleKeys[$filter]);
+                if ($hiddenFilter || array_any(self::ignoredKeys($entry), $sent->hides(...))) {
+                    $entry = $entry->withReason(IgnoreReason::Unknown);
+                }
+            }
+            $ignored[] = $entry;
+        }
+        $meta->ignored($ignored);
+
+        // D120: `included` answers exactly the names the query applied; only offered names go out.
+        $applied = $data->meta->appliedIncludes ?? [];
+        $answered = array_map(strval(...), array_keys($data->included ?? []));
+        foreach ($answered as $name) {
+            if (! in_array($name, $applied, true)) {
+                throw new InvalidPayload("table `{$this->id}`: included `{$name}` was not applied by the query (D120)");
+            }
+        }
+        foreach ($applied as $name) {
+            if (in_array($name, $sent->includes, true) && ! in_array($name, $answered, true)) {
+                throw new InvalidPayload("table `{$this->id}`: the query applied include `{$name}`, which has no `included` entry (D120)");
+            }
+        }
+        $included = $data->included === null ? null : array_filter($data->included, static fn (string $name): bool => in_array($name, $sent->includes, true), ARRAY_FILTER_USE_KEY);
+
+        return $data->narrowed($rows, $meta, $included);
+    }
+
+    /**
+     * D96: reword the confirmation of row command `$command` for `$row`. `$confirm` gets
+     * {@see RowNames}: the row's key and the display text of its sent, unmasked cells; it returns
+     * the text or dialog, or null to keep the command's own. Nothing is added for a command this
+     * table does not send as a row command, or one that shows no confirmation. The text is
+     * plain; anything the closure takes from elsewhere is the application's to keep out.
+     *
+     * @param  \Closure(RowNames): (Confirm|string|null)  $confirm
+     *
+     * @throws InvalidPayload for a blank text, `Confirm::off()`, or more than 50 confirms
+     * @throws UnresolvedPermission
+     */
+    public function rowConfirm(Row $row, string $command, \Closure $confirm): Row
+    {
+        $sent = $this->sent();
+        if (! isset($sent->rowCommands[$command]) || ! $this->rowConfirms($command)) {
+            return $row;
+        }
+        $cells = array_filter($row->cells, static fn (Cell $cell, string $name): bool => isset($sent->cells[$name]) && ! isset($sent->masked[$name]) && ! $cell->isMasked(), ARRAY_FILTER_USE_BOTH);
+        $names = new RowNames($row->key, $cells);
+        $entry = $confirm($names);
+        if ($entry === null) {
+            return $row;
+        }
+        $entry = is_string($entry) ? Confirm::text($entry) : $entry;
+        if ($entry->isOff()) {
+            throw new InvalidPayload("table `{$this->id}`: a row confirm is never `false` (D96)");
+        }
+        foreach ($entry->texts() as $name => $text) {
+            if (preg_match('/[^'.str_replace('\x{0085}', '', Text::WHITE_SPACE).'\x{FEFF}]/u', $text) !== 1) {
+                throw new InvalidPayload("table `{$this->id}`: row confirm `{$name}` is blank (D96)");
+            }
+        }
+
+        return $row->withConfirm($command, $entry, $names->sources());
+    }
+
+    /**
+     * The link of a relation counter or many relation to this related page's table, filtered
+     * by one record (D90 item 4): `page?filter[<filter>]=<key>` (`filter[<filter>][]=` for a
+     * list filter), plus a blank `filter[<name>]=` for every other sent filter with a default.
+     * Call it on the related page's table as authorized for the actor, and only when the actor
+     * may open that page. Null when `$page` is not a plain local path, the filter is not sent,
+     * is a range or boolean filter, or `$key` is not a valid value of it.
+     *
+     * @throws UnresolvedPermission
+     */
+    public function relatedHref(string $page, string $filter, int|string $key): ?string
+    {
+        $sent = $this->sent();
+        if (! Href::isLocal($page) || strpbrk($page, '?#') !== false) {
+            return null;
+        }
+        $target = null;
+        foreach ($this->filters ?? [] as $declared) {
+            if ($declared->name === $filter && isset($sent->filters[$filter])) {
+                $target = $declared;
+                break;
+            }
+        }
+        if ($target === null || ! $target->takesOneValue() || ! TableQuery::accepts($target, (string) $key)) {
+            return null;
+        }
+        $encode = Href::encodeUriComponent(...);
+        $list = $target->takesList() ? '%5B%5D' : '';
+        $query = ['filter%5B'.$encode($filter).'%5D'.$list.'='.$encode((string) $key)];
+        foreach ($this->filters ?? [] as $other) {
+            if ($other->name !== $filter && $other->hasDefault() && isset($sent->filters[$other->name])) {
+                $query[] = 'filter%5B'.$encode($other->name).'%5D=';
+            }
+        }
+
+        return $page.'?'.implode('&', array_unique($query));
+    }
+
+    /**
+     * Whether the table has a selection target (`{endpoint}/selection`) for this actor: it is
+     * selectable, or it sends a bulk action.
+     */
+    public function hasSelection(): bool
+    {
+        return $this->selectable || array_any($this->actions ?? [], static fn (Command $command): bool => $command->isVisible());
+    }
+
+    /**
+     * The search keys this actor's general `search=` term may look in: the declared `fields`,
+     * `exact` fields and relation keys that are neither a hidden nor a masked column's. Search
+     * only these; a hidden field turns the term into an oracle on hidden values.
+     *
+     * @return list<string>
+     */
+    public function searchKeys(): array
+    {
+        if ($this->search === null || ! $this->search->isEnabled()) {
+            return [];
+        }
+        $scope = $this->queryScope();
+        $keys = [...$this->search->searchedFields(), ...$this->search->exactFields()];
+        foreach ($this->search->relations() as $relation) {
+            array_push($keys, ...$relation->keys());
+        }
+
+        return array_values(array_unique(array_filter($keys, static fn (string $key): bool => ! $scope->unusable($key))));
+    }
+
+    /**
      * The payload this actor is sent.
      *
      * @return array<string, mixed>
@@ -596,18 +799,34 @@ final class Table implements JsonSerializable
                     $sent->cells[$cell->name] = true;
                     if ($cell->isMasked()) {
                         $sent->masked[$cell->name] = true;
+                        $mask = $cell->mask();
+                        if ($mask !== null) {
+                            $sent->masks[$cell->name] = $mask;
+                        }
                     }
                 }
             }
             $column->collectKeys($visibleKeys, $hiddenKeys);
         }
         $sent->hiddenKeys = array_diff_key($hiddenKeys, $visibleKeys);
+        $sent->visibleKeys = $visibleKeys;
         $encode = Href::encodeUriComponent(...);
         foreach ($this->filters ?? [] as $filter) {
             if ($filter->gate()->check() && ! isset($sent->hiddenKeys[$filter->name])) {
                 $sent->filters[$filter->name] = true;
                 if ($filter->optionsName() !== null) {
                     $sent->targets[] = 'options/'.$encode($filter->optionsName());
+                }
+            } else {
+                $sent->hiddenFilters[$filter->name] = true;
+            }
+        }
+        $sent->hiddenFilters = array_diff_key($sent->hiddenFilters, $sent->filters);
+        foreach ($this->rowButtons ?? [] as $command) {
+            if ($command->gate()->check()) {
+                $sent->rowCommands[$command->key] = true;
+                if ($command->kind === CommandKind::Link) {
+                    $sent->rowLinks[$command->key] = true;
                 }
             }
         }
@@ -868,5 +1087,50 @@ final class Table implements JsonSerializable
         }
 
         return $wire;
+    }
+
+    /** Whether row command `$command` shows a confirmation (D96 item 2). */
+    private function rowConfirms(string $command): bool
+    {
+        foreach ($this->rowButtons ?? [] as $row) {
+            if ($row->key === $command) {
+                return $row->confirms();
+            }
+        }
+
+        return false;
+    }
+
+    /** Whether the declared filter `$name` takes `$value` (a `cell.filter` value, D90 item 5). */
+    private function filterAccepts(string $name, int|string $value): bool
+    {
+        foreach ($this->filters ?? [] as $declared) {
+            if ($declared->name === $name) {
+                return TableQuery::accepts($declared, (string) $value);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The keys an ignored parameter names: the parameter, its bracketed key, the parts of a
+     * `sort` value.
+     *
+     * @return list<string>
+     */
+    private static function ignoredKeys(IgnoredParam $ignored): array
+    {
+        $keys = [$ignored->param];
+        if (preg_match('/^[^\[]*\[([^\]]*)\]/', $ignored->param, $match) === 1) {
+            $keys[] = $match[1];
+        }
+        if ($ignored->param === 'sort' && $ignored->value !== null) {
+            foreach (explode(',', $ignored->value) as $part) {
+                $keys[] = ltrim(trim($part), '-');
+            }
+        }
+
+        return $keys;
     }
 }

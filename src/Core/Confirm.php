@@ -37,6 +37,26 @@ final readonly class Confirm
         return new self(false, null);
     }
 
+    /** Whether this is `false`: no confirmation. */
+    public function isOff(): bool
+    {
+        return $this->text === false;
+    }
+
+    /**
+     * Every text it shows, by wire name (`message` for a plain text).
+     *
+     * @return array<string, string>
+     */
+    public function texts(): array
+    {
+        if ($this->dialog === null) {
+            return is_string($this->text) ? ['message' => $this->text] : [];
+        }
+
+        return array_filter($this->dialog, is_string(...));
+    }
+
     /** @return string|false|array<string, string|bool> */
     public function toWire(): string|false|array
     {
