@@ -17,7 +17,7 @@ use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 
 /**
  * The server search of the command palette, `GET /_xk/palette?q=&module=&cursor=` (D79, D148,
- * D161), read with {@see Request()} and answered with {@see answer()}.
+ * D161), read with {@see self::request()} and answered with {@see answer()}.
  *
  * A next-page cursor is the handler's own offset or keyset value, sealed with AES-256-GCM under
  * a key bound to the signed-in actor and the login session, with the module and the term as
@@ -51,7 +51,9 @@ final readonly class PaletteSearch
      *    issued for another term), and any call while `$settings` turns search off are null:
      *    answer {@see empty()}, never a 4xx.
      *
-     * Authorize the palette first (`403` when the actor may not use it) and throttle per actor.
+     * Authorize the palette before this call (`403` when the actor may not use it) and throttle
+     * per actor; the library cannot enforce that order. Route it behind authentication: a call
+     * inside the contract without a signed-in actor is a server error.
      * Then search only modules the actor may open, inside the actor's scope, matching only
      * values the actor sees unmasked.
      *

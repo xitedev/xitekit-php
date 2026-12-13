@@ -23,8 +23,8 @@ use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
 /**
- * The case palette (`input.palette`, D79, D105, D148, D161): `GET /_xk/palette` after the
- * header check, `403` without the palette ability, then for each module the actor may see the
+ * The case palette (`input.palette`, D79, D105, D148, D161): `GET /_xk/palette`, `403` without
+ * the palette ability (before the header check, as the reference), then for each module the actor may see the
  * first `pageSize` rows in its scope where a column it may match contains the term, by key. A
  * module with more rows in scope gets a sealed cursor holding the last key; a next page re-runs
  * the same scoped, unmasked search after that key.
@@ -69,6 +69,10 @@ final readonly class CasePalette
             $columns = array_values(array_filter($module->search, fn (stdClass $column): bool => $this->control === 'unmasked'
                 || ($this->control === 'next-unmasked' && $after !== null)
                 || ! isset($column->unmask) || in_array($column->unmask, $actor->abilities, true)));
+            // A module with nothing the actor may match has no results (an empty group would match every row).
+            if ($columns === []) {
+                continue;
+            }
             $matching = function (Builder $rows) use ($columns, $q): Builder {
                 return $rows->where(function (Builder $any) use ($columns, $q): void {
                     foreach ($columns as $column) {
@@ -117,7 +121,10 @@ final readonly class CasePalette
         return $response;
     }
 
-    /** `$column` contains `$term` anywhere, ASCII case-insensitive, `%` and `_` plain characters. */
+    /**
+     * `$column` contains `$term` anywhere, ASCII case-insensitive, `%` and `_` plain characters.
+     * SQLite's `lower()` folds ASCII only; on other databases fold the same way on both sides.
+     */
     private function contains(Builder $any, string $column, string $term): void
     {
         $pattern = $this->control === 'wildcards' ? $term : strtr($term, ['!' => '!!', '%' => '!%', '_' => '!_']);
