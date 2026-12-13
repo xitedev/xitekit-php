@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Testing\Cases;
 
+use Xite\Xitekit\Core\Http\Unicode;
+
 /** The browser's cookies, as `Set-Cookie` gave them (values sent back as received). */
 final class Jar
 {

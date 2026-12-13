@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xite\Xitekit\Testing\Cases;
+namespace Xite\Xitekit\Core\Http;
 
 /** @internal */
 final class Unicode

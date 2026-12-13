@@ -4,35 +4,34 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
-use Illuminate\Contracts\Http\Kernel;
-use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
-use Illuminate\Cookie\Middleware\EncryptCookies;
-use Illuminate\Routing\Middleware\SubstituteBindings;
-use Illuminate\Routing\Router;
-use Illuminate\Session\Middleware\StartSession;
-use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Xite\Xitekit\Laravel\Http\Middleware\IgnoreErrorBag;
-use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
-use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
+use Illuminate\Contracts\Http\Kernel as KernelContract;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Kernel;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
+use Xite\Xitekit\Laravel\XitekitServiceProvider;
 
-/** Installs the adapter's middleware into the test application as an app's bootstrap would. */
+/**
+ * Installs the adapter's middleware into the test application the way an app's
+ * `bootstrap/app.php` does: Laravel's default stack through {@see XitekitServiceProvider::middleware()}.
+ * {@see EnforcedCsrf} goes right before {@see SessionBeforeCsrf} so CSRF is checked under PHPUnit.
+ */
 final class AdapterApp
 {
     public static function install(): void
     {
-        $kernel = app(Kernel::class);
-        $kernel->pushMiddleware(SecurityHeaders::class);
-        $kernel->pushMiddleware(RequireXitekitHeader::class);
-        app(Router::class)->middlewareGroup('web', [
-            IgnoreErrorBag::class,
-            EncryptCookies::class,
-            AddQueuedCookiesToResponse::class,
-            StartSession::class,
-            ShareErrorsFromSession::class,
-            EnforcedCsrf::class,
-            SessionBeforeCsrf::class,
-            SubstituteBindings::class,
-        ]);
+        $middleware = new Middleware;
+        XitekitServiceProvider::middleware($middleware);
+        $groups = $middleware->getMiddlewareGroups();
+        $web = $groups['web'];
+        $at = array_search(SessionBeforeCsrf::class, $web, true);
+        assert(is_int($at));
+        array_splice($web, $at, 0, [EnforcedCsrf::class]);
+        $groups['web'] = $web;
+
+        $kernel = app(KernelContract::class);
+        assert($kernel instanceof Kernel);
+        $kernel->setGlobalMiddleware($middleware->getGlobalMiddleware());
+        $kernel->setMiddlewareGroups($groups);
+        $kernel->setMiddlewareAliases($middleware->getMiddlewareAliases());
     }
 }

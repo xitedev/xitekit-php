@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel;
 
 use InvalidArgumentException;
+use Xite\Xitekit\Core\Http\Csp;
 
 /**
  * The headers {@see Http\Middleware\SecurityHeaders} sends (XIT-154, D74, D133), secure by
@@ -36,12 +37,18 @@ final readonly class SecurityHeadersPolicy
 
     public const string DEFAULT_PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
 
-    /** Vite's hashed build files and packaged assets. */
-    public const array DEFAULT_STATIC_PATHS = ['/build/assets/', '/vendor/'];
+    /**
+     * Vite's content-hashed build files. Every listed path must hold only public files whose
+     * name changes with their content: they are cached for a year as `immutable`.
+     */
+    public const array DEFAULT_STATIC_PATHS = ['/build/assets/'];
 
     public const string DEFAULT_STATIC_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
     public const string DEFAULT_CACHE_CONTROL = 'no-store, private';
+
+    private const array CONFIG_KEYS = ['csp', 'hsts', 'cache_control', 'frame_options', 'referrer_policy',
+        'permissions_policy', 'static_paths', 'static_cache_control', 'strengthen', 'allow'];
 
     private const array REFERRER_POLICIES = ['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'];
 
@@ -61,6 +68,18 @@ final readonly class SecurityHeadersPolicy
             if ($value !== null) {
                 self::checked($value);
             }
+        }
+        if ($csp !== null) {
+            if (! str_contains($csp, '{nonce}')) {
+                throw new InvalidArgumentException('SecurityHeaders: the CSP has no `{nonce}` source');
+            }
+            $problems = Csp::strictProblems(str_replace('{nonce}', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', $csp));
+            if ($problems !== []) {
+                throw new InvalidArgumentException('SecurityHeaders: the CSP is not strict: '.implode('; ', $problems));
+            }
+        }
+        if ($frameOptions !== null && ! in_array($frameOptions, ['DENY', 'SAMEORIGIN'], true)) {
+            throw new InvalidArgumentException("SecurityHeaders: X-Frame-Options `{$frameOptions}` is not DENY or SAMEORIGIN");
         }
         if (! self::hasDirective(self::directives($cacheControl, ','), 'no-store')) {
             throw new InvalidArgumentException("SecurityHeaders: Cache-Control `{$cacheControl}` has no `no-store`");
@@ -84,6 +103,15 @@ final readonly class SecurityHeadersPolicy
      */
     public static function fromConfig(array $config): self
     {
+        foreach (array_keys($config) as $key) {
+            if (! in_array($key, self::CONFIG_KEYS, true)) {
+                throw new InvalidArgumentException("xitekit.security_headers.{$key} is not a setting");
+            }
+        }
+        $strengthen = $config['strengthen'] ?? false;
+        if (! is_bool($strengthen)) {
+            throw new InvalidArgumentException('xitekit.security_headers.strengthen must be true or false');
+        }
         $string = static function (string $key, ?string $default, bool $nullable = true) use ($config): ?string {
             if (! array_key_exists($key, $config)) {
                 return $default;
@@ -114,7 +142,7 @@ final readonly class SecurityHeadersPolicy
             permissionsPolicy: $string('permissions_policy', self::DEFAULT_PERMISSIONS_POLICY),
             staticPaths: $paths,
             staticCacheControl: $string('static_cache_control', self::DEFAULT_STATIC_CACHE_CONTROL),
-            strengthen: ($config['strengthen'] ?? false) === true,
+            strengthen: $strengthen,
         );
         $allow = $config['allow'] ?? [];
         if (! is_array($allow)) {

@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
+use Xite\Xitekit\Core\Http\Csp;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\SecurityHeadersPolicy;
 use Xite\Xitekit\Laravel\Untrusted;
-use Xite\Xitekit\Testing\Cases\Csp;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
 beforeEach(function (): void {
@@ -76,8 +76,25 @@ it('lets static files keep a long cache, never a page on a static path', functio
     Route::get('/build/assets/app.js', fn () => response('js', 200, ['Content-Type' => 'text/javascript', 'ETag' => '"a"']));
     Route::get('/build/assets/page', fn () => response('<p>', 200, ['Content-Type' => 'text/html', 'ETag' => '"b"']));
     Route::get('/build/assets/%2e%2e/x', fn () => response('js', 200, ['Content-Type' => 'text/javascript', 'ETag' => '"c"']));
+    Route::get('/vendor/app.js', fn () => response('js', 200, ['Content-Type' => 'text/javascript', 'ETag' => '"d"']));
     expect($this->get('/build/assets/app.js')->headers->get('cache-control'))->toBe('immutable, max-age=31536000, public')
-        ->and($this->get('/build/assets/page')->headers->get('cache-control'))->toBe('no-store, private');
+        ->and($this->call('HEAD', '/build/assets/app.js')->headers->get('cache-control'))->toBe('immutable, max-age=31536000, public')
+        ->and($this->get('/build/assets/page')->headers->get('cache-control'))->toBe('no-store, private')
+        ->and($this->get('/build/assets/%2e%2e/x')->headers->get('cache-control'))->toBe('no-store, private')
+        ->and($this->get('/vendor/app.js')->headers->get('cache-control'))->toBe('no-store, private')
+        ->and($this->get('/build/assets/missing.js')->headers->get('cache-control'))->toBe('no-store, private');
+});
+
+it('puts the headers on refusals of Laravel\'s own global middleware', function (): void {
+    $malformed = $this->get('/%FF');
+    expect($malformed->getStatusCode())->toBe(400)
+        ->and($malformed->headers->get('cache-control'))->toBe('no-store, private')
+        ->and($malformed->headers->get('content-security-policy'))->toContain("'nonce-")
+        ->and($malformed->headers->get('x-content-type-options'))->toBe('nosniff');
+    $tooLarge = $this->call('POST', '/anything', server: ['CONTENT_LENGTH' => (string) (PHP_INT_MAX)]);
+    expect($tooLarge->getStatusCode())->toBe(413)
+        ->and($tooLarge->headers->get('x-frame-options'))->toBe('DENY')
+        ->and($tooLarge->headers->get('content-security-policy'))->toContain("'nonce-");
 });
 
 it('refuses weak or broken settings at start-up', function (array $config, string $message): void {
@@ -90,6 +107,13 @@ it('refuses weak or broken settings at start-up', function (array $config, strin
     'static escape' => [['static_paths' => ['/build/%2e%2e/']], 'static path'],
     'allow without csp' => [['csp' => null, 'allow' => [['img-src', 'https://x.test']]], 'needs a CSP'],
     'allow injection' => [['allow' => [['img-src', 'https://x.test; script-src *']]], 'one source'],
+    'weak csp' => [['csp' => "default-src *; script-src 'nonce-{nonce}'"], 'not strict'],
+    'csp without nonce' => [['csp' => "default-src 'self'"], '{nonce}'],
+    'allow unsafe script' => [['allow' => [['script-src', "'unsafe-inline'"]]], 'not strict'],
+    'allow script host' => [['allow' => [['script-src', 'https:']]], 'not strict'],
+    'frame options' => [['frame_options' => 'ALLOW-FROM https://x.test'], 'DENY or SAMEORIGIN'],
+    'strengthen not a bool' => [['strengthen' => '1'], 'true or false'],
+    'unknown key' => [['strenghten' => true], 'not a setting'],
 ]);
 
 it('adds allowed sources and drops switched-off headers', function (): void {
@@ -98,8 +122,8 @@ it('adds allowed sources and drops switched-off headers', function (): void {
     expect($csp)->toContain("connect-src 'self' ws://localhost:5173;")->toEndWith('; media-src https://media.example.test');
     $off = SecurityHeadersPolicy::fromConfig(['csp' => null, 'hsts' => null]);
     expect(array_column($off->headers(null), 0))->not->toContain('content-security-policy')->not->toContain('strict-transport-security');
-    expect(SecurityHeadersPolicy::fromConfig(['csp' => "default-src 'none'; script-src 'nonce-{nonce}'"])->headers('x9')[0][1])
-        ->toBe("default-src 'none'; script-src 'nonce-x9'");
+    expect(SecurityHeadersPolicy::fromConfig(['csp' => "default-src 'none'; script-src 'nonce-{nonce}'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"])->headers('x9')[0][1])
+        ->toBe("default-src 'none'; script-src 'nonce-x9'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
 });
 
 it('marks an untrusted file sandboxed (D74)', function (): void {

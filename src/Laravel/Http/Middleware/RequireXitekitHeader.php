@@ -29,7 +29,7 @@ final class RequireXitekitHeader
         if (! $request->headers->has('X-Inertia') && trim((string) $request->headers->get(Protocol::HEADER), " \t") !== '1') {
             return new JsonResponse(['message' => 'Bad Request'], 400);
         }
-        if (Client::of($request) === Client::Json && ! $request->expectsJson()) {
+        if (Client::of($request) === Client::Json && ! $request->wantsJson()) {
             $request->headers->set('Accept', 'application/json');
         }
 

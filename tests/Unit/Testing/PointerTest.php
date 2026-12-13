@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Xite\Xitekit\Testing\Cases\Csp;
+use Xite\Xitekit\Core\Http\Csp;
+use Xite\Xitekit\Core\Http\Unicode;
 use Xite\Xitekit\Testing\Cases\Pointer;
 use Xite\Xitekit\Testing\Cases\SetCookie;
-use Xite\Xitekit\Testing\Cases\Unicode;
 
 it('reads RFC 6901 pointers', function (string $pointer, bool $found, mixed $value): void {
     $doc = json_decode('{"a": {"0": 5, "": 6, "x/y": 7, "m~n": 8, "~1": 9}, "l": [10, 11], "s": "t"}');

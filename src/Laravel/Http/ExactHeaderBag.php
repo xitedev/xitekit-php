@@ -19,6 +19,9 @@ final class ExactHeaderBag extends ResponseHeaderBag
     /** Sends `$value` as the `Cache-Control` of `$response`, exactly. */
     public static function cacheControl(Response $response, string $value): Response
     {
+        if (preg_match('/^[\x20-\x7E]+$/D', $value) !== 1) {
+            throw new \InvalidArgumentException('Cache-Control must be visible ASCII');
+        }
         $bag = $response->headers;
         if (! $bag instanceof self) {
             $bag = new self($response->headers->allPreserveCaseWithoutCookies());
@@ -35,7 +38,7 @@ final class ExactHeaderBag extends ResponseHeaderBag
 
     public function set(string $key, string|array|null $values, bool $replace = true): void
     {
-        if (strtolower($key) === 'cache-control' && $values !== $this->exact) {
+        if (strtolower($key) === 'cache-control' && (! $replace || $values !== $this->exact)) {
             $this->exact = null;
         }
         parent::set($key, $values, $replace);

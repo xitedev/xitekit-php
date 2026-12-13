@@ -6,6 +6,7 @@ namespace Xite\Xitekit\Testing\Cases;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Xite\Xitekit\Core\Http\Unicode;
 
 /**
  * One `Set-Cookie` line, split as the spec's `scripts/lib.mjs` splits it: the name, the value

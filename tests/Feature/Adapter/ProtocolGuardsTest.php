@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Workbench\App\Models\User;
 use Xite\Xitekit\Laravel\Client;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 use Xite\Xitekit\Laravel\Protocol;
+use Xite\Xitekit\Laravel\XitekitServiceProvider;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
 beforeEach(function (): void {
@@ -81,4 +84,53 @@ it('drops a named error bag (D51)', function (): void {
 it('refuses a prefix that is no endpoint path', function (): void {
     config(['xitekit.prefix' => '_xk']);
     expect(fn () => Protocol::prefix())->toThrow(InvalidArgumentException::class, 'not an endpoint path');
+});
+
+it('refuses bad guest prefixes and guards', function (mixed $guests, mixed $guard, string $message): void {
+    config(['xitekit.guest_prefixes' => $guests, 'xitekit.guard' => $guard]);
+    expect(function (): void {
+        SessionBeforeCsrf::guests(Protocol::prefix());
+        SessionBeforeCsrf::guards();
+    })->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    'the prefix itself' => [['/_xk'], null, 'is not under'],
+    'outside the prefix' => [['/public'], null, 'is not under'],
+    'not a list' => [['a' => '/_xk/public'], null, 'list of paths'],
+    'not a path' => [['_xk/public'], null, 'not an endpoint path'],
+    'empty guard' => [[], '', 'guard'],
+    'guard list with a number' => [[], ['web', 1], 'guard'],
+]);
+
+it('asks the configured guards whether a call is signed in', function (): void {
+    config([
+        'auth.guards.admin' => ['driver' => 'session', 'provider' => 'users'],
+        'xitekit.guard' => 'admin',
+    ]);
+    $user = (new User)->forceFill(['id' => 1, 'name' => 'Synthetic', 'email' => 'synthetic@example.test']);
+    $this->actingAs($user, 'web')->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1'])->assertStatus(401);
+    $this->actingAs($user, 'admin')->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1'])->assertStatus(419);
+});
+
+it('guards a malformed path under the prefix too', function (): void {
+    $this->get('/_xk/%FF')->assertStatus(400)->assertExactJson(['message' => 'Bad Request']);
+});
+
+it('lists what an app left out of the middleware', function (): void {
+    $kernel = app(Kernel::class);
+    expect(XitekitServiceProvider::installProblems($kernel))->toBe([]);
+    $kernel->setGlobalMiddleware([]);
+    $kernel->setMiddlewareGroups(['web' => [PreventRequestForgery::class]]);
+    expect(XitekitServiceProvider::installProblems($kernel))->toBe([
+        'SecurityHeaders is not the first global middleware',
+        'RequireXitekitHeader is not global middleware',
+        'the web group has no SessionBeforeCsrf',
+        'the web group still has PreventRequestForgery',
+    ]);
+});
+
+it('takes Laravel\'s same-origin pass for a signed-in call without a token (laravel-gaps)', function (): void {
+    $this->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1', 'Sec-Fetch-Site' => 'same-origin'])->assertStatus(401);
+    $user = (new User)->forceFill(['id' => 1, 'name' => 'Synthetic', 'email' => 'synthetic@example.test']);
+    $this->actingAs($user)->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1', 'Sec-Fetch-Site' => 'same-origin'])->assertOk();
+    $this->actingAs($user)->post('/_xk/table/items/selection', [], ['X-Xitekit' => '1', 'Sec-Fetch-Site' => 'cross-site'])->assertStatus(419);
 });

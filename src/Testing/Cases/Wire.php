@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Testing\Cases;
 
+use Xite\Xitekit\Core\Http\Unicode;
+
 /**
  * D156 item 2, D159: an answer as a read twin compares it: the status, every header but `Date`
  * and `Set-Cookie` (names lower-case, lines in order) and the body bytes.

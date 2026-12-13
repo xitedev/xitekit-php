@@ -25,8 +25,8 @@ use Xite\Xitekit\Laravel\SecurityHeadersPolicy;
  */
 final class SecurityHeaders
 {
-    /** Length of the per-request CSP nonce: letters and digits from `random_bytes`, ~190 bits. */
-    private const int NONCE_LENGTH = 32;
+    /** Bytes of the per-request CSP nonce (sent as 32 hex digits). */
+    private const int NONCE_BYTES = 16;
 
     /** Symfony's own `Cache-Control` when the handler set none. */
     private const array FRAMEWORK_CACHE_CONTROL = ['no-cache, private', 'private, must-revalidate'];
@@ -37,7 +37,8 @@ final class SecurityHeaders
     {
         $nonce = null;
         if ($this->policy->csp !== null) {
-            $nonce = Str::random(self::NONCE_LENGTH);
+            // Straight from random_bytes: Str::random can be swapped by test helpers.
+            $nonce = bin2hex(random_bytes(self::NONCE_BYTES));
             Vite::useCspNonce($nonce);
         }
         $childCall = $request->headers->has(Protocol::PARENT_HEADER);
