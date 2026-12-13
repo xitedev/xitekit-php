@@ -7,12 +7,12 @@ namespace Xite\Xitekit\Testing\Cases;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Session\Store;
 use Inertia\Inertia;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -141,6 +141,10 @@ final class Requests
         // PHP parses a multipart body only for a real request: hand over what it would read.
         $files = [];
         $temporary = [];
+        $names = array_map(static fn (array $part): string => $part['name'], $multipart === null ? [] : $multipart->parts);
+        if (count($names) !== count(array_unique($names))) {
+            throw new MalformedCase('two multipart parts of one name: PHP keeps only the last');
+        }
         foreach ($multipart === null ? [] : $multipart->parts as $part) {
             $path = tempnam(sys_get_temp_dir(), 'xk-case-');
             if ($path === false || file_put_contents($path, $part['bytes']) === false) {

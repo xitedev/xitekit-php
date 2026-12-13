@@ -22,7 +22,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret', 'child-depth', 'child-handle']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret', 'child-depth', 'child-handle', 'upload-token']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -94,6 +94,13 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'child refs past depth 3' => ['no-depth-limit', 'child-depth', 'admin: depth-3: body'],
     'a created secret on the detail page' => ['secret-on-detail', 'created-secret', 'admin: detail: leak: the body leaks'],
     'an owner form outside the scope' => ['unscoped', 'owner-form-calls', 'manager: load-other: status 200, expected 404'],
+    'an upload refused for its ability before its field' => ['upload-ability-first', 'upload-token', 'readonly: upload-unknown-field: status 403, expected 404'],
+    'a save that never consumes its tokens' => ['skips-consume', 'upload-token', 'admin: save-reused: status 200, expected 422'],
+    'uploads without the pending cap' => ['uploads-uncapped', 'upload-token', 'admin: upload-g4: status 201, expected 422'],
+    'kept ids of any media' => ['kept-any-media', 'upload-token', 'admin: save-gallery-foreign-id: status 200, expected 422'],
+    'uploads without the size cap' => ['uploads-unsized', 'upload-token', 'admin: upload-too-large: status 201, expected 422'],
+    'kept ids of another field' => ['kept-any-field', 'upload-token', 'admin: save-gallery-foreign-field: status 200, expected 422'],
+    'an upload to a hidden field' => ['no-see', 'upload-token', 'admin: upload-hidden: status 201, expected 404'],
 ]);
 
 it('requires a required field the save writes even when the body leaves it out', function (): void {

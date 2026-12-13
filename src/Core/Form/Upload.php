@@ -137,7 +137,7 @@ final class Upload
      * @throws ValidationError
      * @throws \InvalidArgumentException for a field that is no `file` or `media_gallery`
      */
-    public static function sentFiles(Field $field, array $values): ?array
+    public static function sentFiles(Field $field, #[\SensitiveParameter] array $values): ?array
     {
         $name = $field->name;
         if (! $field->isUpload()) {

@@ -286,6 +286,16 @@ README.
   their current row is in the source's scope and labelled from the row (D152). The workbench
   searches through an in-memory engine indexed from the seed plus stale documents.
   search-engine-scope passes, with its fault controls.
+- Uploads part a (XIT-539): `Laravel\Uploads` (D69, D128, D154): `receive()` answers
+  `POST {endpoint}/upload/{name}` (404 for a field the actor is not sent, 403 without the save
+  ability, for a readonly or disabled field or a guest, 422 for the parts, the type detected
+  from the content, `maxSize` and the per-field pending cap, then 201 with exactly `no-store`).
+  The token is `{id}.{secret}`, and only the secret's SHA-256 is cached, bound to the actor, the
+  login session (ended at every sign-in and sign-out), the form and the field. `sent()` resolves
+  a save's items (`PendingUpload`, or kept ids among the field's `existing`), and one message
+  refuses every unusable token. `consume()` takes them once, inside the save, and puts back what
+  it took when one is gone. `prune()` deletes stale temporary files. The runner hands multipart
+  parts over as Laravel uploaded files. upload-token passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
