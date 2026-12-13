@@ -273,3 +273,27 @@ it('captures from a passing step only, and scans later answers for what it captu
         ->and(ResourceCases::problems(new CaseApp, $nothing))->toContain('manager: run: nothing to capture as run at /nothing')
         ->and(implode("\n", ResourceCases::problems(new CaseApp('polls-name-run'), adapterCase('action-per-row-policy'))))->toContain('manager: run-poll: leak:');
 });
+
+it('breaks a case whose access change could not tell its cause (D153)', function (): void {
+    $edits = [
+        'names an actor the case runs' => function (stdClass $request): void {
+            $request->steps[78]->becomes = 'manager';
+        },
+        'sends `as` steps as' => function (stdClass $request): void {
+            $request->steps[78]->becomes = 'rival';
+        },
+        '`becomes` goes without `as`' => function (stdClass $request): void {
+            $request->steps[78]->as = 'peer';
+        },
+        'no `restart` after a `becomes`' => function (stdClass $request): void {
+            $request->steps[86]->restart = true;
+        },
+        'no actor `nobody`' => function (stdClass $request): void {
+            $request->steps[78]->becomes = 'nobody';
+        },
+    ];
+    foreach ($edits as $message => $edit) {
+        $dir = editedCase('child-handle', fn (string $dir) => editJson("{$dir}/request.json", $edit));
+        expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class, $message);
+    }
+});

@@ -8,6 +8,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
@@ -26,9 +27,14 @@ use Xite\Xitekit\Core\Form\FieldType;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormModel;
 use Xite\Xitekit\Core\Form\GenerateRequest;
+use Xite\Xitekit\Core\Form\LoadRequest;
 use Xite\Xitekit\Core\Form\OptionsRequest;
 use Xite\Xitekit\Core\Form\ResolveDependent;
 use Xite\Xitekit\Core\Form\SaveResponse;
+use Xite\Xitekit\Core\Form\Upload;
+use Xite\Xitekit\Core\Form\UploadResponse;
+use Xite\Xitekit\Core\FormRef;
+use Xite\Xitekit\Core\FormRefMode;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Page;
@@ -37,11 +43,17 @@ use Xite\Xitekit\Core\Table\Cell;
 use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\BuilderScope;
+use Xite\Xitekit\Laravel\ChildRef;
 use Xite\Xitekit\Laravel\Client;
 use Xite\Xitekit\Laravel\Forms;
+use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\ModelOptions;
 use Xite\Xitekit\Laravel\OptionsDependency;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\ParentCheck;
+use Xite\Xitekit\Laravel\ParentContext;
+use Xite\Xitekit\Laravel\ParentHandles;
+use Xite\Xitekit\Laravel\Protocol;
 use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
@@ -67,6 +79,18 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * form without `see` gates, `options-keep-self` offers the record itself,
  * `generator-blank-slug` slugs a missing input as blank, `generator-unique-unscoped` and
  * `generator-unique-self` count taken values past the scope or with the record itself.
+ *
+ * Child forms (D73, D131, D166, D179, D201–D205, D223, D224): `child-ref-for-all` offers the
+ * child refs to every actor, `child-handle-first` reads the handle before the child's ability,
+ * `child-calls-skip-parent` / `child-calls-skip-scope` let the child's other calls skip the
+ * parent re-check / the parent record, `sibling-takes-handle` lets a sibling form take a
+ * handle, `child-shared-handle` gives the edit ref the create ref's handle,
+ * `child-edit-save-as-create` reads the edit save as a create, `child-edit-ref-without-ability`
+ * / `child-edit-without-ability` skip the child's edit ability on the ref / the handle,
+ * `child-options-from-parent` builds the child's options from the parent record,
+ * `child-edit-unscoped` drops the child scope, `child-call-key-ignored` /
+ * `child-generate-key-ignored` ignore a sent key, `no-depth-limit` offers refs at any depth,
+ * `trusts-child-key` saves any key in a child field (D73 item 8).
  */
 final readonly class CaseForms
 {
@@ -94,6 +118,34 @@ final readonly class CaseForms
         Route::middleware(['web', 'auth'])->post($endpoint.'/resolve', fn (Request $request): Response => $this->resolve($request));
         Route::middleware(['web', 'auth'])->get($endpoint.'/options/{name}', fn (Request $request, string $name): Response => $this->options($request, $name));
         Route::middleware(['web', 'auth'])->post($endpoint.'/generate/{name}', fn (Request $request, string $name): Response => $this->generate($request, $name));
+        foreach ($this->spec()->fields as $field) {
+            $child = $field->child ?? null;
+            if ($child instanceof stdClass) {
+                $this->registerChild($child, $endpoint);
+            }
+        }
+    }
+
+    /** The routes of a child form (D73, D166): a form that nests itself serves them as the parent but the save. */
+    private function registerChild(stdClass $child, string $parentEndpoint): void
+    {
+        $at = (string) $child->endpoint;
+        Route::middleware(['web', 'auth'])->post($at, fn (Request $request): Response => $this->childSave($request, $child));
+        if ($at === $parentEndpoint) {
+            return;
+        }
+        Route::middleware(['web', 'auth'])->get($at, fn (Request $request): Response => $this->childLoad($request, $child));
+        Route::middleware(['web', 'auth'])->put($at.'/{key}', fn (Request $request, string $key): Response => $this->childSaveEdit($request, $child, $key));
+        Route::middleware(['web', 'auth'])->get($at.'/options/{name}', fn (Request $request, string $name): Response => $this->childCall($request, $child, 'options', $name));
+        foreach (['resolve', 'validate'] as $call) {
+            Route::middleware(['web', 'auth'])->post($at.'/'.$call, fn (Request $request): Response => $this->childCall($request, $child, $call, ''));
+        }
+        foreach (['generate', 'upload'] as $call) {
+            Route::middleware(['web', 'auth'])->post($at.'/'.$call.'/{name}', fn (Request $request, string $name): Response => $this->childCall($request, $child, $call, $name));
+        }
+        if (is_string($child->sibling ?? null)) {
+            Route::middleware(['web', 'auth'])->get($child->sibling, fn (Request $request): Response => $this->siblingLoad($request, $child, (string) $child->sibling));
+        }
     }
 
     private function spec(): stdClass
@@ -170,6 +222,17 @@ final readonly class CaseForms
             }
             if (is_array($field->dependsOn ?? null)) {
                 $built->dependsOn(array_map(strval(...), $field->dependsOn));
+            }
+            $child = $field->child ?? null;
+            $writes = ! is_string($field->update ?? null) || self::holds($actor, $field->update);
+            // D131: the refs only for an actor who may write the field and open the child.
+            if ($child instanceof stdClass && ($this->control === 'child-ref-for-all' || $writes && self::holds($actor, $child->ability ?? null))) {
+                $ref = FormRef::to((string) $child->form)->mode(FormRefMode::Modal);
+                // D166 item 2, D202: the edit ref with the child's edit ability too.
+                if (($child->edit ?? false) === true && ($this->control === 'child-edit-ref-without-ability' || ! is_string($child->editAbility ?? null) || self::holds($actor, $child->editAbility))) {
+                    $built->edit(clone $ref);
+                }
+                $built->create($ref);
             }
             $sensitive = $field->sensitive ?? null;
             if ($sensitive instanceof stdClass) {
@@ -313,6 +376,13 @@ final readonly class CaseForms
     private function load(Request $request): Response
     {
         $actor = $this->actor($request);
+        // This form is nobody's child: a handle sent to it never resolves (D73 item 7); a form
+        // that nests itself (D166 item 4) loads as its own child.
+        if ($request->headers->has(Protocol::PARENT_HEADER)) {
+            $nested = $this->nestedChild();
+
+            return $nested !== null ? $this->childLoad($request, $nested) : throw ParentHandles::refuseLoad();
+        }
         [$load, $reached] = Forms::load($request, $this->scope($actor));
         $shape = $this->form($actor);
         $values = [];
@@ -355,8 +425,54 @@ final readonly class CaseForms
         foreach ($values as $name => $value) {
             $form->value($name, $value);
         }
+        $nested = $this->nestedChild();
+        foreach ($this->spec()->fields as $spec) {
+            $child = $spec->child ?? null;
+            $value = $values[$spec->name] ?? null;
+            if ($child instanceof stdClass && is_int($value)) {
+                $label = DB::connection(CaseApp::CONNECTION)->table((string) $child->table)->where('id', $value)->value((string) $child->label);
+                $form->fieldNamed((string) $spec->name)?->selected(is_string($label) ? [SelectOption::of($value, $label)] : []);
+            }
+            // A child created before its parent exists has nowhere to go: no ref on a create
+            // load, but for a form that nests itself.
+            $field = $form->fieldNamed((string) $spec->name);
+            if ($child instanceof stdClass && $model === null && $nested === null && $field !== null) {
+                $form = $form->withFieldReplaced($field->without('create')->without('edit'));
+            }
+        }
+
+        $form = ParentHandles::issue($request, $form);
+        if ($this->control === 'child-shared-handle') {
+            foreach ($form->fields() as $field) {
+                $refs = $field->formRefs();
+                if (isset($refs['create'], $refs['edit'])) {
+                    $field->edit((clone $refs['edit'])->parent((string) ($refs['create']->toArray()['parent'] ?? '')));
+                }
+            }
+        }
 
         return Forms::answer($form);
+    }
+
+    /** D166 item 4: the child of a form that nests itself (its endpoint is the form's own). */
+    private function nestedChild(): ?stdClass
+    {
+        foreach ($this->spec()->fields as $field) {
+            $child = $field->child ?? null;
+            if ($child instanceof stdClass && ($child->nested ?? false) === true && $child->endpoint === $this->spec()->endpoint) {
+                return $child;
+            }
+        }
+
+        return null;
+    }
+
+    /** This form's calls but the load take no handle: the bare `404` (D73 item 7). */
+    private function refuseHandle(Request $request): void
+    {
+        if ($request->headers->has(Protocol::PARENT_HEADER)) {
+            throw ParentHandles::refuseLoad();
+        }
     }
 
     /**
@@ -367,6 +483,9 @@ final readonly class CaseForms
     private function save(Request $request): Response
     {
         $actor = $this->actor($request);
+        if ($request->headers->has(Protocol::PARENT_HEADER)) {
+            throw ParentHandles::refuseSave((string) $this->spec()->id);
+        }
         $scope = $this->scope($actor);
         $reached = Records::reachParam($request, 'key', $scope);
         if (! $this->maySave($actor)) {
@@ -396,6 +515,16 @@ final readonly class CaseForms
         foreach ($save->valuesToWrite($built, $stored) as $name => $value) {
             $field = $built->fieldNamed($name);
             assert($field !== null);
+            $child = array_find($this->spec()->fields, static fn (stdClass $spec): bool => $spec->name === $name)->child ?? null;
+            if ($child instanceof stdClass && ($value === null || is_int($value))) {
+                // D73 item 8: a key is never trusted because a child form returned it: it must be
+                // one of the field's options.
+                $known = $value === null || $this->control === 'trusts-child-key'
+                    || DB::connection(CaseApp::CONNECTION)->table((string) $child->table)->where('id', $value)->exists();
+                $known ? $columns[$name] = $value : $errors->error($name, "{$field->labelText()} is invalid.");
+
+                continue;
+            }
             foreach (self::columns($field, $value, $errors) as $column => $text) {
                 $columns[$column] = $text;
             }
@@ -591,6 +720,7 @@ final readonly class CaseForms
     private function validate(Request $request): Response
     {
         $actor = $this->actor($request);
+        $this->refuseHandle($request);
         $maySave = $this->maySave($actor);
         if ($this->control === 'ability-first' && ! $maySave) {
             abort(403);
@@ -621,6 +751,7 @@ final readonly class CaseForms
     private function resolve(Request $request): Response
     {
         $actor = $this->actor($request);
+        $this->refuseHandle($request);
         $maySave = $this->maySave($actor);
         if ($this->control === 'ability-first' && ! $maySave) {
             abort(403);
@@ -669,6 +800,7 @@ final readonly class CaseForms
     private function options(Request $request, string $name): Response
     {
         $actor = $this->actor($request);
+        $this->refuseHandle($request);
         $maySave = $this->maySave($actor);
         if ($this->control === 'ability-first' && ! $maySave) {
             abort(403);
@@ -731,6 +863,7 @@ final readonly class CaseForms
     private function generate(Request $request, string $name): Response
     {
         $actor = $this->actor($request);
+        $this->refuseHandle($request);
         [$generation, $reached] = Forms::generate($request, $this->scope($actor));
         if (! $this->maySave($actor)) {
             abort(403);
@@ -873,6 +1006,286 @@ final readonly class CaseForms
         }
 
         return Pages::render(Page::detail($detail->authorize($actor->abilities)))->toResponse($request);
+    }
+
+    /**
+     * D73 item 5, D131: the child form's ability (`403`) before the handle is read, then the
+     * handle: sealed for this actor and login session, naming this child form, a `create`
+     * handle on a call without key, an `edit` handle (D202: while the actor holds the child's
+     * edit ability) on a call with one, and, re-checked on every call (D153), the parent form's
+     * save ability, its field that offers this child and that the actor may still see and
+     * write, and the parent record in the actor's scope.
+     */
+    private function childCheck(Request $request, stdClass $child, bool $call, bool $put = false): ParentCheck
+    {
+        $actor = $this->actor($request);
+        $mayOpen = self::holds($actor, $child->ability ?? null);
+        if (! $mayOpen && $this->control !== 'child-handle-first') {
+            abort(403);
+        }
+        $reach = function (ParentContext $parent) use ($actor, $child, $call): bool {
+            if ($call && $this->control === 'child-calls-skip-parent') {
+                return true;
+            }
+            $spec = $this->spec();
+            $offers = $this->maySave($actor) && array_any($spec->fields, static fn (stdClass $field): bool => $field->name === $parent->field
+                && ($field->child->form ?? null) === $child->form
+                && (! is_string($field->update ?? null) || self::holds($actor, $field->update))
+                && (! is_string($field->see ?? null) || self::holds($actor, $field->see)));
+            if ($parent->parentForm !== $spec->id || ! $offers) {
+                return false;
+            }
+            if ($parent->ref === ChildRef::Edit && $this->control !== 'child-edit-without-ability'
+                && is_string($child->editAbility ?? null) && ! self::holds($actor, $child->editAbility)) {
+                return false;
+            }
+            if ($parent->parentKey === null) {
+                return ($child->nested ?? false) === true;
+            }
+            if ($call && $this->control === 'child-calls-skip-scope') {
+                return true;
+            }
+
+            return $this->scope($actor)->reach($parent->parentKey) !== null;
+        };
+        if ($call) {
+            $check = ParentHandles::resolveCall($request, (string) $child->form, $reach);
+        } else {
+            // D201: the edit save `PUT {endpoint}/{key}` carries its key in the path.
+            $hasKey = ($put && $this->control !== 'child-edit-save-as-create') || LoadRequest::sentKey(Tables::raw($request));
+            $check = ParentHandles::resolve($request, (string) $child->form, $hasKey, $reach);
+        }
+        // Only the `child-handle-first` control gets here without the ability.
+        if (! $mayOpen && $check->context !== null) {
+            abort(403);
+        }
+
+        return $check;
+    }
+
+    /** The child table's rows in the actor's child scope (`child.scope`, D205); all rows without one. */
+    private function childRows(stdClass $child, CaseActor $actor): Builder
+    {
+        $scope = $this->control === 'child-edit-unscoped' ? null : ($child->scope ?? null);
+
+        return $this->app->scopedTable((string) $child->table, $scope, $actor);
+    }
+
+    /**
+     * The child form: for a nested child the case form itself; else a team form with a
+     * required name and the declared options, generated and upload fields (D166 item 1), each
+     * value blank or the child record's.
+     */
+    private function childForm(stdClass $child, CaseActor $actor, ?string $stored = null): Form
+    {
+        if (($child->nested ?? false) === true) {
+            $form = $this->form($actor)->can('save', true);
+            foreach ($this->spec()->fields as $field) {
+                $form->value((string) $field->name, null);
+            }
+
+            return $form;
+        }
+        $label = (string) $child->label;
+        $form = Form::make((string) $child->form, (string) $child->endpoint)->title('Team')->modal()
+            ->field(Field::text($label)->label('Name')->required())
+            ->value($label, $stored)
+            ->can('save', true);
+        if (is_string($child->options ?? null)) {
+            $form->field(Field::asyncSelect($child->options, $child->options)->label(ucfirst($child->options)));
+        }
+        if (is_string($child->generate ?? null)) {
+            $form->field(Field::text($child->generate)->label(ucfirst($child->generate))->generator($child->generate))->value($child->generate, null);
+        }
+        if (is_string($child->upload ?? null)) {
+            $form->field(Field::file($child->upload, ['image/png'])->label(ucfirst($child->upload)));
+        }
+
+        return $form;
+    }
+
+    /**
+     * `GET {child.endpoint}`: the child form for a resolved handle, anything else the bare
+     * `404`. An edit handle loads by `key` the child record the parent record points at, in the
+     * child scope.
+     */
+    private function childLoad(Request $request, stdClass $child): Response
+    {
+        $check = $this->childCheck($request, $child, false);
+        $opened = $check->context ?? throw ParentHandles::refuseLoad();
+        $actor = $this->actor($request);
+        $stored = null;
+        if ($opened->ref === ChildRef::Edit) {
+            $key = LoadRequest::parse(Tables::raw($request))->key?->value;
+            if (! is_int($key) || $opened->parentKey === null) {
+                throw ParentHandles::refuseLoad();
+            }
+            $resource = $this->case->input->resource;
+            $pointed = DB::connection(CaseApp::CONNECTION)->table((string) $resource->table)
+                ->where((string) $resource->key, $opened->parentKey->value)->value($opened->field);
+            if ($pointed === null || (int) $pointed !== $key) {
+                throw ParentHandles::refuseLoad();
+            }
+            $name = $this->childRows($child, $actor)->where('id', $key)->value((string) $child->label);
+            $stored = is_string($name) ? [$key, $name] : throw ParentHandles::refuseLoad();
+        }
+        $form = $this->childForm($child, $actor, $stored[1] ?? null);
+        if ($stored !== null) {
+            $form->model(FormModel::of($stored[0])->label($stored[1]));
+        }
+        if ($this->control === 'no-depth-limit') {
+            $opened = new ParentContext($opened->parentForm, $opened->field, $opened->ref, $opened->childForm, $opened->parentKey, 1);
+        }
+
+        return Forms::answer(ParentHandles::issue($request, $form, $opened));
+    }
+
+    /**
+     * D166 item 1: the child's options, resolve, validate, generate and upload calls: the
+     * child's ability (`403`), a live handle (the bare `404`), a sent key only with an edit
+     * handle and in the child scope (D223, D224), then the child form's own answer. The child
+     * declares no parent scoping (D73 item 6), so the handle changes nothing in the answers
+     * (D204).
+     */
+    private function childCall(Request $request, stdClass $child, string $call, string $name): Response
+    {
+        $check = $this->childCheck($request, $child, true);
+        if ($check->isAbsent()) {
+            throw ParentHandles::refuseLoad();
+        }
+        $opened = $check->context ?? throw ParentHandles::refuseLoad();
+        $actor = $this->actor($request);
+        $ignored = $call === 'generate' ? $this->control === 'child-generate-key-ignored' : $this->control === 'child-call-key-ignored';
+        $body = null;
+        if (in_array($call, ['resolve', 'validate', 'generate'], true)) {
+            $body = json_decode($request->getContent());
+            if (! $body instanceof stdClass) {
+                throw ParentHandles::refuseLoad();
+            }
+            if (! $ignored) {
+                if (! $opened->allowsKey(property_exists($body, 'key'))) {
+                    throw ParentHandles::refuseLoad();
+                }
+                if (property_exists($body, 'key') && (! is_int($body->key) || $body->key < 1 || ! $this->childRows($child, $actor)->where('id', $body->key)->exists())) {
+                    throw ParentHandles::refuseLoad();
+                }
+            }
+        }
+        $declared = static fn (string $key): bool => ($child->{$key} ?? null) === $name;
+
+        return match (true) {
+            $call === 'options' && $declared('options') => new JsonResponse(['items' => $this->control === 'child-options-from-parent' && $opened->parentKey !== null
+                ? [['value' => $opened->parentKey->value, 'label' => 'Parent item']] : [], 'hasMore' => false]),
+            $call === 'resolve' => new JsonResponse(['fields' => [], 'values' => new stdClass]),
+            $call === 'validate' => new JsonResponse(['errors' => new stdClass]),
+            $call === 'generate' && $declared('generate') => Forms::generateAnswer(
+                Field::text($name)->generator($name),
+                self::slug(is_string($body->values->{$child->label} ?? null) ? $body->values->{$child->label} : ''),
+            ),
+            $call === 'upload' && $declared('upload') => $this->childUpload($request, $this->childForm($child, $actor), $name),
+            default => throw ParentHandles::refuseLoad(),
+        };
+    }
+
+    /** One `file` part for a `file` field of the child form, its type within the field's; `201` with a fresh token. */
+    private function childUpload(Request $request, Form $form, string $name): Response
+    {
+        $field = $form->uploadField($name) ?? throw ParentHandles::refuseLoad();
+        $file = $request->file('file');
+        $accept = $field->get('accept');
+        $mime = $file instanceof UploadedFile ? (string) $file->getClientMimeType() : '';
+        $bytes = $file instanceof UploadedFile ? (string) file_get_contents($file->getPathname()) : '';
+        if (! $file instanceof UploadedFile || ! Upload::isMime($mime) || ! in_array($mime, is_array($accept) ? $accept : [], true)
+            || ($mime === 'image/png' && ! str_starts_with($bytes, "\x89PNG\r\n\x1a\n"))) {
+            return new JsonResponse(['errors' => [$field->name => [trans('form.validation.upload_invalid')]]], 422);
+        }
+        $answer = UploadResponse::of('xkup_'.bin2hex(random_bytes(16)))->size(strlen($bytes))->mime($mime);
+        $fileName = Upload::fileName((string) $file->getClientOriginalName());
+        if ($fileName !== null) {
+            $answer->name($fileName);
+        }
+        $response = new JsonResponse($answer, 201);
+        ExactHeaderBag::cacheControl($response, 'no-store');
+
+        return $response;
+    }
+
+    /**
+     * D166 item 3: another child form of the same parent works standalone (the child's
+     * ability, `403`) and refuses any handle with the bare `404`: a handle names one child form.
+     */
+    private function siblingLoad(Request $request, stdClass $child, string $endpoint): Response
+    {
+        $actor = $this->actor($request);
+        self::holds($actor, $child->ability ?? null) || abort(403);
+        if ($request->headers->has(Protocol::PARENT_HEADER) && $this->control !== 'sibling-takes-handle') {
+            throw ParentHandles::refuseLoad();
+        }
+        $id = substr($endpoint, (int) strrpos($endpoint, '/') + 1);
+        $form = Form::make($id, $endpoint)->title('Region')->modal()
+            ->field(Field::text('name')->label('Name')->required())->value('name', null)->can('save', true);
+
+        return Forms::answer($form);
+    }
+
+    /**
+     * `POST {child.endpoint}`: creates the child record for a resolved handle and answers it,
+     * so the parent field can take it (D73 item 8); an unusable handle is the save's `422` and
+     * writes nothing.
+     */
+    private function childSave(Request $request, stdClass $child): Response
+    {
+        $check = $this->childCheck($request, $child, false);
+        if ($check->isAbsent()) {
+            throw ParentHandles::refuseLoad();
+        }
+        if ($check->context === null) {
+            throw ParentHandles::refuseSave((string) $child->form);
+        }
+        $label = (string) $child->label;
+        $name = self::childName(Forms::save($request)->values[$label] ?? null, $label);
+        $id = DB::connection(CaseApp::CONNECTION)->table((string) $child->table)->insertGetId([$label => $name]);
+
+        return Forms::saveAnswer($request, ParentHandles::saved(SaveResponse::created()->model(FormModel::of((int) $id)->label($name))));
+    }
+
+    /**
+     * `PUT {child.endpoint}/{key}`: the child's edit save (D201–D203). Only a live `edit`
+     * handle resolves, re-checked with the child's edit ability; any other gets the save's
+     * `422`. The key is the child scope's to decide (D205): outside it the bare `404`.
+     */
+    private function childSaveEdit(Request $request, stdClass $child, string $key): Response
+    {
+        $check = $this->childCheck($request, $child, false, true);
+        if ($check->isAbsent()) {
+            throw ParentHandles::refuseLoad();
+        }
+        if ($check->context === null) {
+            throw ParentHandles::refuseSave((string) $child->form);
+        }
+        $actor = $this->actor($request);
+        $id = Key::fromUrl($key)?->value;
+        if (! is_int($id) || ! $this->childRows($child, $actor)->where('id', $id)->exists()) {
+            throw ParentHandles::refuseLoad();
+        }
+        $label = (string) $child->label;
+        $name = self::childName(Forms::save($request)->values[$label] ?? null, $label);
+        // Written through the scope too, so a row that left it in between is not written.
+        if ($this->childRows($child, $actor)->where('id', $id)->update([$label => $name]) === 0) {
+            throw ParentHandles::refuseLoad();
+        }
+
+        return Forms::saveAnswer($request, ParentHandles::saved(SaveResponse::updated()->model(FormModel::of($id)->label($name))));
+    }
+
+    private static function childName(mixed $sent, string $label): string
+    {
+        $name = is_string($sent) ? trim($sent) : '';
+        if ($name === '' || mb_strlen($name) > 255) {
+            throw ValidationException::withMessages([$label => ['Name is required.']]);
+        }
+
+        return $name;
     }
 
     /** `$text` as a slug: lowercase ASCII letters and digits, every other run one `-`. */

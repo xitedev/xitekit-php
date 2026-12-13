@@ -220,6 +220,17 @@ README.
   in its answer's headers, with `/model/key`, alike no earlier secret, submitted value or the
   created key), then scans every later answer for it whatever its length. created-secret
   passes, with its fault controls.
+- Forms on the server part d (XIT-537): child forms (D73, D131, D153, D166, D179, D201–D205,
+  D223, D224): `Laravel\ParentHandles` seals one `parent` handle per `create` / `edit` ref
+  (AES-256-GCM under a key from `APP_KEY`, the signed-in actor and a per-login secret the
+  provider replaces at each sign-in and sign-out; no identifier in clear), counts the depth and
+  drops the refs at depth 3, and resolves `X-Xitekit-Parent` on the child's load, save and
+  other calls (`resolve()`, `resolveCall()`, `ParentCheck`, `ParentContext::allowsKey()`)
+  with the parent re-checked on every call; refused handles answer the bare `404`
+  (`refuseLoad()`) or the save's `422` (`refuseSave()`), and `saved()` requires the model.
+  The case runner sends `becomes` steps (D153) through `ResourceBackend::changeAccess()`, a
+  new method every backend implements.
+  child-handle and child-depth pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

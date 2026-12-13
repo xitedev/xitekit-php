@@ -61,6 +61,9 @@ final class CaseApp implements ResourceBackend
 
     private ?ResourceCase $case = null;
 
+    /** @var array<string, CaseActor> D153: the profile each changed actor (by id) now has */
+    private array $access = [];
+
     /** @var list<array<string, mixed>> the audit log of the running actor, oldest first */
     private array $audit = [];
 
@@ -100,6 +103,7 @@ final class CaseApp implements ResourceBackend
         }
         $this->case = $case;
         $this->audit = [];
+        $this->access = [];
         $this->users($case);
         Cache::flush();
         // No login session of an earlier actor stays reachable.
@@ -253,7 +257,19 @@ final class CaseApp implements ResourceBackend
     {
         $id = $request->user()?->getAuthIdentifier();
 
-        return array_find($this->case->actors ?? [], static fn (CaseActor $actor): bool => $id !== null && (string) $actor->id === (string) $id);
+        $actor = array_find($this->case->actors ?? [], static fn (CaseActor $actor): bool => $id !== null && (string) $actor->id === (string) $id);
+        $profile = $actor === null ? null : ($this->access[(string) $actor->id] ?? null);
+
+        return $actor === null || $profile === null ? $actor : new CaseActor(
+            $actor->nameInCase, $actor->id, $actor->email, $actor->name, $actor->password,
+            $profile->roles, $profile->abilities, $profile->attributes, $actor->raw,
+        );
+    }
+
+    /** D153: the workbench reads access per request, so a change writes this store only. */
+    public function changeAccess(ResourceCase $case, CaseActor $actor, CaseActor $profile): void
+    {
+        $this->access[(string) $actor->id] = $profile;
     }
 
     /**

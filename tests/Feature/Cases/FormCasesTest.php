@@ -22,7 +22,7 @@ function formCase(string $name): string
 
 it('passes the form case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, formCase($name)))->toBe([]);
-})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret']);
+})->with(['form-readonly', 'hidden-not-saved', 'fill-ignores-masked', 'form-nested-scope', 'validate-scope', 'resolve-scope', 'options-scope', 'generate-scope', 'owner-form-calls', 'created-secret', 'child-depth', 'child-handle']);
 
 it('catches a form fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), formCase($name))))->toContain($problem);
@@ -78,6 +78,20 @@ it('catches a form fault', function (string $control, string $name, string $prob
     'a created secret made from the name' => ['secret-from-name', 'created-secret', 'admin: save: created secret holds a submitted value'],
     'a created secret derived from the body' => ['secret-from-body', 'created-secret', 'admin: save-replayed: created secret equals an earlier created secret'],
     'an Inertia submit creating a secret' => ['inertia-saves-secret', 'created-secret', 'admin: save-inertia: status 303, expected 400'],
+    'child refs for an actor who cannot write the field' => ['child-ref-for-all', 'child-handle', 'creator: open: body {"$v":1,"kind":"form","id":"items.edit"'],
+    'a handle read before the child ability' => ['child-handle-first', 'child-handle', 'editor: child-load-forged: status 404, expected 403'],
+    'child calls that skip the parent re-check' => ['child-calls-skip-parent', 'child-handle', 'admin: child-options-demoted: status 200, expected 404'],
+    'child calls that skip the parent record' => ['child-calls-skip-scope', 'child-handle', 'admin: child-options-moved: status 200, expected 404'],
+    'a sibling form taking the handle' => ['sibling-takes-handle', 'child-handle', 'sibling-handle: status 200, expected 404'],
+    'one handle for both refs' => ['child-shared-handle', 'child-handle', 'admin: child-edit-load: status 404, expected 200'],
+    'a child edit save taking a create handle' => ['child-edit-save-as-create', 'child-handle', 'admin: child-save-create-put: status 200, expected 422'],
+    'a child edit ref without its ability' => ['child-edit-ref-without-ability', 'child-handle', 'admin: peer-open: body {"$v":1,"kind":"form","id":"items.edit"'],
+    'a child edit without its ability' => ['child-edit-without-ability', 'child-handle', 'admin: child-edit-load-revoked: status 200, expected 404'],
+    'child options built from the parent' => ['child-options-from-parent', 'child-handle', 'admin: child-options: body'],
+    'a child edit outside its scope' => ['child-edit-unscoped', 'child-handle', 'admin: child-edit-load-pointed: status 200, expected 404'],
+    'a child call that ignores its key' => ['child-call-key-ignored', 'child-handle', 'manager: child-resolve-edit-outside: status 200, expected 404'],
+    'a child generate that ignores its key' => ['child-generate-key-ignored', 'child-handle', 'manager: child-generate-edit-outside: status 200, expected 404'],
+    'child refs past depth 3' => ['no-depth-limit', 'child-depth', 'admin: depth-3: body'],
     'a created secret on the detail page' => ['secret-on-detail', 'created-secret', 'admin: detail: leak: the body leaks'],
     'an owner form outside the scope' => ['unscoped', 'owner-form-calls', 'manager: load-other: status 200, expected 404'],
 ]);
@@ -109,6 +123,28 @@ it('requires a required field of an owner form save left out of the body', funct
         ->and(json_decode($answer->body, true)['errors'])->toBe(['email' => ['Email is required.']])
         ->and($app->tableRows('invitations', ['id']))->toBe([]);
 });
+
+it('takes back a key in a child field only when it is one of the options (D73 item 8)', function (?string $control, int $team, int $status): void {
+    $case = ResourceCase::load(formCase('child-handle'));
+    $app = new CaseApp($control);
+    $app->start($case);
+    $jar = new Jar;
+    foreach ($app->signIn($case, $case->actor('manager')) as $answer) {
+        $jar->take($answer->header('Set-Cookie'));
+    }
+    $answer = Requests::send((object) ['method' => 'PUT', 'url' => '/_xk/form/items.edit/1', 'headers' => (object) ['Accept' => 'application/json', 'X-Xitekit' => '1'],
+        'body' => (object) ['values' => (object) ['name' => 'Alpha Widget', 'team_id' => $team], 'updatedAt' => '2026-12-01T09:00:00Z']], $jar, null, $app->origin());
+    expect($answer->status)->toBe($status);
+    if ($status === 422) {
+        expect(json_decode($answer->body, true)['errors'])->toBe(['team_id' => ['Team is invalid.']])
+            ->and($app->tableRows('items', ['id', 'team_id'])[0]->team_id)->toBe(10);
+    }
+})->with([
+    'an option' => [null, 20, 200],
+    'no option' => [null, 999, 422],
+    // Without the check only the database's foreign key stops it.
+    'any key trusted' => ['trusts-child-key', 999, 500],
+]);
 
 it('sends multipart on POST steps only', function (): void {
     expect(fn () => Requests::send((object) ['method' => 'PUT', 'url' => '/x', 'multipart' => (object) ['parts' => [(object) ['name' => 'file', 'filename' => 'a.png', 'kind' => 'png']]]], new Jar, null, 'http://localhost'))
