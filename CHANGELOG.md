@@ -38,3 +38,6 @@ README.
   forms (`Command::fields()`, no group, repeater or upload; gated fields left out; D51, D112
   refusals, also of a dependency on a one-time-code input, stricter than the reference; D87
   default confirmation only without a form). `Field` copies own their gate.
+- Core IV part 1 (XIT-534): chart data (`Core\Chart`, D78, D108, D228): `ChartData`
+  (categories, time axes, parts, waterfall, scatter, gauge), `TimeAxis` buckets, `ValueFormat`,
+  `ChartWidgetResponse` checked against the widget's kind and axis.
