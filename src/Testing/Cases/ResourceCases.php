@@ -45,7 +45,7 @@ final class ResourceCases
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
      * cases break instead of passing without them.
      */
-    private const array LATER_SUBJECTS = ['media', 'notifications'];
+    private const array LATER_SUBJECTS = ['media'];
 
     /**
      * D95, D99: subjects whose `404`s of URLs that differ only in their last segment (an owner,
@@ -74,6 +74,11 @@ final class ResourceCases
             foreach ($case->running() as $actor) {
                 $expected = $case->expected($actor->nameInCase);
                 $effects = self::effectsOf($case, $actor);
+                // D104: a notifications case lists exactly its inbox table, read stamps included.
+                [, $inbox] = Pointer::get($case->input, '/notifications/table');
+                if (is_string($inbox) && array_keys($effects['db']) !== [$inbox]) {
+                    throw new MalformedCase("{$case->id}: expected.{$actor->nameInCase}.protocol.json must list exactly effects.db.{$inbox} (D104)");
+                }
                 $backend->start($case);
                 $seeded = [];
                 foreach ($effects['db'] as $table => [, $columns]) {
@@ -279,6 +284,9 @@ final class ResourceCases
         $pairWires = [];
         /** @var array<string, list<array{string, Wire}>> $notFound */
         $notFound = [];
+        /** @var list<array{string, Wire}> $inboxWires */
+        $inboxWires = [];
+        $subject = $case->case->subject ?? null;
         foreach ($case->steps as $index => $declared) {
             $id = is_string($declared->id ?? null) ? $declared->id : '?';
             $want = $expected[$index];
@@ -398,7 +406,7 @@ final class ResourceCases
             // D175: a detail pair answers like its twin: status, headers, cookie names, body.
             if (in_array($id, $paired, true)) {
                 if (($want->status ?? null) !== 404) {
-                    $problems[] = "{$id}: a detail pair step expects a 404 (D175)";
+                    $problems[] = sprintf('%s: a %s pair step expects a 404 (D156, D175)', $id, $subject === 'detail' ? 'detail' : 'notifications');
                 }
                 $mine = [Wire::of($answer), Cookies::twinNames($answer->header('Set-Cookie'), Carbon::now()->getTimestamp())];
                 if (is_string($step->sameAs ?? null)) {
@@ -429,6 +437,14 @@ final class ResourceCases
             if ($other !== null) {
                 continue;
             }
+            // D104, D156: every refused read of the running actor answers the same bytes; every
+            // notifications answer joins the D159 fresh request id check.
+            if ($subject === 'notifications') {
+                $inboxWires[] = [$id, Wire::of($answer)];
+                if (($want->status ?? null) === 404 && self::readOf($declared) !== null) {
+                    $notFound['notifications reads'][] = [$id, Wire::of($answer)];
+                }
+            }
             // D95, D99: out of reach answers like unknown, byte for byte.
             if ($sameNotFound && ($want->status ?? null) === 404 && is_string($step->url ?? null)) {
                 $path = substr($step->url, 0, strcspn($step->url, '?#'));
@@ -441,9 +457,11 @@ final class ResourceCases
                 $problems[] = "{$id}: leak: {$leak}";
             }
         }
-        $compared = [];
+        $compared = $inboxWires;
         foreach ($pairWires as $pairId => [$wire]) {
-            $compared[] = [$pairId, $wire];
+            if (! in_array($pairId, array_column($inboxWires, 0), true)) {
+                $compared[] = [$pairId, $wire];
+            }
         }
         foreach ($notFound as $group) {
             array_push($compared, ...$group);
@@ -480,8 +498,9 @@ final class ResourceCases
                 continue;
             }
             $id = is_string($step->id ?? null) ? $step->id : '?';
-            if (($case->case->subject ?? null) !== 'detail') {
-                throw new MalformedCase("{$case->id}: {$id}: this runner pairs `sameAs` steps in detail cases only");
+            $subject = $case->case->subject ?? null;
+            if ($subject !== 'detail' && $subject !== 'notifications') {
+                throw new MalformedCase("{$case->id}: {$id}: this runner pairs `sameAs` steps in detail and notifications cases only");
             }
             $twinId = $step->sameAs;
             if (count(array_keys($ids, $step->id ?? null, true)) !== 1 || count(array_keys($ids, $twinId, true)) !== 1) {
@@ -496,6 +515,27 @@ final class ResourceCases
             }
             if (property_exists($twin, 'sameAs') || in_array($twinId, $paired, true)) {
                 throw new MalformedCase("{$case->id}: {$id}: sameAs names a twin, or one that already has a twin");
+            }
+            if ($subject === 'notifications') {
+                // D156 item 2: reads of two ids, `POST /_xk/notifications/{id}/read`.
+                $read = self::readOf($step);
+                $twinRead = self::readOf($twin);
+                if ($read === null || $twinRead === null || $read === $twinRead) {
+                    throw new MalformedCase("{$case->id}: {$id}: sameAs in a notifications case pairs reads of two ids");
+                }
+                foreach ([$step, $twin] as $pair) {
+                    foreach (self::PAIR_REFUSED_KEYS as $key) {
+                        if (property_exists($pair, $key)) {
+                            throw new MalformedCase(sprintf('%s: %s: a pair step with `%s`', $case->id, is_string($pair->id ?? null) ? $pair->id : '?', $key));
+                        }
+                    }
+                }
+                if (! is_string($step->id ?? null)) {
+                    throw new MalformedCase("{$case->id}: a pair step without an id");
+                }
+                array_push($paired, $twinId, $step->id);
+
+                continue;
             }
             $split = static function (stdClass $step): array {
                 $url = is_string($step->url ?? null) ? $step->url : '';
@@ -528,6 +568,17 @@ final class ResourceCases
         }
 
         return $paired;
+    }
+
+    /** D156: the id a step reads (`POST /_xk/notifications/{id}/read`, any query), else null. */
+    private static function readOf(stdClass $step): ?string
+    {
+        if (! is_string($step->method ?? null) || strtoupper($step->method) !== 'POST' || ! is_string($step->url ?? null)) {
+            return null;
+        }
+        $path = substr($step->url, 0, strcspn($step->url, '?#'));
+
+        return preg_match('#^/_xk/notifications/(.+)/read$#Ds', $path, $match) === 1 && $match[1] !== 'read-all' ? $match[1] : null;
     }
 
     /**
