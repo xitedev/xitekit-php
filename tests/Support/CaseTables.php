@@ -4,25 +4,32 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use LogicException;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Access\Scope;
+use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Money\Money;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Phone;
+use Xite\Xitekit\Core\Table\AuditEntry;
 use Xite\Xitekit\Core\Table\Cell;
+use Xite\Xitekit\Core\Table\CellItem;
 use Xite\Xitekit\Core\Table\Column;
 use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\Table\Filter;
 use Xite\Xitekit\Core\Table\FilterInput;
 use Xite\Xitekit\Core\Table\FilterInputKind;
 use Xite\Xitekit\Core\Table\FilterStrategy;
+use Xite\Xitekit\Core\Table\Included;
 use Xite\Xitekit\Core\Table\Pagination;
+use Xite\Xitekit\Core\Table\RelatedRow;
 use Xite\Xitekit\Core\Table\Row;
 use Xite\Xitekit\Core\Table\RowNames;
 use Xite\Xitekit\Core\Table\Search;
@@ -30,6 +37,7 @@ use Xite\Xitekit\Core\Table\SearchNormalizer;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Core\Table\TableData;
+use Xite\Xitekit\Core\Table\TableInclude;
 use Xite\Xitekit\Core\Table\TableQuery;
 use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Laravel\BuilderScope;
@@ -64,6 +72,7 @@ final readonly class CaseTables
         Route::middleware(['web', 'auth'])->get((string) $spec->url, fn (Request $request): Response => $this->index($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/selection', fn (Request $request): Response => $this->select($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/reorder', fn (Request $request): Response => $this->reorder($request));
+        Route::middleware(['web', 'auth'])->post($endpoint.'/reveal', fn (Request $request): Response => $this->reveal($request));
     }
 
     private function spec(): stdClass
@@ -84,13 +93,13 @@ final readonly class CaseTables
     }
 
     /** The mask `$actor` receives `$column` under: a sensitive column without its `unmask`. */
-    private function maskedFor(stdClass $column, CaseActor $actor): ?Mask
+    private function maskedFor(stdClass $column, CaseActor $actor, bool $declared = false): ?Mask
     {
-        if ($this->control === 'unmasked' || ! isset($column->sensitive)) {
+        if (! isset($column->sensitive) || ! $declared && $this->control === 'unmasked') {
             return null;
         }
 
-        return $this->can($actor, $column->sensitive->unmask ?? null) ? null : Mask::fromWire($column->sensitive->mask);
+        return ! $declared && $this->can($actor, $column->sensitive->unmask ?? null) ? null : Mask::fromWire($column->sensitive->mask);
     }
 
     private function column(string $name): ?stdClass
@@ -130,12 +139,12 @@ final readonly class CaseTables
      *
      * @param  list<array<string, int|string|null>>  $rows
      */
-    private function table(CaseActor $actor, array $rows): Table
+    private function table(CaseActor $actor, array $rows, bool $declared = false): Table
     {
         $spec = $this->spec();
         $masked = [];
         foreach ($spec->columns as $column) {
-            if ($this->maskedFor($column, $actor) !== null) {
+            if ($this->maskedFor($column, $actor, $declared) !== null) {
                 $masked[] = (string) $column->name;
             }
         }
@@ -149,6 +158,11 @@ final readonly class CaseTables
                 'badge' => Column::badge($name),
                 'actions' => Column::actions($name),
                 'drag_handle' => Column::dragHandle($name),
+                'relation' => match (true) {
+                    ($column->count ?? false) === true => Column::relationCount($name),
+                    ($column->many ?? false) === true => Column::relationMany($name, self::manyLimit($column)),
+                    default => Column::relation($name),
+                },
                 default => throw new LogicException("the workbench builds no `{$column->type}` columns yet"),
             };
             if (is_string($column->title ?? null)) {
@@ -160,10 +174,10 @@ final readonly class CaseTables
             if ($see && is_string($column->see ?? null)) {
                 $built->can($column->see);
             }
-            $mask = $this->maskedFor($column, $actor);
+            $mask = $this->maskedFor($column, $actor, $declared);
             if ($mask !== null) {
                 $built->masked($mask);
-                if ($this->can($actor, $column->sensitive->reveal ?? null)) {
+                if ($declared ? isset($column->sensitive->reveal) : $this->can($actor, $column->sensitive->reveal ?? null)) {
                     $built->revealable();
                 }
             } else {
@@ -228,6 +242,13 @@ final readonly class CaseTables
         } elseif (isset($spec->perPage)) {
             $table->perPage((int) $spec->perPage);
         }
+        foreach ($spec->includes ?? [] as $include) {
+            $offered = TableInclude::of((string) $include->name);
+            if (is_string($include->see ?? null) && $see) {
+                $offered->can($include->see);
+            }
+            $table->include($offered);
+        }
         if (($spec->selectable ?? false) === true) {
             $table->selectable();
         }
@@ -273,7 +294,9 @@ final readonly class CaseTables
         $all = $this->rows($actor);
         $table = $this->table($actor, $all);
         try {
-            $query = Tables::query($request, $table);
+            $query = $this->control === 'visit-reads-include'
+                ? TableQuery::parseJson($table, Tables::raw($request))
+                : Tables::query($request, $table);
         } catch (InvalidTableQuery $error) {
             if ($this->control !== 'drops-invalid') {
                 throw $error;
@@ -309,6 +332,11 @@ final readonly class CaseTables
         }
         $meta = $query->meta($total);
         $data = TableData::of($rows, $meta);
+        // D120, D141: `$query->includes` holds only relations this actor is offered, read on a
+        // plain-JSON call only.
+        foreach ($query->includes as $name) {
+            $data->include($name, $this->included($name, $actor, $listed, $rows));
+        }
         if ($table->hasSelection()) {
             $data->selection($this->storedSelection($request, $table, $actor)->selection($total));
         }
@@ -319,6 +347,94 @@ final readonly class CaseTables
         }
 
         return new JsonResponse($table->visibleData($data));
+    }
+
+    /**
+     * The entries of include `$name` for the page's rows: a to-many relation's records of each
+     * row, a to-one relation's record the row points at (`null` outside the scope exactly as
+     * when there is none, D194).
+     *
+     * @param  list<array<string, int|string|null>>  $listed
+     * @param  list<Row>  $rows
+     * @return list<array{Key, Included}>
+     */
+    private function included(string $name, CaseActor $actor, array $listed, array $rows): array
+    {
+        $relation = $this->case->input->resource->relations->{$name};
+        $key = (string) $this->case->input->resource->key;
+        $entries = [];
+        foreach ($rows as $row) {
+            $parent = $row->key->value;
+            if ($relation->kind === 'belongs_to') {
+                $record = array_find($listed, static fn (array $record): bool => $record[$key] === $parent);
+                $target = $record[(string) $relation->foreignKey] ?? null;
+                $one = is_int($target) ? ($this->relatedRows($name, $actor, $target, $this->control === 'to-one-unscoped')[0] ?? null) : null;
+                $entries[] = [$row->key, Included::one($one)];
+
+                continue;
+            }
+            $entries[] = [$row->key, Included::many($this->relatedRows($name, $actor, (int) $parent))];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * The related records of relation `$name` (D120 items 3 and 4): for a `has_many` relation
+     * those of the row `$parent`, for a `belongs_to` relation the one whose key is `$parent`;
+     * only those inside the relation's own scope, by key, their cells as the include's columns
+     * are authorized for the actor (hidden ones dropped, sensitive ones masked).
+     *
+     * @return list<RelatedRow>
+     */
+    private function relatedRows(string $name, CaseActor $actor, int $parent, bool $unscoped = false): array
+    {
+        $relation = $this->case->input->resource->relations->{$name};
+        $column = match ($relation->kind) {
+            'has_many' => (string) $relation->foreignKey,
+            'belongs_to' => ($relation->ownerKey ?? 'id') === 'id' ? 'id' : throw new LogicException('the workbench reads belongs_to includes on the related id'),
+            default => throw new LogicException("the workbench includes no `{$relation->kind}` relations"),
+        };
+        $include = array_find($this->spec()->includes, static fn (stdClass $include): bool => $include->name === $name)
+            ?? throw new LogicException("an applied include `{$name}` is not declared");
+        $related = Table::make($name);
+        foreach ($include->columns as $spec) {
+            $built = Column::text((string) $spec->name, isset($spec->format) ? TextFormat::from((string) $spec->format) : null);
+            if (is_string($spec->see ?? null) && $this->control !== 'no-see') {
+                $built->can($spec->see);
+            }
+            $mask = $this->maskedFor($spec, $actor);
+            if ($mask !== null) {
+                $built->masked($mask);
+            }
+            $related->column($built);
+        }
+        $related->authorize($actor->abilities);
+        $query = $unscoped
+            ? DB::connection(CaseApp::CONNECTION)->table((string) $relation->table)
+            : $this->app->scopedTable((string) $relation->table, self::relationScope($relation), $actor);
+        $records = $query->where($column, $parent)->orderBy('id')->get();
+        if ($this->control === 'include-cap-before-scope') {
+            $first = DB::connection(CaseApp::CONNECTION)->table((string) $relation->table)->where($column, $parent)->orderBy('id')->limit(TableInclude::MAX_INCLUDED)->pluck('id')->all();
+            $records = $records->filter(static fn (stdClass $record): bool => in_array($record->id, $first, true));
+        }
+        $out = [];
+        foreach ($records as $record) {
+            $cells = [];
+            foreach ($include->columns as $spec) {
+                $stored = $record->{(string) $spec->name} ?? null;
+                $mask = $this->maskedFor($spec, $actor);
+                $cells[(string) $spec->name] = match (true) {
+                    $mask !== null => ($masked = $mask->apply($stored)) === null ? Cell::null() : Cell::masked($masked),
+                    $stored === null => Cell::null(),
+                    ($spec->format ?? null) === 'phone' => self::phoneCell((string) $stored),
+                    default => Cell::of(is_int($stored) ? $stored : (string) $stored),
+                };
+            }
+            $out[] = RelatedRow::forTable($related, (int) $record->id, $cells);
+        }
+
+        return $out;
     }
 
     /**
@@ -437,6 +553,14 @@ final readonly class CaseTables
             if (! in_array($name, $sent, true) || in_array($column->type, ['actions', 'drag_handle'], true)) {
                 continue;
             }
+            if ($column->type === 'relation') {
+                $cell = $this->relationCell($column, $actor, $key, $record);
+                if ($cell !== null) {
+                    $row->cell($name, $cell);
+                }
+
+                continue;
+            }
             $stored = $record[self::source($column)] ?? null;
             $mask = $this->maskedFor($column, $actor);
             $row->cell($name, match (true) {
@@ -447,6 +571,107 @@ final readonly class CaseTables
         }
 
         return $row;
+    }
+
+    /**
+     * A relation cell of record `$key` (D90, D145): a counter or many relation over the related
+     * rows inside the related resource's own scope, linked to the related table for actors with
+     * the link's `see`; a single relation as `{id, v, href?}`, absent when the related record is
+     * outside the scope or there is none, alike.
+     *
+     * @param  array<string, int|string|null>  $record
+     */
+    private function relationCell(stdClass $column, CaseActor $actor, int $key, array $record): ?Cell
+    {
+        $relation = $this->case->input->resource->relations->{(string) $column->relation};
+        $many = ($column->count ?? false) === true || ($column->many ?? false) === true;
+        if ($relation->kind !== ($many ? 'has_many' : 'belongs_to')) {
+            throw new LogicException('a counter or many relation reads a has_many relation, a single one a belongs_to');
+        }
+        if (($column->count ?? false) === true) {
+            return Cell::count($this->relationQuery($relation, $actor, $key)->count(), $this->relatedLink($column, $actor, $key));
+        }
+        if (($column->many ?? false) === true) {
+            $listed = $this->relationQuery($relation, $actor, $key)->limit(self::manyLimit($column))->get();
+            $total = $this->control === 'relation-more-unscoped'
+                ? DB::connection(CaseApp::CONNECTION)->table((string) $relation->table)->where((string) $relation->foreignKey, $key)->count()
+                : $this->relationQuery($relation, $actor, $key)->count();
+            $items = [];
+            foreach ($listed as $related) {
+                $id = (int) $related->id;
+                $items[] = CellItem::of((string) ($related->{(string) $relation->label} ?? ''), $id, $this->itemPage($column, $actor, $id));
+            }
+
+            return Cell::items($items, $total - count($items), $this->relatedLink($column, $actor, $key));
+        }
+        $foreign = $record[(string) $relation->foreignKey] ?? null;
+        if (! is_int($foreign)) {
+            return null;
+        }
+        $related = $this->relationQuery($relation, $actor, $foreign)->first();
+        if ($related === null) {
+            return $this->control === 'relation-neutral-cell' ? Cell::of('Not available') : null;
+        }
+        $id = (int) $related->{(string) $relation->ownerKey};
+
+        return Cell::relation((string) ($related->{(string) $relation->label} ?? ''), $this->itemPage($column, $actor, $id))->id($id);
+    }
+
+    /** The related rows of record `$key` inside the related resource's scope, by key. */
+    private function relationQuery(stdClass $relation, CaseActor $actor, int $key): Builder
+    {
+        $column = match ($relation->kind) {
+            'has_many' => (string) $relation->foreignKey,
+            'belongs_to' => (string) $relation->ownerKey,
+            default => throw new LogicException("the workbench reads no `{$relation->kind}` relations"),
+        };
+
+        return $this->app->scopedTable((string) $relation->table, self::relationScope($relation), $actor)
+            ->where($column, $key)->orderBy($relation->kind === 'has_many' ? 'id' : $column);
+    }
+
+    /** A relation's own scope; the workbench reads no relation without one (fail closed). */
+    private static function relationScope(stdClass $relation): stdClass
+    {
+        return $relation->scope instanceof stdClass ? $relation->scope : throw new LogicException('a relation without its own scope');
+    }
+
+    private static function manyLimit(stdClass $column): int
+    {
+        return is_int($column->limit ?? null) ? $column->limit : 5;
+    }
+
+    /** The related record's page for actors with the column's `item.see` (D90 item 3). */
+    private function itemPage(stdClass $column, CaseActor $actor, int $id): ?string
+    {
+        $item = $column->item ?? null;
+        if (! $item instanceof stdClass || ! is_string($item->page ?? null)) {
+            return null;
+        }
+
+        return $this->control === 'no-see' || ! isset($item->see) || $this->can($actor, $item->see) ? str_replace('{key}', (string) $id, $item->page) : null;
+    }
+
+    /**
+     * The related-table link of a counter or many relation (D90 item 4, D145), for actors with
+     * the link's `see`, on every row. The case declares no table for the related page, so this
+     * stands in for it: an application passes its real related table, authorized for the actor.
+     */
+    private function relatedLink(stdClass $column, CaseActor $actor, int $key): ?string
+    {
+        $link = $column->link ?? null;
+        if (! $link instanceof stdClass || $this->control !== 'no-see' && isset($link->see) && ! $this->can($actor, $link->see)) {
+            return null;
+        }
+        $filter = (string) $link->filter;
+        $related = Table::make('related')->filter(($link->list ?? false) === true && $this->control !== 'relation-link-scalar'
+            ? Filter::asyncSelect($filter, $filter)->multiple()
+            : Filter::number($filter));
+        foreach ($this->control === 'relation-link-no-blank' ? [] : $link->blank ?? [] as $blank) {
+            $related->filter(Filter::select((string) $blank)->option('any', 'Any')->default('any'));
+        }
+
+        return $related->authorize($actor->abilities)->relatedHref((string) $link->page, $filter, $key);
     }
 
     /** @param array<string, int|string|null> $record */
@@ -493,6 +718,14 @@ final readonly class CaseTables
     /** A phone cell for the NANP and Ukrainian mobile numbers of the spec's dataset. */
     public static function phoneCell(string $number): Cell
     {
+        [$phone, $formatted] = self::phone($number);
+
+        return Cell::of($phone)->format(TextFormat::Phone)->formatted($formatted);
+    }
+
+    /** @return array{Phone, string} the phone and its international text */
+    private static function phone(string $number): array
+    {
         if (preg_match('/^\+1(\d{3})(\d{3})(\d{4})$/D', $number, $nanp) === 1) {
             [$country, $formatted] = ['US', "+1 {$nanp[1]} {$nanp[2]} {$nanp[3]}"];
         } elseif (preg_match('/^\+380(\d{2})(\d{3})(\d{4})$/D', $number, $ua) === 1) {
@@ -501,7 +734,7 @@ final readonly class CaseTables
             throw new LogicException("the workbench formats no {$number}");
         }
 
-        return Cell::of(new Phone($number, $country))->format(TextFormat::Phone)->formatted($formatted);
+        return [new Phone($number, $country), $formatted];
     }
 
     /** Whether the row policy of command `$key` (its `rows` conditions) allows it on `$row`. */
@@ -585,5 +818,33 @@ final readonly class CaseTables
             abort(403);
         }
         throw new LogicException('the workbench moves no rows yet ('.$reorder->op.', '.count($rows).' rows)');
+    }
+
+    /**
+     * `POST {endpoint}/reveal` (§6a.5): against the table as declared (every sensitive column
+     * masked, `revealable` where it declares `reveal`), so an actor without the right gets the
+     * `403`, not a `404`; then the right, the audit entry and the raw value.
+     */
+    private function reveal(Request $request): Response
+    {
+        $actor = $this->actor($request);
+        $reveal = Calls::reveal($request, $this->table($actor, [], true), $this->scope($actor));
+        $column = $this->column($reveal->request->column) ?? throw new LogicException('a revealable column the case does not declare');
+        if ($this->control !== 'reveals-without-right' && ! $this->can($actor, $column->sensitive->reveal ?? null)) {
+            abort(403);
+        }
+        $record = $reveal->row->record;
+        assert($record instanceof stdClass);
+        $stored = $record->{self::source($column)} ?? null;
+        $value = match (true) {
+            $stored === null => null,
+            ($column->format ?? null) === 'phone' => self::phone((string) $stored)[0],
+            default => (string) $stored,
+        };
+        $audit = $this->control === 'reveals-unaudited'
+            ? static fn (array $entry): null => null
+            : $this->app->audit(...);
+
+        return $reveal->answer($actor->id, (string) $this->case->input->resource->name, $value, static fn (AuditEntry $entry) => $audit($entry->toArray()));
     }
 }

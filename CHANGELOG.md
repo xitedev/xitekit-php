@@ -154,6 +154,13 @@ README.
   gets the query with the invalid filters dropped), `Calls::selection()` and `Calls::reorder()`.
   The page `url` keeps the query as the client sent it. `access/scoping`, `column-hidden`,
   `filter-invalid-422`, `table-query-rules` and `masked-sort-blocked` pass on the workbench.
+- Resources and scoping part b (XIT-536): reveal (§6a.5): `Core\Table\RevealRequest`,
+  `RevealResponse`, `AuditEntry`, `Table::revealableColumn()`, `Laravel\Calls::reveal()` (header,
+  body, revealable column, scope: `400`, `400`, `404`, `404`) and `Laravel\Reveal::answer()`
+  (writes the audit entry before the value, `no-store`, a failing audit is a `500` without the
+  value). The case runner checks `effects.db` and `effects.audit` (D104, D139):
+  `ResourceBackend::tableRows()` and `auditEntries()`. `access/reveal-audit`, `relation-counts`
+  and `include-scope` pass on the workbench, with fault controls for each.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

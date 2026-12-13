@@ -61,6 +61,9 @@ final class CaseApp implements ResourceBackend
 
     private ?ResourceCase $case = null;
 
+    /** @var list<array<string, mixed>> the audit log of the running actor, oldest first */
+    private array $audit = [];
+
     public function __construct(private readonly ?string $control = null) {}
 
     public function validate(string $schema, mixed $document): ?string
@@ -94,6 +97,7 @@ final class CaseApp implements ResourceBackend
             DB::connection(self::CONNECTION)->unprepared($seed);
         }
         $this->case = $case;
+        $this->audit = [];
         $this->users($case);
         Cache::flush();
         // No login session of an earlier actor stays reachable.
@@ -135,6 +139,28 @@ final class CaseApp implements ResourceBackend
         if (isset($case->input->signOut)) {
             $this->signOut($case->input->signOut);
         }
+    }
+
+    /** @param list<string> $columns */
+    public function tableRows(string $table, array $columns): array
+    {
+        $rows = [];
+        foreach (DB::connection(self::CONNECTION)->table($table)->select($columns)->orderBy('id')->get() as $row) {
+            $rows[] = (object) (array) $row;
+        }
+
+        return $rows;
+    }
+
+    public function auditEntries(): array
+    {
+        return array_map(static fn (array $entry): stdClass => (object) $entry, $this->audit);
+    }
+
+    /** @param array<string, mixed> $entry */
+    public function audit(array $entry): void
+    {
+        $this->audit[] = $entry;
     }
 
     /** @return list<Answer> */
@@ -316,8 +342,13 @@ final class CaseApp implements ResourceBackend
     /** The rows of `$input->resource` in the actor's scope (`scope.where` unless it holds `scope.bypass`). */
     public function scoped(stdClass $input, CaseActor $actor): Builder
     {
-        $rows = DB::connection(self::CONNECTION)->table((string) $input->resource->table);
-        $scope = $input->scope ?? null;
+        return $this->scopedTable((string) $input->resource->table, $input->scope ?? null, $actor);
+    }
+
+    /** The rows of `$table` inside `$scope` (a case-input scope) for `$actor`; all rows without one. */
+    public function scopedTable(string $table, mixed $scope, CaseActor $actor): Builder
+    {
+        $rows = DB::connection(self::CONNECTION)->table($table);
         if ($scope instanceof stdClass && $this->control !== 'unscoped' && ! in_array($scope->bypass ?? null, $actor->abilities, true)) {
             foreach ($scope->where as $where) {
                 $rows->where((string) $where->column, $actor->attribute((string) $where->actor));

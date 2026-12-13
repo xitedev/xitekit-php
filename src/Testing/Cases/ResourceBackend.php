@@ -27,6 +27,25 @@ interface ResourceBackend extends CaseChecks
      */
     public function signIn(ResourceCase $case, CaseActor $actor): array;
 
+    /**
+     * Every row of `$table` with exactly `$columns` (D104), each an object of text, integer,
+     * real or null values, for a case whose expected files list `effects.db`. Called right after
+     * {@see start()} (the seeded rows) and after the replay.
+     *
+     * @param  list<string>  $columns
+     * @return list<\stdClass>
+     */
+    public function tableRows(string $table, array $columns): array;
+
+    /**
+     * Every audit entry the application wrote since {@see start()}, oldest first, each as its
+     * JSON value (`common.schema.json#/$defs/auditEntry`), for a case whose expected files list
+     * `effects.audit` (D139: the complete list, in order).
+     *
+     * @return list<mixed>
+     */
+    public function auditEntries(): array;
+
     /** The application's own origin (`http://localhost`), for `Location` and `Origin` checks. */
     public function origin(): string;
 }

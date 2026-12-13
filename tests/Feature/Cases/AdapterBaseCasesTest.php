@@ -67,7 +67,7 @@ it('breaks a case whose step, expected entry, effects or subject it does not che
         $request->steps[0]->tamper = 'values';
     }));
     $effects = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/expected.member.protocol.json", function (stdClass $expected): void {
-        $expected->effects = (object) ['db' => (object) ['users' => []]];
+        $expected->effects = (object) ['bogus' => []];
     }));
     $subject = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/case.json", function (stdClass $case): void {
         $case->subject = 'detail';
@@ -75,6 +75,18 @@ it('breaks a case whose step, expected entry, effects or subject it does not che
     foreach ([$stepKey, $effects, $subject] as $dir) {
         expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
     }
+});
+
+it('checks the database and audit effects an expected file lists', function (): void {
+    $effects = fn (array $effects) => editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/expected.member.protocol.json", function (stdClass $expected) use ($effects): void {
+        $expected->effects = json_decode((string) json_encode($effects));
+    }));
+    expect(ResourceCases::problems(new CaseApp, $effects(['db' => ['users' => [['id' => 3, 'name' => 'Member User']]], 'audit' => []])))->toBe([])
+        ->and(ResourceCases::problems(new CaseApp, $effects(['db' => ['users' => [['id' => 3, 'name' => 'Nobody']]]])))
+        ->toBe(['member: effects: users row 3: name "Member User", expected "Nobody"'])
+        ->and(ResourceCases::problems(new CaseApp, $effects(['audit' => [['action' => 'reveal', 'actor' => 3, 'resource' => 'users', 'key' => 3, 'column' => 'email', 'at' => '2026-12-04T12:00:00Z']]])))->toHaveCount(1)->each->toContain('effects: the audit log holds []')
+        ->and(ResourceCases::problems(new CaseApp, $effects(['mail' => []])))->toBe(['member: effects.mail: the resource runner records no mail']);
+    expect(fn () => ResourceCases::problems(new CaseApp, $effects(['db' => ['users' => [['name' => 'x']]]])))->toThrow(MalformedCase::class);
 });
 
 it('sends exactly the step headers, with the forged and cookieless variants', function (): void {

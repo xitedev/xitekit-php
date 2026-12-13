@@ -11,6 +11,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scopes;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Table\AuditEntry;
 use Xite\Xitekit\Core\Table\Column;
 use Xite\Xitekit\Core\Table\Filter;
 use Xite\Xitekit\Core\Table\SelectedRows;
@@ -18,6 +20,7 @@ use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Records;
+use Xite\Xitekit\Laravel\Reveal;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
@@ -125,4 +128,48 @@ it('answers invalid filters by client class (D48)', function (): void {
         ->assertJsonPath('errors', ['filter.updated.from' => ['Updated: invalid value.']]);
     $this->get('/notes?filter[updated][from]=2026-13-45', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('filters', []);
     $this->get('/notes?filter[updated][from]=2026-13-45')->assertOk()->assertJsonPath('filters', []);
+});
+
+it('reads a reveal call in the spec order and audits before the value goes out', function (): void {
+    $declared = fn () => Table::make('notes')->column(Column::text('title'), Column::text('code')->masked(Mask::partial(2))->revealable())->authorize([]);
+    $audit = [];
+    Route::post('/_xk/table/notes/reveal', function (Request $request) use ($declared, &$audit) {
+        $reveal = Calls::reveal($request, $declared(), $this->scope);
+        abort_unless($request->header('X-Right') === 'yes', 403);
+
+        return $reveal->answer(7, 'notes', 'secret-'.$reveal->row->record->id, function (AuditEntry $entry) use (&$audit): void {
+            $audit[] = $entry->toArray();
+        }, '2026-12-04T12:00:00Z');
+    });
+    $refused = [];
+    $broken = function (Closure $answer) use ($declared, &$refused) {
+        return function (Request $request) use ($declared, $answer, &$refused) {
+            $reveal = Calls::reveal($request, $declared(), $this->scope);
+            $audit = function (AuditEntry $entry) use (&$refused): void {
+                $refused[] = $entry->toArray();
+            };
+
+            return $answer($reveal, $audit);
+        };
+    };
+    Route::post('/_xk/broken/resource', $broken(fn (Reveal $reveal) => $reveal->answer(7, 'Not An Id', 'raw-secret-1', fn () => null)));
+    Route::post('/_xk/broken/throws', $broken(fn (Reveal $reveal) => $reveal->answer(7, 'notes', 'raw-secret-2', fn () => throw new RuntimeException('down'))));
+    Route::post('/_xk/broken/false', $broken(fn (Reveal $reveal) => $reveal->answer(7, 'notes', 'raw-secret-3', fn () => false)));
+    Route::post('/_xk/broken/binary', $broken(fn (Reveal $reveal, Closure $audit) => $reveal->answer(7, 'notes', "raw-secret-\xff", $audit)));
+    Route::post('/_xk/broken/unsafe', $broken(fn (Reveal $reveal, Closure $audit) => $reveal->answer(7, 'notes', PHP_INT_MAX, $audit)));
+    $right = [...$this->json, 'X-Right' => 'yes'];
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 1, 'column' => 'code'], $right)->assertOk()
+        ->assertExactJson(['value' => 'secret-1'])->assertHeader('Cache-Control', 'no-store');
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 1, 'column' => 'code'], $this->json)->assertForbidden();
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 2, 'column' => 'code'], $right)->assertNotFound();
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 1, 'column' => 'title'], $right)->assertNotFound();
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 1, 'column' => 'code', 'extra' => 1], $right)->assertStatus(400)->assertExactJson(['message' => 'The reveal request is invalid.']);
+    $this->postJson('/_xk/table/notes/reveal', ['key' => '../x', 'column' => 'code'], $right)->assertStatus(400);
+    $this->postJson('/_xk/table/notes/reveal', ['key' => 1, 'column' => 'code'], ['Accept' => 'application/json'])->assertStatus(400);
+    foreach (['resource', 'throws', 'false', 'binary', 'unsafe'] as $path) {
+        $this->postJson('/_xk/broken/'.$path, ['key' => 1, 'column' => 'code'], $this->json)->assertServerError()
+            ->assertExactJson(['message' => 'Server Error']);
+    }
+    expect($refused)->toBe([]);
+    expect($audit)->toBe([['action' => 'reveal', 'actor' => 7, 'resource' => 'notes', 'key' => 1, 'column' => 'code', 'at' => '2026-12-04T12:00:00Z']]);
 });

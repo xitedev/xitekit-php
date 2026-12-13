@@ -647,6 +647,27 @@ final class Table implements JsonSerializable
     }
 
     /**
+     * The column `$name` when the actor may ask to reveal it: sent, masked and `revealable`
+     * (a stack child included). Any other name has no reveal target (`404`); the reveal right
+     * itself is still the handler's check (`403`).
+     *
+     * @throws UnresolvedPermission
+     */
+    public function revealableColumn(string $name): ?Column
+    {
+        $sent = $this->sent();
+        foreach ($this->columns as $column) {
+            foreach ($column->isShown() ? $column->cellColumns() : [] as $cell) {
+                if ($cell->name === $name && $cell->isRevealable() && isset($sent->masked[$name])) {
+                    return $cell;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether the table has a selection target (`{endpoint}/selection`) for this actor: it is
      * selectable, or it sends a bulk action.
      */
