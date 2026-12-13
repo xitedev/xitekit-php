@@ -24,8 +24,12 @@ final class Lint
 
     private const int DEFAULT_GRID_COLS = 12;
 
-    /** D215: `profile.social` re-authenticates with the same two-factor codes. */
-    private const array TWO_FACTOR_PRESETS = ['auth.twofactor', 'profile.twofactor', 'profile.social'];
+    /** D215: `profile.social` re-authenticates with the same two-factor codes; so do `auth.consent` (D241) and `profile.mcp` (D242). */
+    private const array TWO_FACTOR_PRESETS = ['auth.twofactor', 'profile.twofactor', 'profile.social', 'auth.consent', 'profile.mcp'];
+
+    private const array MCP_LEVELS = ['read', 'write', 'full'];
+
+    private const string UPLOAD_TOKEN = '/^[A-Za-z0-9._~-]{22,256}$/D';
 
     private const array NESTED_TYPES = ['text', 'textarea', 'boolean', 'select', 'radio', 'checkbox', 'datetime', 'time', 'money', 'phone', 'tags', 'text_list', 'key_value', 'rich_text', 'markdown', 'group', 'repeater'];
 
@@ -105,6 +109,8 @@ final class Lint
                     ...self::chartProblems($where, Json::at($value, 'data'), Json::get($value, 'chart'), Json::get($value, 'xType')),
                     ...self::chartAxisProblems($where, $value),
                 ];
+            case 'auth#/$defs/mcpResponse':
+                return self::mcpResponseProblems($value);
             case 'auth#/$defs/twoFactorResponse':
                 return self::twoFactorResponseProblems($value);
             case 'shared-props#/$defs/paletteResponse':
@@ -818,18 +824,128 @@ final class Lint
      */
     public static function phoneValueProblems(mixed $form): array
     {
+        return self::strayPhoneProblems(Json::list(Json::at($form, 'fields')), Json::at($form, 'values'), '');
+    }
+
+    /**
+     * @param  list<mixed>  $fields
+     * @return list<string>
+     */
+    private static function strayPhoneProblems(array $fields, mixed $values, string $path): array
+    {
+        $problems = [];
+        foreach ($fields as $field) {
+            $name = Json::at($field, 'name');
+            if (! is_string($name) || ! Json::has($values, $name)) {
+                continue;
+            }
+            $at = $path === '' ? $name : "{$path}.{$name}";
+            $type = Json::at($field, 'type');
+            $value = Json::at($values, $name);
+            if ($type === 'phone' && Json::at($field, 'nonGeographic') !== true) {
+                foreach (Json::isList($value) ? $value : [$value] as $one) {
+                    if (Json::isObject($one) && Json::has($one, 'country') && Json::at($one, 'country') === null) {
+                        $problems[] = "phone input {$at} carries a non-geographic value without nonGeographic (D114)";
+                        break;
+                    }
+                }
+            } elseif (($type === 'group' || $type === 'repeater') && Json::isList(Json::at($field, 'fields'))) {
+                $rows = $type === 'repeater' ? Json::list($value) : [$value];
+                foreach ($rows as $index => $row) {
+                    if (Json::isObject($row)) {
+                        array_push($problems, ...self::strayPhoneProblems(Json::list(Json::at($field, 'fields')), $row, $type === 'repeater' ? "{$at}.{$index}" : $at));
+                    }
+                }
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * The fields of `$fields` and, at every depth, the children of their groups and repeaters.
+     *
+     * @param  list<mixed>  $fields
+     * @return list<mixed>
+     */
+    private static function allFields(array $fields): array
+    {
+        $all = [];
+        foreach ($fields as $field) {
+            if (Json::isObject($field)) {
+                $all[] = $field;
+                array_push($all, ...self::allFields(Json::list(Json::at($field, 'fields'))));
+            }
+        }
+
+        return $all;
+    }
+
+    /**
+     * D69 items 6, 7 and 9 (XIT-516): a `file` or `media_gallery` value is `null`, one item for a
+     * single file or a list for a `multiple` file or a gallery (at most `maxFiles` and 1000
+     * items); each item exactly `{id}` of the field's `existing` or `{token}` of the token shape
+     * (kept on the 303 of a failed submit); no item twice.
+     *
+     * @return list<string>
+     */
+    private static function uploadValueProblems(mixed $form): array
+    {
         $values = Json::at($form, 'values');
         $problems = [];
         foreach (Json::list(Json::at($form, 'fields')) as $field) {
-            if (Json::at($field, 'type') !== 'phone' || Json::at($field, 'nonGeographic') === true) {
+            $type = Json::at($field, 'type');
+            $name = Json::at($field, 'name');
+            if (($type !== 'file' && $type !== 'media_gallery') || ! is_string($name) || ! Json::has($values, $name)) {
                 continue;
             }
-            $name = Json::text(Json::get($field, 'name'));
             $value = Json::at($values, $name);
-            foreach (Json::isList($value) ? $value : [$value] as $one) {
-                if (Json::isObject($one) && Json::has($one, 'country') && Json::at($one, 'country') === null) {
-                    $problems[] = "phone input {$name} carries a non-geographic value without nonGeographic (D114)";
-                    break;
+            if ($value === null) {
+                continue;
+            }
+            $where = "upload field {$name}";
+            $list = Json::at($field, 'multiple') === true || $type === 'media_gallery';
+            if (Json::isList($value) !== $list) {
+                $problems[] = $list ? "{$where}: one item, but the field takes a list (D69)" : "{$where}: a list value, but the field takes one file (D69)";
+
+                continue;
+            }
+            $items = $list ? Json::list($value) : [$value];
+            $maxFiles = Json::at($field, 'maxFiles');
+            $cap = min(Json::isNumber($maxFiles) ? $maxFiles : 1000, 1000);
+            if (count($items) > $cap) {
+                $problems[] = "{$where}: ".count($items).' items, more than the field takes (D69)';
+            }
+            $existing = [];
+            foreach (Json::list(Json::at($field, 'existing')) as $media) {
+                $existing[Json::text(Json::get($media, 'id'))] = true;
+            }
+            $seen = [];
+            foreach ($items as $item) {
+                $keys = Json::isObject($item) ? Json::keys($item) : [];
+                $identity = null;
+                if ($keys === ['id']) {
+                    $id = Json::at($item, 'id');
+                    if ((is_string($id) || Json::isNumber($id)) && isset($existing[Json::text($id)])) {
+                        $identity = 'id:'.Json::text($id);
+                    } else {
+                        $problems[] = "{$where}: id ".Json::show($id).' is none of existing (D69)';
+                    }
+                } elseif ($keys === ['token']) {
+                    $token = Json::at($item, 'token');
+                    if (is_string($token) && preg_match(self::UPLOAD_TOKEN, $token) === 1) {
+                        $identity = "token:{$token}";
+                    } else {
+                        $problems[] = "{$where}: a malformed upload token (D69)";
+                    }
+                } else {
+                    $problems[] = "{$where}: every item is exactly {id} or {token} (D69)";
+                }
+                if ($identity !== null && isset($seen[$identity])) {
+                    $problems[] = "{$where}: an item is listed twice (D69)";
+                }
+                if ($identity !== null) {
+                    $seen[$identity] = true;
                 }
             }
         }
@@ -848,14 +964,14 @@ final class Lint
         if (! is_string($preset)) {
             return [];
         }
-        $providers = self::providerIdProblems($form);
+        $providers = [...self::providerIdProblems($form), ...self::mcpStateProblems($form)];
         if ($providers !== []) {
             return $providers;
         }
         $fields = Json::list(Json::at($form, 'fields'));
         $problems = [];
         if (str_starts_with($preset, 'auth.') || str_starts_with($preset, 'profile.')) {
-            foreach ($fields as $field) {
+            foreach (self::allFields($fields) as $field) {
                 if (Json::at($field, 'type') === 'phone' && Json::at($field, 'nonGeographic') === true) {
                     $problems[] = "{$preset} phone input ".Json::text(Json::get($field, 'name')).' accepts non-geographic numbers; auth.* and profile.* forms never do (D114)';
                 }
@@ -930,6 +1046,7 @@ final class Lint
             ...self::nestedFieldProblems($fields, '', 0, false, false),
             ...self::nestedValueProblems($fields, Json::at($form, 'values'), ''),
             ...self::stepProblems($form),
+            ...self::uploadValueProblems($form),
         ];
         $seen = [];
         foreach ($fields as $field) {
@@ -1185,6 +1302,117 @@ final class Lint
         }
 
         return $problems;
+    }
+
+    /**
+     * D241: the preselected level and every level that re-authenticates are levels the actor may
+     * grant; a loopback redirect is never verified and `loopbackOnly` goes with a loopback host.
+     * D242: token and connection ids unique; an item above `maxLevel` offers `level`; at `none`
+     * nothing but `revoke`; `create` only under the limit; the re-authentication field matches
+     * `mcp.reauth`.
+     *
+     * @return list<string>
+     */
+    public static function mcpStateProblems(mixed $form): array
+    {
+        $problems = [];
+        $consent = Json::at($form, 'consent');
+        if (Json::isObject($consent) && Json::isList(Json::at($consent, 'levels'))) {
+            $allowed = [];
+            foreach (Json::list(Json::at($consent, 'levels')) as $level) {
+                if (Json::at($level, 'allowed') === true) {
+                    $allowed[Json::id(Json::get($level, 'id'))] = true;
+                }
+            }
+            $requested = Json::at($consent, 'requested');
+            if (is_string($requested) && ! isset($allowed[Json::id($requested)])) {
+                $problems[] = "consent.requested {$requested} is a level the actor may not grant (D241)";
+            }
+            foreach (Json::list(Json::at($consent, 'reauth')) as $level) {
+                if (! isset($allowed[Json::id($level)])) {
+                    $problems[] = 'consent.reauth names '.Json::text($level).', a level the actor may not grant (D241)';
+                }
+            }
+            $host = Json::at($consent, 'redirectHost');
+            $loopback = is_string($host) && preg_match('/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/D', $host) === 1;
+            if ($loopback && Json::at(Json::at($consent, 'client'), 'verified') === true) {
+                $problems[] = 'consent.client is verified with a loopback redirect; loopback is never verified (D241, D243)';
+            }
+            if (Json::at($consent, 'loopbackOnly') === true && ! $loopback) {
+                $problems[] = 'consent.loopbackOnly with a public redirect host (D241)';
+            }
+        }
+        $mcp = Json::at($form, 'mcp');
+        if (Json::isObject($mcp)) {
+            foreach (['tokens', 'connections'] as $where) {
+                $seen = [];
+                foreach (Json::list(Json::at($mcp, $where)) as $item) {
+                    $id = Json::text(Json::get($item, 'id'));
+                    if (isset($seen[$id])) {
+                        $problems[] = "mcp.{$where}: id ".Json::show($id).' twice; ids are unique (D242)';
+                        break;
+                    }
+                    $seen[$id] = true;
+                }
+            }
+            $maxLevel = Json::at($mcp, 'maxLevel');
+            $max = $maxLevel === 'none' ? -1 : self::mcpLevel($maxLevel);
+            foreach (['tokens', 'connections'] as $where) {
+                foreach (Json::list(Json::at($mcp, $where)) as $item) {
+                    $actions = Json::list(Json::at($item, 'actions'));
+                    $id = Json::text(Json::get($item, 'id'));
+                    if ($maxLevel === 'none') {
+                        if (in_array('level', $actions, true)) {
+                            $problems[] = "mcp.{$where} {$id}: level offered at maxLevel none; only revoke (D242)";
+                        }
+                    } elseif (self::mcpLevel(Json::at($item, 'level')) > $max && ! in_array('level', $actions, true)) {
+                        $problems[] = "mcp.{$where} {$id}: a level above maxLevel without the level action; the actor can always lower it (D242)";
+                    }
+                }
+            }
+            $create = in_array('create', Json::list(Json::at($mcp, 'actions')), true);
+            if ($create && $maxLevel === 'none') {
+                $problems[] = 'mcp.actions offers create at maxLevel none (D242)';
+            }
+            $limit = Json::at(Json::at($mcp, 'limits'), 'tokens');
+            if ($create && Json::isList(Json::at($mcp, 'tokens')) && Json::isInteger($limit) && count(Json::list(Json::at($mcp, 'tokens'))) >= $limit) {
+                $problems[] = 'mcp.actions offers create at the token limit (D242)';
+            }
+            $fields = Json::list(Json::at($form, 'fields'));
+            $reauth = Json::at($mcp, 'reauth');
+            if ($reauth === 'code' && ! self::some($fields, static fn (mixed $f): bool => Json::at($f, 'name') === 'code')) {
+                $problems[] = 'profile.mcp re-authenticates with code but has no code field (D242)';
+            }
+            if ($reauth === 'password' && ! self::some($fields, static fn (mixed $f): bool => Json::at($f, 'type') === 'text' && Json::at($f, 'inputType') === 'password' && Json::at($f, 'autocomplete') === 'current-password')) {
+                $problems[] = 'profile.mcp re-authenticates with the password but has no current-password input (D242)';
+            }
+        }
+
+        return $problems;
+    }
+
+    /** Index of an MCP level in `read`, `write`, `full`; -1 for anything else (JS `indexOf`). */
+    private static function mcpLevel(mixed $level): int
+    {
+        $index = array_search($level, self::MCP_LEVELS, true);
+
+        return $index === false ? -1 : $index;
+    }
+
+    /**
+     * D242: a secret comes with its token and starts with the token's prefix.
+     *
+     * @return list<string>
+     */
+    public static function mcpResponseProblems(mixed $answer): array
+    {
+        $secret = Json::at($answer, 'secret');
+        $prefix = Json::at(Json::at($answer, 'token'), 'prefix');
+        if (! is_string($secret) || ! is_string($prefix)) {
+            return [];
+        }
+
+        return str_starts_with($secret, $prefix) ? [] : ["mcpResponse secret does not start with its token's prefix (D242)"];
     }
 
     /**

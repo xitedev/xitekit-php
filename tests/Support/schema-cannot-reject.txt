@@ -2,6 +2,7 @@
 # (`check:schema`, scripts/validate.mjs and scripts/lib.mjs of xitekit-spec), and the builders of
 # this package reject them instead. tests/Unit/Core/SchemaFixturesTest.php fails when this list
 # and the vendored schemas drift apart. Same set as xitekit-rs `SCHEMA_CANNOT_REJECT` on spec 1.4.0.
+auth/defs/mcpResponse/invalid/secret-other-prefix.json
 auth/defs/twoFactorResponse/invalid/recovery-code-low-entropy.json
 auth/defs/twoFactorResponse/invalid/recovery-codes-normalized-duplicate.json
 auth/defs/twoFactorResponse/invalid/setup-duplicate-secret.json
@@ -13,6 +14,11 @@ auth/defs/twoFactorResponse/invalid/setup-secret-mismatch.json
 auth/defs/twoFactorResponse/invalid/setup-secret-partial-group.json
 auth/defs/twoFactorResponse/invalid/setup-uri-without-secret.json
 auth/defs/twoFactorResponse/invalid/setup-weak-params.json
+auth/invalid/consent-code-value.json
+auth/invalid/consent-loopback-only-public-host.json
+auth/invalid/consent-password-value.json
+auth/invalid/consent-requested-not-allowed.json
+auth/invalid/consent-verified-loopback.json
 auth/invalid/login-email-and-phone.json
 auth/invalid/login-password-value.json
 auth/invalid/login-phone-as-text.json
@@ -23,7 +29,15 @@ auth/invalid/otp-code-without-autocomplete.json
 auth/invalid/otp-with-phone.json
 auth/invalid/otp-without-code.json
 auth/invalid/profile-edit-phone-code-value.json
+auth/invalid/profile-edit-phone-non-geographic-nested.json
 auth/invalid/profile-edit-phone-non-geographic.json
+auth/invalid/profile-mcp-connection-above-max.json
+auth/invalid/profile-mcp-create-at-limit.json
+auth/invalid/profile-mcp-create-at-none.json
+auth/invalid/profile-mcp-duplicate-token-id.json
+auth/invalid/profile-mcp-level-at-none.json
+auth/invalid/profile-mcp-password-value.json
+auth/invalid/profile-mcp-without-reauth.json
 auth/invalid/profile-password-confirmation-value.json
 auth/invalid/profile-password-current-value.json
 auth/invalid/profile-social-account-subject.json
@@ -137,6 +151,7 @@ filter/invalid/number-range-state-default-text.json
 filter/invalid/select-empty-options-default.json
 filter/invalid/text-default-blank.json
 form/defs/resolveResponse/invalid/phone-non-geographic-value-without-option.json
+form/defs/resolveResponse/invalid/upload-value-outside-existing.json
 form/invalid/child-create-ref-keyless.json
 form/invalid/child-edit-ref-keyless.json
 form/invalid/child-fill-from-component.json
@@ -165,11 +180,22 @@ form/invalid/nested-file.json
 form/invalid/nested-generator.json
 form/invalid/nested-hidden-input.json
 form/invalid/nested-password.json
+form/invalid/nested-phone-non-geographic-value.json
 form/invalid/nested-repeater-in-repeater.json
 form/invalid/phone-non-geographic-value-without-option.json
 form/invalid/repeater-invisible-child.json
 form/invalid/repeater-min-over-max.json
+form/invalid/repeater-phone-non-geographic-value.json
 form/invalid/repeater-readonly-child.json
+form/invalid/upload-value-bare-id.json
+form/invalid/upload-value-duplicate-id.json
+form/invalid/upload-value-extra-member.json
+form/invalid/upload-value-list-on-single.json
+form/invalid/upload-value-malformed-token.json
+form/invalid/upload-value-nested-list.json
+form/invalid/upload-value-outside-existing.json
+form/invalid/upload-value-over-max-files.json
+form/invalid/upload-value-single-on-list.json
 form/invalid/values-group-not-object.json
 form/invalid/values-repeater-too-many-rows.json
 form/invalid/values-unknown-nested-key.json

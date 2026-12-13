@@ -9,7 +9,7 @@ reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIB
 coding agents: [`AGENTS.md`](AGENTS.md).
 
 - Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.4.0`, pinned in
-  [`spec.lock`](spec.lock) to commit `7dfabfd` and vendored under `spec/` (tests only). Refresh
+  [`spec.lock`](spec.lock) to commit `b5af3c3` and vendored under `spec/` (tests only). Refresh
   with `scripts/sync-spec.sh`, check with `scripts/check-spec.sh`.
 - Renderer: [xitekit-vue](https://github.com/xitedev/xitekit-vue) (`@xitedev/xitekit` on npm).
 - Requirements: PHP 8.5, Laravel 13, `inertiajs/inertia-laravel` 3, the `intl` and `mbstring`

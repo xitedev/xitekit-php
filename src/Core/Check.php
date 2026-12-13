@@ -46,6 +46,16 @@ final class Check
         return Validate::plainText($text) ? $text : throw new InvalidArgumentException("{$what} is at most 4000 characters of UTF-8 text");
     }
 
+    /** Plain text of 1 to `$max` characters (at most `MAX_PLAIN_TEXT`). */
+    public static function text(string $text, int $max, string $what): string
+    {
+        $max = min($max, Validate::MAX_PLAIN_TEXT);
+
+        return Text::isUtf8($text) && Text::length($text) >= 1 && Text::length($text) <= $max
+            ? $text
+            : throw new InvalidArgumentException("{$what} is 1 to {$max} characters of UTF-8 text");
+    }
+
     public static function icon(string $icon): string
     {
         return Validate::icon($icon) ? $icon : throw new InvalidArgumentException("icon `{$icon}` is not an icon token");

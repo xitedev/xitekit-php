@@ -83,7 +83,9 @@ final class Json
             return self::MISSING;
         }
 
-        return json_encode(self::jsNumbers($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
+        $json = json_encode(self::jsNumbers($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return $json === false ? '' : $json;
     }
 
     /** JavaScript has one number type: `1.0` is `1` and `-0` is `0`, at every depth. */

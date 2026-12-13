@@ -16,7 +16,7 @@ it('matches every unit fixture against the vendored schemas', function (): void 
         static fn (string $line): bool => $line !== '' && ! str_starts_with($line, '#'),
     ));
     $fixtures = Spec::unitFixtures();
-    expect($fixtures)->toHaveCount(1682);
+    expect($fixtures)->toHaveCount(1759);
 
     $problems = [];
     $accepted = [];
