@@ -231,6 +231,13 @@ README.
   The case runner sends `becomes` steps (D153) through `ResourceBackend::changeAccess()`, a
   new method every backend implements.
   child-handle and child-depth pass, with their fault controls.
+- Dashboards part a (XIT-538): `TableFeatures::reorderFor()` switches a lazy table widget's
+  `reorder` on only for a table that reorders by that column (D92, fail closed), and
+  `Answers::tableWidget()` answers a lazy table widget exactly `no-store` (D167, not passive).
+  The workbench dashboard computes embedded `count` and `sum` money stats in scope, hides every
+  figure over a column the actor may not see unmasked (D78 item 8), and answers table widgets
+  and their reorder endpoints (D136). dashboard-widgets and widget-reorder pass, with their
+  fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

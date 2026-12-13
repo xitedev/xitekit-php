@@ -54,21 +54,23 @@ final readonly class CaseOwnerForms
     /** The case dashboard's commands for `$actor`: every button, gated by its `see`. */
     public function commands(): array
     {
-        $commands = [];
-        foreach ($this->buttons() as $button) {
-            $wire = $button->button;
-            $ref = FormRef::to((string) $wire->modal->form)->endpoint((string) $wire->modal->endpoint);
-            if (($wire->modal->keyless ?? false) === true) {
-                $ref->keyless();
-            }
-            $command = Command::globalModal((string) $wire->key, (string) $wire->title, $ref);
-            if (is_string($button->see ?? null)) {
-                $command->can($button->see);
-            }
-            $commands[] = $command;
+        return array_map(self::command(...), $this->buttons());
+    }
+
+    /** The page command of an owner-scoped modal `button` (D100), gated by its `see`. */
+    public static function command(stdClass $button): Command
+    {
+        $wire = $button->button;
+        $ref = FormRef::to((string) $wire->modal->form)->endpoint((string) $wire->modal->endpoint);
+        if (($wire->modal->keyless ?? false) === true) {
+            $ref->keyless();
+        }
+        $command = Command::globalModal((string) $wire->key, (string) $wire->title, $ref);
+        if (is_string($button->see ?? null)) {
+            $command->can($button->see);
         }
 
-        return $commands;
+        return $command;
     }
 
     public function register(): void

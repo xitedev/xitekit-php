@@ -10,7 +10,6 @@ use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Session\SessionManager;
 use Illuminate\Support\Facades\Auth;
@@ -18,16 +17,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
-use LogicException;
 use stdClass;
 use Workbench\App\Models\User;
 use Xite\Xitekit\Core\Auth\AuthForms;
-use Xite\Xitekit\Core\Chart\ChartData;
-use Xite\Xitekit\Core\Chart\ChartKind;
-use Xite\Xitekit\Core\Chart\ChartWidgetResponse;
-use Xite\Xitekit\Core\Dashboard\Dashboard;
-use Xite\Xitekit\Core\Dashboard\StatContent;
-use Xite\Xitekit\Core\Dashboard\Widget;
 use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormPreset;
@@ -38,7 +30,6 @@ use Xite\Xitekit\Core\Layout\SharedUser;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Laravel\Answers;
-use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
@@ -144,7 +135,7 @@ final class CaseApp implements ResourceBackend
             }
         }
         if ($subject === 'dashboard') {
-            $this->dashboard($case->input);
+            (new CaseDashboard($this, $case, $this->control))->register();
         }
         if ($subject === 'table') {
             (new CaseTables($this, $case, $this->control))->register();
@@ -270,100 +261,6 @@ final class CaseApp implements ResourceBackend
     public function changeAccess(ResourceCase $case, CaseActor $actor, CaseActor $profile): void
     {
         $this->access[(string) $actor->id] = $profile;
-    }
-
-    /**
-     * The case dashboard: its page, and the lazy stat and chart widgets counting the `items`
-     * rows in the actor's scope (`scope.where` unless the actor holds `scope.bypass`).
-     */
-    private function dashboard(stdClass $input): void
-    {
-        $board = $input->dashboard;
-        foreach ($board->widgets as $widget) {
-            if (! in_array($widget->type ?? null, ['stat', 'chart'], true) || ! is_string($widget->url ?? null)
-                || ($widget->type === 'stat' && ($widget->value->fn ?? null) !== 'count')) {
-                throw new LogicException('the workbench builds lazy count stats and grouped charts only (other dashboards come in PHP-8)');
-            }
-        }
-        $idle = $input->idleSession ?? null;
-        if ($idle instanceof stdClass && $this->control !== 'no-idle') {
-            $passive = [];
-            foreach ($board->widgets as $widget) {
-                $passive[] = (string) $widget->url;
-            }
-            config(['xitekit.idle' => ['minutes' => (int) $idle->minutes, 'login' => (string) $idle->login,
-                'passive_paths' => $this->control === 'widgets-extend' ? [] : $passive]]);
-        }
-        $owners = new CaseOwnerForms($this, $this->case ?? throw new LogicException('no case'), $this->control);
-        $owners->register();
-        $page = function (Request $request) use ($board, $owners) {
-            $dashboard = Dashboard::make((string) $board->id)->title((string) $board->title)->grid((int) $board->grid->cols);
-            foreach ($owners->commands() as $command) {
-                $dashboard->button($command);
-            }
-            foreach ($board->widgets as $widget) {
-                $built = match ($widget->type) {
-                    'stat' => Widget::lazyStat((string) $widget->id, (string) $widget->label, (string) $widget->url),
-                    'chart' => Widget::lazyChart((string) $widget->id, (string) $widget->title, ChartKind::from((string) $widget->chart), (string) $widget->url),
-                    default => throw new LogicException("the workbench builds no `{$widget->type}` widget yet"),
-                };
-                $built->span((int) $widget->span)->refreshMs((int) $widget->refreshMs);
-                if (is_string($widget->see ?? null)) {
-                    $built->can($widget->see);
-                }
-                $dashboard->widget($built);
-            }
-
-            return Pages::render(Page::dashboard($dashboard->authorize($this->actorOf($request)->abilities ?? [])));
-        };
-        Route::middleware(['web', 'auth'])->get((string) $board->url, $page);
-        if ($this->control === 'distinct-404') {
-            Route::middleware(['web', 'auth'])->get((string) $board->widgets[0]->url.'-gone', static fn () => new JsonResponse(['message' => 'Widget gone.'], 404));
-        }
-        if ($this->control === 'fixed-request-id') {
-            $gone = static fn () => (new JsonResponse(['message' => 'Not Found'], 404))->header('X-Request-Id', 'case-fixed-request');
-            Route::middleware(['web', 'auth'])->get((string) $board->widgets[0]->url.'-gone', $gone);
-            Route::middleware(['web', 'auth'])->get('/_xk/dashboard/other/nothing', $gone);
-        }
-        foreach ($board->widgets as $widget) {
-            Route::middleware(['web', 'auth'])->get((string) $widget->url, function (Request $request) use ($widget, $input) {
-                $actor = $this->actorOf($request);
-                if ($actor === null || (is_string($widget->see ?? null) && ! in_array($widget->see, $actor->abilities, true))) {
-                    abort(403);
-                }
-                $rows = $this->scoped($input, $actor);
-                $answer = $widget->type === 'stat'
-                    ? self::statFigure($rows, $widget->value)
-                    : self::chartFigure($rows, $widget);
-
-                // `widgets-extend`: an app that writes its own widget answer and lists no passive path.
-                $response = $this->control === 'widgets-extend'
-                    ? ExactHeaderBag::cacheControl(new JsonResponse($answer->toArray()), 'no-store')
-                    : Answers::widget($request, $answer);
-
-                return $response;
-            });
-        }
-    }
-
-    private static function statFigure(Builder $rows, stdClass $value): StatContent
-    {
-        foreach ($value->where ?? [] as $where) {
-            $rows->whereIn((string) $where->column, $where->in);
-        }
-
-        return StatContent::number($rows->count());
-    }
-
-    private static function chartFigure(Builder $rows, stdClass $widget): ChartWidgetResponse
-    {
-        $column = (string) $widget->groupBy->column;
-        $counts = $rows->groupBy($column)->select($column.' as label')->selectRaw('count(*) as figure')->pluck('figure', 'label');
-        $labels = array_map(strval(...), $widget->groupBy->values);
-        $values = array_map(static fn (string $label): int => (int) ($counts[$label] ?? 0), $labels);
-
-        return ChartWidgetResponse::of(ChartKind::from((string) $widget->chart),
-            ChartData::categories($labels)->values((string) $widget->series->key, (string) $widget->series->label, $values));
     }
 
     /** The rows of `$input->resource` in the actor's scope (`scope.where` unless it holds `scope.bypass`). */

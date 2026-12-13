@@ -805,7 +805,7 @@ final readonly class CaseTables
     }
 
     /** The case resource's rows in the actor's scope, as the call endpoints reach them. */
-    private function scope(CaseActor $actor): Scope
+    public function scope(CaseActor $actor): Scope
     {
         return BuilderScope::over(fn () => $this->app->scoped($this->case->input, $actor), (string) $this->case->input->resource->key);
     }
@@ -968,7 +968,7 @@ final readonly class CaseTables
      * the actor's scope and in one transaction: `order` gives the named rows their own positions
      * in the named order; `up` and `down` swap with the neighbour in the scope (none at an edge).
      */
-    private function moveRows(CaseActor $actor, ReorderRequest $reorder): void
+    public function moveRows(CaseActor $actor, ReorderRequest $reorder): void
     {
         $order = (string) $this->spec()->reorder->column;
         $key = (string) $this->case->input->resource->key;

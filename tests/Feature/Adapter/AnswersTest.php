@@ -10,6 +10,13 @@ use Xite\Xitekit\Core\Chart\ChartData;
 use Xite\Xitekit\Core\Chart\ChartKind;
 use Xite\Xitekit\Core\Chart\ChartWidgetResponse;
 use Xite\Xitekit\Core\Dashboard\StatContent;
+use Xite\Xitekit\Core\Dashboard\TableWidgetResponse;
+use Xite\Xitekit\Core\Table\Cell;
+use Xite\Xitekit\Core\Table\Column;
+use Xite\Xitekit\Core\Table\Row;
+use Xite\Xitekit\Core\Table\Table;
+use Xite\Xitekit\Core\Table\TableData;
+use Xite\Xitekit\Core\Table\TableQuery;
 use Xite\Xitekit\Laravel\Answers;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
@@ -26,6 +33,11 @@ beforeEach(function (): void {
     Route::middleware('web')->get('/_xk/chart', fn (Request $request) => Answers::widget($request, ChartWidgetResponse::of(
         ChartKind::Bar, ChartData::categories(['draft'])->values('items', 'Items', [4]),
     )));
+    Route::middleware('web')->get('/_xk/recent', function () {
+        $table = Table::make('admin.dashboard.recent')->endpoint('/_xk/table/admin.dashboard.recent')->column(Column::text('name'))->perPage(5);
+
+        return Answers::tableWidget(TableWidgetResponse::of($table, TableData::of([Row::of(7)->cell('name', Cell::of('Theta Rig'))], TableQuery::firstPage($table)->meta(1))));
+    });
     Route::middleware('web')->post('/logout', function (Request $request) {
         Auth::logout();
         $request->session()->invalidate();
@@ -45,6 +57,16 @@ it('answers widget figures exactly no-store and passive', function (): void {
     // 31 minutes after the sign-in the refreshes above did not keep the session.
     $this->travel(11)->minutes();
     $this->get('/_xk/stat', $this->json)->assertUnauthorized();
+});
+
+it('answers a table widget no-store and not passive', function (): void {
+    $this->travel(20)->minutes();
+    $answer = $this->get('/_xk/recent', $this->json)->assertOk()->assertHeader('Cache-Control', 'no-store');
+    expect($answer->json('data.rows.0'))->toBe(['key' => 7, 'cells' => ['name' => ['v' => 'Theta Rig']]])
+        ->and($answer->json('table.id'))->toBe('admin.dashboard.recent');
+    // Paging a table is the actor's own action: it keeps the session.
+    $this->travel(20)->minutes();
+    $this->get('/_xk/recent', $this->json)->assertOk();
 });
 
 it('signs out with a cleared cache and history, never to another origin', function (): void {
