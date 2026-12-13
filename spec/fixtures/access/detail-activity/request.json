@@ -1,0 +1,231 @@
+{
+  "steps": [
+    {
+      "id": "page",
+      "method": "GET",
+      "url": "/items/1"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{history}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "notes-more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/notes?cursor={{notes}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "history-cross",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{notes}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "unknown-block",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/nope"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "bogus",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor=v1.forged0000000000"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "other-record",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/2/activity/history?cursor={{history}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "out-of-scope",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/3/activity/history?cursor={{history}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "no-header",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/3/activity/history?cursor={{history}}"
+    },
+    {
+      "id": "page-outside",
+      "method": "GET",
+      "url": "/items/3"
+    },
+    {
+      "as": "peer",
+      "id": "peer-page",
+      "method": "GET",
+      "url": "/items/1"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "other-actor",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{peerHistory}}"
+    },
+    {
+      "as": "peer",
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "peer-more-own",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{peerHistory}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "other-session",
+      "method": "GET",
+      "restart": true,
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{history}}"
+    },
+    {
+      "id": "fresh-page",
+      "method": "GET",
+      "url": "/items/1"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "fresh-more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{fresh}}"
+    },
+    {
+      "at": 1740,
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "late-more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{fresh}}"
+    },
+    {
+      "at": 1860,
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "expired-more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{fresh}}"
+    },
+    {
+      "at": 1860,
+      "id": "second-page",
+      "method": "GET",
+      "url": "/items/1"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "second-more",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{second}}"
+    },
+    {
+      "at": 3600,
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "second-late",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{second}}"
+    },
+    {
+      "at": 3720,
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "second-expired",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor={{second}}"
+    },
+    {
+      "id": "third-page",
+      "method": "GET",
+      "url": "/items/1"
+    },
+    {
+      "becomes": "noteless",
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "notes-unseen",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/notes?cursor={{thirdNotes}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "unknown-unseen",
+      "method": "GET",
+      "sameAs": "notes-unseen",
+      "url": "/_xk/detail/admin.items.show/1/activity/nope?cursor={{thirdNotes}}"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "history-reach",
+      "method": "GET",
+      "url": "/_xk/detail/admin.items.show/1/activity/history?cursor=v1.forged0000000001"
+    }
+  ],
+  "vars": {
+    "fresh": "not-issued",
+    "history": "not-issued",
+    "notes": "not-issued",
+    "peerHistory": "not-issued",
+    "second": "not-issued",
+    "thirdNotes": "not-issued"
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "$v": 1,
+  "form": {
+    "endpoint": "/_xk/form/items.edit",
+    "fields": [
+      {
+        "label": "Name",
+        "name": "name",
+        "required": true,
+        "type": "text",
+        "update": "items.update"
+      },
+      {
+        "label": "Related item",
+        "name": "related_id",
+        "source": {
+          "excludeSelf": true,
+          "label": "name"
+        },
+        "type": "async_select",
+        "update": "items.update"
+      },
+      {
+        "label": "Internal reference",
+        "name": "internal_ref_id",
+        "see": "items.internal.view",
+        "source": {
+          "label": "internal_code"
+        },
+        "type": "async_select",
+        "update": "items.update"
+      },
+      {
+        "label": "Replacement",
+        "name": "replacement_id",
+        "source": {
+          "label": "name"
+        },
+        "type": "async_select",
+        "update": "items.update"
+      },
+      {
+        "label": "Status",
+        "name": "status",
+        "options": [
+          {
+            "label": "Draft",
+            "value": "draft"
+          },
+          {
+            "label": "Published",
+            "value": "published"
+          },
+          {
+            "label": "Archived",
+            "value": "archived"
+          },
+          {
+            "label": "Review",
+            "value": "review"
+          }
+        ],
+        "type": "select",
+        "update": "items.status.update"
+      },
+      {
+        "label": "Internal code",
+        "name": "internal_code",
+        "see": "items.internal.view",
+        "type": "text",
+        "update": "items.update"
+      },
+      {
+        "dependsOn": [
+          "status"
+        ],
+        "label": "Same status",
+        "name": "same_status_id",
+        "source": {
+          "filter": {
+            "status": "status"
+          },
+          "label": "name"
+        },
+        "type": "async_select",
+        "update": "items.update"
+      },
+      {
+        "dependsOn": [
+          "internal_code"
+        ],
+        "label": "Same code",
+        "name": "same_code_id",
+        "source": {
+          "filter": {
+            "internal_code": "internal_code"
+          },
+          "label": "name"
+        },
+        "type": "async_select",
+        "update": "items.update"
+      }
+    ],
+    "id": "items.edit",
+    "mode": "modal",
+    "save": "items.update",
+    "title": "Item"
+  },
+  "resource": {
+    "key": "id",
+    "label": "name",
+    "name": "items",
+    "table": "items",
+    "updatedAt": "updated_at"
+  },
+  "scope": {
+    "bypass": "items.view_any",
+    "where": [
+      {
+        "actor": "team_id",
+        "column": "team_id"
+      }
+    ]
+  }
+}

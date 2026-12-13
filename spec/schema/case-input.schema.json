@@ -1,0 +1,2330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/case-input.schema.json",
+  "title": "CaseInput",
+  "description": "Language-neutral DSL `input.json` of a conformance case (\u00a77): the resource, its row scope, and the table, form, dashboard, sign-in flow, notifications inbox and/or palette search as a backend would declare them, including server-only rules (abilities, masks, per-row policies) that never reach the client. Abilities are plain strings matched against `actor.json` abilities.",
+  "type": "object",
+  "required": [
+    "$v",
+    "resource"
+  ],
+  "properties": {
+    "$v": {
+      "description": "D139: the case DSL version, `1` for the whole 1.x line (`docs/case-dsl.md`).",
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "auth": {
+      "$ref": "#/$defs/auth"
+    },
+    "dashboard": {
+      "$ref": "#/$defs/dashboard"
+    },
+    "detail": {
+      "$ref": "#/$defs/detail"
+    },
+    "engine": {
+      "$ref": "#/$defs/engine"
+    },
+    "form": {
+      "$ref": "#/$defs/form"
+    },
+    "media": {
+      "$ref": "#/$defs/media"
+    },
+    "notifications": {
+      "$ref": "#/$defs/notifications"
+    },
+    "palette": {
+      "$ref": "#/$defs/palette"
+    },
+    "realtime": {
+      "description": "D132: the backend's broadcast auth endpoint (D82 item 1; Laravel `/broadcasting/auth`), outside `/_xk/`. A step `POST <auth>` with `{socket_id, channel_name}` subscribes to a private channel: `private-xk.run.{runId}` answers `200 {auth}` (`/auth` ignored) only to the actor and login session that started the run, else `403`. `notifications` names the notifications channel (D137).",
+      "type": "object",
+      "required": [
+        "auth"
+      ],
+      "properties": {
+        "auth": {
+          "type": "string",
+          "pattern": "^/(?!_xk(/|$))[A-Za-z0-9._~/-]+$"
+        },
+        "notifications": {
+          "description": "D137: the name of an actor's notifications channel (`settings.channel`, D82 item 3) with `{id}` standing for the actor's `id`, as the backend names it (for example `private-xk.notifications.{id}`). Only in a case with `notifications`: a step `POST <auth>` with that name for the signed-in actor answers `200 {auth}` (`/auth` ignored, `no-store`); the name of another actor of the case, or any other name (another id or id form, a suffix, a `presence-` or public form), a bare `403`. Not in the `private-xk.run.` namespace (D132).",
+          "type": "string",
+          "pattern": "^private-(?!encrypted-|xk\\.run\\.)[a-z0-9_.-]*\\{id\\}[a-z0-9_.-]*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resource": {
+      "$ref": "#/$defs/resource"
+    },
+    "scope": {
+      "$ref": "#/$defs/scope"
+    },
+    "signOut": {
+      "description": "D162: the host's sign-out route, for cases outside subject `auth` (whose sign-in the test adapter does). A step `POST {endpoint}` sent as an Inertia visit signs the actor out; it answers `303` to `redirect` with `Clear-Site-Data` naming `\"cache\"`. Until the next `restart` only steps with the signed-out session's cookies (`jarFrom` naming the sign-out step), which are refused, and Inertia visits of `redirect` as a guest, which carry `clearHistory: true`, follow.",
+      "type": "object",
+      "required": [
+        "endpoint",
+        "redirect"
+      ],
+      "properties": {
+        "endpoint": {
+          "description": "Sign-out route, a same-origin path without query.",
+          "type": "string",
+          "pattern": "^/[^?#]*$"
+        },
+        "redirect": {
+          "description": "Where sign-out sends the visitor (the sign-in page), a same-origin path.",
+          "type": "string",
+          "pattern": "^/[^?#]*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "palette": {
+      "$ref": "#/$defs/palette"
+    },
+    "engine": {
+      "$ref": "#/$defs/engine"
+    },
+    "idleSession": {
+      "$ref": "#/$defs/idleSession"
+    },
+    "table": {
+      "$ref": "#/$defs/table"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ability": {
+      "title": "Ability",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "throttle": {
+      "title": "CaseThrottle",
+      "description": "Rate limit of a form submit or a command call, so a runner can reach it against the frozen `clock` (D26, D47). The endpoint accepts at most `maxAttempts` calls per actor within `decaySeconds`; every call counts, whatever its answer, and Inertia and JSON calls share the count. The next call is refused: an Inertia visit with 303 (no `Retry-After`) and the message in `props.errors` of the next visit under `key`, a JSON client with 429, `Retry-After` and `{message}`. With the clock frozen, `Retry-After` is exactly `decaySeconds`.",
+      "type": "object",
+      "required": [
+        "maxAttempts",
+        "decaySeconds"
+      ],
+      "properties": {
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "decaySeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "key": {
+          "description": "Error key of the message on the Inertia path (D27). On a form: default `email`, the key of the `auth.*` presets; a form without a preset names the key its backend chooses. On a command the key is always the command key (D40): `key` defaults to it, and `check:cases` rejects any other value.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.([A-Za-z_][A-Za-z0-9_]*|[0-9]+))*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resource": {
+      "title": "CaseResource",
+      "type": "object",
+      "required": [
+        "name",
+        "table",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "table": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "key": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "label": {
+          "description": "Column used as the model label.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "updatedAt": {
+          "description": "Column used as the optimistic-lock token.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "relations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/relation"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "relation": {
+      "title": "CaseRelation",
+      "description": "`belongs_to`: `<base>.<foreignKey> = <table>.<ownerKey>`. `has_many`: `<table>.<foreignKey> = <base>.<key>`.",
+      "type": "object",
+      "required": [
+        "kind",
+        "table",
+        "foreignKey"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "belongs_to",
+            "has_many"
+          ]
+        },
+        "table": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "foreignKey": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "scope": {
+          "description": "D90: the related resource's own row scope; counters and links over the relation count only related rows inside it.",
+          "$ref": "#/$defs/scope"
+        },
+        "ownerKey": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "label": {
+          "description": "Column of the related table shown as the label of a single relation and of many-relation items (D90 item 3).",
+          "$ref": "common.schema.json#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scope": {
+      "title": "CaseScope",
+      "description": "Row scope applied to every read and write. Actors holding `bypass` see every row; everyone else sees rows where each `where` column equals the actor attribute.",
+      "type": "object",
+      "required": [
+        "where"
+      ],
+      "properties": {
+        "bypass": {
+          "$ref": "#/$defs/ability"
+        },
+        "where": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "column",
+              "actor"
+            ],
+            "properties": {
+              "column": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "actor": {
+                "description": "Attribute of the actor (`id` or a key of `attributes`).",
+                "$ref": "common.schema.json#/$defs/name"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "sensitive": {
+      "title": "CaseSensitive",
+      "description": "Sensitive value: masked with `mask` unless the actor holds `unmask`; `reveal` allows `POST reveal` for masked actors.",
+      "type": "object",
+      "required": [
+        "mask"
+      ],
+      "properties": {
+        "mask": {
+          "$ref": "common.schema.json#/$defs/mask"
+        },
+        "unmask": {
+          "$ref": "#/$defs/ability"
+        },
+        "reveal": {
+          "$ref": "#/$defs/ability"
+        }
+      },
+      "additionalProperties": false
+    },
+    "condition": {
+      "title": "CaseCondition",
+      "description": "Row condition: column equals one of the values.",
+      "type": "object",
+      "required": [
+        "column",
+        "in"
+      ],
+      "properties": {
+        "column": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "in": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": [
+              "string",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "column": {
+      "title": "CaseColumn",
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "badge",
+            "relation",
+            "media",
+            "link",
+            "stack",
+            "actions",
+            "checkbox",
+            "drag_handle",
+            "component"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Database column or relation path; defaults to `name`.",
+          "$ref": "common.schema.json#/$defs/path"
+        },
+        "currency": {
+          "description": "`format: money`: column holding the currency code.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "format": {
+          "$ref": "column.schema.json#/$defs/format"
+        },
+        "sortable": {
+          "type": "boolean"
+        },
+        "filterable": {
+          "type": "boolean"
+        },
+        "searchable": {
+          "type": "boolean"
+        },
+        "see": {
+          "description": "Ability required to see the column; without it the column is absent everywhere.",
+          "$ref": "#/$defs/ability"
+        },
+        "sensitive": {
+          "$ref": "#/$defs/sensitive"
+        },
+        "colors": {
+          "description": "`badge`: color token per raw value.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "common.schema.json#/$defs/color"
+          }
+        },
+        "count": {
+          "description": "`relation` counter (D90): `cell.v` is the number of related rows inside the relation's scope.",
+          "type": "boolean"
+        },
+        "many": {
+          "description": "`relation` many relation (D90 item 3, D145): `cell.items` are the first `limit` related rows inside the relation's scope by key (`{id, label}` plus `href` from `item`), `cell.more` counts the rest inside the scope (absent when none), and `cell.href` is the `link` as for a counter.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Items listed by a many relation (default 5).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "item": {
+          "description": "D90 item 3: the related record's page, `href` of a single relation and of many-relation items for actors holding `see`, absent otherwise. A single relation (a `belongs_to` relation, D145) is `{id, v: <label>, href?}` when the related record is inside the actor's scope; when it is outside the scope or there is none the cell is absent.",
+          "type": "object",
+          "required": [
+            "page"
+          ],
+          "properties": {
+            "page": {
+              "type": "string",
+              "pattern": "^/[^?#]*\\{key\\}[^?#]*$"
+            },
+            "see": {
+              "$ref": "#/$defs/ability"
+            }
+          },
+          "additionalProperties": false
+        },
+        "relation": {
+          "description": "`relation` column: the name of a `resource.relations` entry it reads.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "link": {
+          "description": "D90 item 4 related-table link of a counter or many relation: `cell.href` is `<page>?filter%5B<filter>%5D=<key>` (with `list`, `filter%5B<filter>%5D%5B%5D=<key>`), followed by `&filter%5B<name>%5D=` for every name in `blank` (the target page's filters with a `default`, D36, D37), on every row, zero counts included, for actors holding `see` (the ability that opens the page; every actor when absent), and absent otherwise.",
+          "type": "object",
+          "required": [
+            "page",
+            "filter"
+          ],
+          "properties": {
+            "page": {
+              "$ref": "common.schema.json#/$defs/endpoint"
+            },
+            "filter": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "see": {
+              "$ref": "#/$defs/ability"
+            },
+            "list": {
+              "description": "The target filter takes a list (D90 item 4).",
+              "type": "boolean"
+            },
+            "blank": {
+              "description": "Filters of the target page with a `default`, sent blank so the page lists what the cell counted (D90 item 4), in this order.",
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "uniqueItems": true,
+              "maxItems": 10
+            }
+          },
+          "additionalProperties": false
+        },
+        "labels": {
+          "description": "`badge`: display text per raw value. D206: a `text` column with `format: enum` declares the label of every stored value here; a detail `fields` item of it is `{format: \"enum\", v, text}`, `v` the stored value and `text` its label; in a fields block (D206) or a table case (D207) the labels are distinct, non-empty and other than their values, and a sensitive column has a full mask. D207: a table row cell of it is `{v, text}`, the mask alone when masked.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "filter": {
+      "title": "CaseFilter",
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "strategy"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "boolean",
+            "select",
+            "async_select",
+            "date",
+            "date_range",
+            "number_range"
+          ]
+        },
+        "column": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "strategy": {
+          "enum": [
+            "exact",
+            "prefix",
+            "in",
+            "range",
+            "custom"
+          ]
+        },
+        "see": {
+          "$ref": "#/$defs/ability"
+        },
+        "title": {
+          "description": "Filter title; defaults to the title of the column with the same name.",
+          "type": "string"
+        },
+        "default": {
+          "description": "The filter's `default` (D36), sent in the table schema and applied by the server when a step's URL has no `filter[name]` parameter of any shape; a blank parameter clears it (D37).",
+          "$ref": "filter.schema.json#/$defs/value"
+        }
+      },
+      "additionalProperties": false
+    },
+    "command": {
+      "title": "CaseCommand",
+      "description": "Command with its server policy. `ability` is checked on every call; `rows` must hold for each affected row (per-row policy, \u00a78.3.2); `effect` is the update applied to each allowed row.",
+      "type": "object",
+      "required": [
+        "key",
+        "scope",
+        "kind",
+        "title",
+        "ability"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9_-]*$"
+        },
+        "scope": {
+          "enum": [
+            "global",
+            "row",
+            "bulk"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "link",
+            "modal",
+            "action"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "ability": {
+          "$ref": "#/$defs/ability"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
+        },
+        "effect": {
+          "type": "object",
+          "required": [
+            "set"
+          ],
+          "properties": {
+            "set": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "integer",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "rowConfirm": {
+          "description": "D96 row-specific confirmation (row commands only): each row offering the command carries `confirms[key]` equal to `message` with every `{column}` replaced by that row's cell value. Placeholders name only non-sensitive declared columns (D96 item 4); the server builds the text, the renderer never fills it.",
+          "type": "object",
+          "required": [
+            "message"
+          ],
+          "properties": {
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        "throttle": {
+          "$ref": "#/$defs/throttle"
+        }
+      },
+      "additionalProperties": false
+    },
+    "table": {
+      "title": "CaseTable",
+      "type": "object",
+      "required": [
+        "id",
+        "endpoint",
+        "columns"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string"
+        },
+        "endpoint": {
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "url": {
+          "description": "Page URL that serves the table.",
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/filter"
+          }
+        },
+        "search": {
+          "$ref": "search.schema.json"
+        },
+        "sort": {
+          "$ref": "table.schema.json#/$defs/sort"
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "perPageOptions": {
+          "description": "Page sizes the table offers (`pagination.perPageOptions`). A `perPage` outside them (and other than `perPage`) falls back to `perPage` and is reported in `meta.ignored` as `not_allowed`; without them any `perPage` is ignored as `disabled` (D42).",
+          "$ref": "table.schema.json#/$defs/pagination/properties/perPageOptions"
+        },
+        "selectable": {
+          "type": "boolean"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/command"
+          }
+        },
+        "reorder": {
+          "description": "Row reordering (`drag_handle`, moveUp, moveDown): the integer `column` that holds the order and the `ability` checked on every reorder call. Calls are authorized per model and scope (\u00a78.3.2).",
+          "type": "object",
+          "required": [
+            "column",
+            "ability"
+          ],
+          "properties": {
+            "column": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "ability": {
+              "$ref": "#/$defs/ability"
+            }
+          },
+          "additionalProperties": false
+        },
+        "includes": {
+          "description": "D120, D141: the relations a plain-JSON client may ask for with `include=`, in the order the table declares them (at most 10). `name` is a key of `resource.relations` (`has_many`, or `belongs_to` on the related `id` for a to-one include, D194); `see` is the ability an actor needs for the relation to be in its `includes`; `columns` are the related resource's columns, with the same `see` and `sensitive` rules as table columns. Related rows pass the relation's own `scope`.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "columns"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "see": {
+                "$ref": "#/$defs/ability"
+              },
+              "columns": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/column"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "title": "CaseMedia",
+      "description": "D130 (`subject: \"media\"`): stored files of the case resource, served by `GET <url>` with `{id}` the media id, outside `/_xk/` (an `<img>` or a download link cannot send `X-Xitekit`). The seed `table` has the columns `id`, `<foreignKey>` (the record key), `name` (an ASCII file name without `\"` or `\\`), `mime` and `kind` (the synthetic file the test adapter stores, D126). A media is served only when its record is inside the actor's scope and the actor holds `see`; every other id, unknown ones included, is the same bare `404`. D134: with `signed` the case is a form case (`subject: \"form\"`): the form load lists the record's media in the `existing` of `field` (a `file` or `media_gallery` field) as `{id, name, mime, url}` in id order, with no value for that field (D69 item 7) and `Cache-Control: no-store`, and `url` is a signed URL of at most `ttlMinutes` minutes, bound to the media and the login session, that serves the file like the endpoint above plus `Referrer-Policy: no-referrer`; the test adapter issues it with the server's own signer as a local path outside `/_xk/` whose path names the media and whose query carries the grant. D165: without `signed`, a `subject: \"table\"` case with a `media` column and a `subject: \"detail\"` case with a `media` block read the same rows: each media cell and block item is `{id, mime, name, url}` with `url` the endpoint above, only for actors holding `see` and the column's or block's own `see`.",
+      "type": "object",
+      "required": [
+        "table",
+        "foreignKey",
+        "url"
+      ],
+      "properties": {
+        "table": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "foreignKey": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/(?!_xk(/|$))(?!.*//)(?!(.*/)?\\.\\.?(/|\\{|$))[A-Za-z0-9_~-][A-Za-z0-9._~/-]*\\{id\\}[A-Za-z0-9._~/-]*$"
+        },
+        "see": {
+          "type": "string"
+        },
+        "field": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "With `signed`: the form's `file` or `media_gallery` field whose `existing` carries the signed URLs (D134), or in a table case the media column whose cells carry them (D210), or in a detail case the media block whose items carry them (D211)."
+        },
+        "signed": {
+          "type": "object",
+          "required": [
+            "ttlMinutes"
+          ],
+          "properties": {
+            "ttlMinutes": {
+              "description": "The signer's configured lifetime in minutes. D171: a server serves a URL for at most 15 minutes whatever is configured, so above 15 the case expects the URL to end at 15.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            },
+            "redirect": {
+              "description": "D143: redirect mode. A live signed URL (D134) answers `302` to a temporary URL of the file storage (the media library's temporary URL) instead of streaming the file. The test adapter backs the media table with a fake storage on `origin` whose temporary URL for a media row is `<origin>/<media table>/<id>/<name>` with the expiry as Unix seconds in the query parameter `expiresParam` and the content-disposition override in `dispositionParam`, issued through the same code path as production; `maxSeconds` is the longest lifetime the server gives them (at most 60).",
+              "type": "object",
+              "required": [
+                "origin",
+                "expiresParam",
+                "dispositionParam",
+                "maxSeconds"
+              ],
+              "properties": {
+                "origin": {
+                  "description": "D143: the fake storage origin, `https://` with a host and no path.",
+                  "type": "string",
+                  "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$"
+                },
+                "expiresParam": {
+                  "description": "D143: the query parameter of a temporary URL that holds its expiry (Unix seconds).",
+                  "$ref": "common.schema.json#/$defs/name"
+                },
+                "dispositionParam": {
+                  "description": "D143: the query parameter of a temporary URL that carries the signed content-disposition override (for example `response-content-disposition`).",
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                },
+                "maxSeconds": {
+                  "description": "D143: the lifetime of a temporary URL, at most 60 seconds.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 60
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "field": [
+          "signed"
+        ],
+        "signed": [
+          "field"
+        ]
+      }
+    },
+    "formField": {
+      "title": "CaseFormField",
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z_]+$"
+        },
+        "label": {
+          "type": "string"
+        },
+        "inputType": {
+          "type": "string"
+        },
+        "confirmation": {
+          "description": "A password field with a `<name>_confirmation` twin, as on the wire (`field.schema.json` text `confirmation`). Both inputs count as password inputs for the echo check (D20).",
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/option"
+          }
+        },
+        "see": {
+          "description": "Ability required to see the field; without it the field is absent.",
+          "$ref": "#/$defs/ability"
+        },
+        "update": {
+          "description": "Ability required to edit; without it the field is `readonly: true`.",
+          "$ref": "#/$defs/ability"
+        },
+        "sensitive": {
+          "$ref": "#/$defs/sensitive"
+        },
+        "visibleWhen": {
+          "description": "displayIf: the field is visible only when another field's value is in the list.",
+          "type": "object",
+          "required": [
+            "field",
+            "in"
+          ],
+          "properties": {
+            "field": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "in": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": [
+                  "string",
+                  "integer",
+                  "boolean"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        },
+        "child": {
+          "description": "D131: the `create` child form of an `async_select` field (D73). The parent form's load sends `create {form, mode, parent}` on this field exactly to actors who may write the field (`update`) and hold `ability`, with a fresh `parent` handle. The child form `form` lives at `endpoint`; its save creates a row in `table` with the `label` column from the sent value and answers `{model: {key, label}, status: \"created\"}`. Calls that carry `X-Xitekit-Parent` answer `400` without `X-Xitekit`, `403` without `ability`, then `404` (load) for every handle that cannot be resolved for that call, and `no-store` on every answer. D166: the child's options, resolve, validate, generate and upload calls carry the handle too: with a live handle they answer the child form's own answers (`no-store`; D204: pinned whole for a child without parent scoping), with a refused one the bare `404` with `no-store`.",
+          "type": "object",
+          "required": [
+            "form",
+            "endpoint",
+            "ability",
+            "table",
+            "label"
+          ],
+          "properties": {
+            "form": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.-]*$"
+            },
+            "endpoint": {
+              "$ref": "common.schema.json#/$defs/endpoint"
+            },
+            "ability": {
+              "type": "string"
+            },
+            "table": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "label": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "options": {
+              "description": "D166: an `async_select` field of the child form; `GET {endpoint}/options/{options}` with a live handle answers `200` (`options.schema.json`, `no-store`).",
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "generate": {
+              "description": "D166: a field of the child form with a value generator (D81); `POST {endpoint}/generate/{generate}` with a live handle answers `200` (`form.schema.json#/$defs/generateResponse`, `no-store`).",
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "upload": {
+              "description": "D166: a `file` field of the child form taking PNG images; `POST {endpoint}/upload/{upload}` (multipart) with a live handle answers `201` (`upload.schema.json`, `no-store`).",
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "edit": {
+              "description": "D166: the field also has an `edit` ref to the same child form. A keyed parent load sends `edit {form, mode, parent}` beside `create` to the same actors who also hold `editAbility` (D202), with its own handle; that handle loads the child with `key` (`200`), and is refused (the `404` of item 7, the `422` on a save) on a load without `key` and on the create save.",
+              "const": true
+            },
+            "editAbility": {
+              "description": "D202: the ability to edit a child record. The `edit` ref is sent only to actors who hold it (beside `ability`), and its handle is refused (the `404` of D73 item 7, the `422` on a save) once the actor no longer holds it. With it the edit save `PUT {endpoint}/{key}` with a live `edit` handle answers `200` (`saveResponse` `updated` with the key and the new label).",
+              "$ref": "#/$defs/ability"
+            },
+            "scope": {
+              "description": "D205: the child resource's own row scope over `table` (key column `id`). An `edit` handle loads (`GET {endpoint}?key=`) and saves (`PUT {endpoint}/{key}`) only a row inside the actor's child scope: a key outside it answers the bare `404` with `no-store`, like a key of no row (D73 item 5), and nothing is written. The handle never binds the key (D73), so this scope is the only check on it.",
+              "$ref": "#/$defs/scope"
+            },
+            "sibling": {
+              "description": "D166: the endpoint of another child form of the same parent form, loaded with the same `ability`: without `X-Xitekit-Parent` it answers `200` (a standalone form), with any handle of this field a bare `404` with `no-store`.",
+              "$ref": "common.schema.json#/$defs/endpoint"
+            },
+            "nested": {
+              "description": "D166: the child form is the parent form itself (`form` and `endpoint` equal the parent's): a child load with a live handle of depth 1 or 2 carries the field's `create` ref with a fresh handle one level deeper, and at depth 3 none (D73 item 2).",
+              "const": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "accept": {
+          "description": "D128: the types a `file` field accepts, as `type/subtype` or `type/*` (the field's `accept`, D69 item 3). The upload oracle detects the type of a synthetic part from its `kind` (`png` image/png, `text` text/plain, `svg-script` image/svg+xml, `html` text/html), never from the declared `mime` or file name.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9.+-]+/([a-z0-9.+-]+|\\*)$"
+          }
+        },
+        "source": {
+          "description": "D101: the options of an `async_select` field are the case resource's own rows inside the actor's scope (`scope`), ordered by `resource.key` ascending, each `{value: <key>, label: <this column>}`; `GET {form.endpoint}/options/{name}` answers them all with `hasMore: false` (a case keeps them at 20 or fewer). Without the field's `see` ability, or for a name that is not such a field, the request answers `404`. D149: an options step may send `search` (D41 cleaning: control characters to spaces, trimmed, cut at 255; a blank term lists everything) matched as an ASCII case-insensitive substring of the label, with case terms chosen so that a word-prefix match gives the same rows, and `key` (D94): the record is loaded through the actor's scope first (a bare `404` for an unknown, out-of-scope, malformed, repeated or bracketed key, before the `403` of an actor without the form's `save` ability), and with `excludeSelf` the record itself is left out of the options. D150: with `filter` the options are only the rows whose column equals the value of each dependency (`values[<field>]=`, D58); an empty or missing value, a value outside a `select` dependency's options, or a dependency the actor may not see (whatever was sent) gives no options; a dependency the actor may see but not write reads the record's stored value when a `key` is sent (D94 item 4); names the field does not depend on are ignored. D152: with `engine` a `search` runs through the case's search engine (D124 item 6): candidates are the engine documents (the seed with `engine.stale` laid over it) whose label has a word starting with the term and whose own scope values fit the actor; only keys whose current row is inside the scope are listed, with the current label, by key. Terms keep more than 2 edits away from every other indexed label word.",
+          "type": "object",
+          "required": [
+            "label"
+          ],
+          "properties": {
+            "label": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "excludeSelf": {
+              "description": "D149: with a `key`, the record itself is not an option (a parent picker; D94 item 4 narrowing by identity). Default `false`.",
+              "type": "boolean"
+            },
+            "filter": {
+              "description": "D150: dependency field name \u2192 the column of the case resource its value must equal. Names exactly the field's `dependsOn`; each dependency is a `text` or `select` field of the form, stored in the column of its own name.",
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "common.schema.json#/$defs/name"
+              }
+            },
+            "engine": {
+              "description": "D152: the picker's `search` runs through the case's search engine (`engine`), not SQL. Not with `filter` or `excludeSelf`.",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "generator": {
+          "description": "D81 server value generator (XIT-251 g): `POST {form.endpoint}/generate/{field}` with `{values, key}` answers `200 {value}` with `Cache-Control: no-store` = `kind` applied to the value of the `from` field the save would use: the sent value when the actor may write `from`, else the stored one (then `from` must be visible and unmasked for that actor; a hidden or masked `from` is not modelled). `400` without `X-Xitekit`, `404` for a key outside the scope or unknown, `403` without `form.save`, `404` for a field the save would not write (hidden, masked, readonly), unknown or without a generator. A sent `from` that is missing or blank answers `422` with the catalogued required message under `from` (D146). `slug`: lower case, runs of other than `a-z0-9` become `-`, no leading or trailing `-`. Case forms are edit forms: every generate step sends `key`.",
+          "type": "object",
+          "required": [
+            "kind",
+            "from"
+          ],
+          "properties": {
+            "kind": {
+              "const": "slug"
+            },
+            "from": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "unique": {
+              "description": "D146: a uniqueness suffix over the field's column: the slug, else `<slug>-2`, `-3` and so on, skipping values held by rows inside the actor's scope other than the record (never by rows the actor cannot see).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fields": {
+          "description": "D121, D122, D142: the children of a `group` or `repeater` field (case-input form fields, with their own `see` and `update`). The test adapter stores a group child in the resource column `<group>_<child>` and a repeater's rows as JSON text in the column named like the repeater; `effects.db` compares a repeater column as a JSON value.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/formField"
+          }
+        },
+        "max": {
+          "description": "D122: a repeater's row limit (default 100).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "maxSize": {
+          "description": "D154: the `file` field's `maxSize` in bytes (D69 item 3). The upload oracle refuses a synthetic part of an accepted type larger than it with a `422` under the field, whatever its `mime` or file name, and accepts one of exactly `maxSize` bytes; a refused upload has one cause.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 104857600
+        },
+        "multiple": {
+          "description": "D154: a `file` field with `multiple: true` (D69 item 6): its value is a list of `{id}` and `{token}` items, refused per item under `<name>.<index>` and per list under `<name>`.",
+          "type": "boolean"
+        },
+        "maxFiles": {
+          "description": "D154: with `multiple`, the most items of a value, kept and new together (D69 item 6).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxPending": {
+          "description": "D154: the cap on uploads not yet attached by a save, per actor, login session, form and field (D69 item 3). The test adapter configures it; beyond it an upload is refused with `429` or a `422` under the field, and a save that attaches tokens frees their places.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "stored": {
+          "description": "D154: where the field's stored media live in the seed: rows of `table` with an `id`, the owning record key in `foreignKey` and a `field` column naming the field. A kept `{id}` item is valid only for such a row of the saved record and field; the adapter seeds the rows as media records without file bytes.",
+          "type": "object",
+          "required": [
+            "table",
+            "foreignKey"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "pattern": "^[a-z_]+$"
+            },
+            "foreignKey": {
+              "type": "string",
+              "pattern": "^[a-z_]+$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "form": {
+      "title": "CaseForm",
+      "type": "object",
+      "required": [
+        "id",
+        "endpoint",
+        "mode",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string"
+        },
+        "endpoint": {
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "url": {
+          "description": "Page URL that shows a `mode: \"page\"` form; required for page forms. A failed submit answers 303 back to it and the next visit carries the errors (D20).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "mode": {
+          "enum": [
+            "modal",
+            "page"
+          ]
+        },
+        "save": {
+          "description": "Ability required to save.",
+          "$ref": "#/$defs/ability"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/formField"
+          }
+        },
+        "throttle": {
+          "$ref": "#/$defs/throttle"
+        },
+        "twin": {
+          "description": "D154: the endpoint of another form with the same fields and abilities. An upload there is issued for that form, and the case presents its token to this form's save, which refuses it like any unusable token (D69 item 5, D128).",
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "secret": {
+          "description": "D160: every create save of this plain-JSON form (`POST {endpoint}` without a key) creates a secret shown once: a valid create by an actor with `save` answers `200` `saveResponse` with `status: \"created\"`, the next key and `secret` `{label, value}` with this `label`; the value is the only ignored pointer and is captured, so the runner scans every later header and body for it (D126). No query on the create; only blank required fields are modelled as `422`. `400` without `X-Xitekit`, a bare `403` without `save`, a `422` for a blank required field, updates and loads carry no `secret`. Not on a page form.",
+          "type": "object",
+          "required": [
+            "label"
+          ],
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "page"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ]
+    },
+    "detail": {
+      "title": "CaseDetail",
+      "description": "D77, D99 detail page of `resource` with an activity block (XIT-251 a), table widgets (D144), other blocks (D165), or several of them. The page `url` and `endpoint` hold `{key}`. Activity entries come from `activity.table` (columns `id`, `<foreignKey>`, `at`, `text`, `field`), newest first (`at`, then `id`, descending); an entry whose `field` names a `table` column the actor does not get or gets masked is absent (D77 item 6). The page answers the newest `pageSize` visible entries, with `url` and `cursor` only when older ones exist; a JSON `GET {activity.url}?cursor=` with the page's cursor answers the next `pageSize`; a cursor from another record or not issued answers `{items: [], cursor: null}`; a record outside the scope `404`; `400` without `X-Xitekit` first (D99); then a bare `403` to an actor without the page `ability`, before the record, and a bare `404` for a block the actor may not `see` or an unknown block, after the record check (D157).",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "url",
+        "endpoint"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "description": "Page title column of the resource.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/[^?#]*\\{key\\}[^?#]*$"
+        },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^/_xk/[^?#]*\\{key\\}[^?#]*$"
+        },
+        "ability": {
+          "description": "D157: page ability. An actor without it gets a bare `403` for the page and every activity call, after the `400` guard and before the record (D99 item 4). Without this key the case checks no page ability. Only with `activity`.",
+          "$ref": "#/$defs/ability"
+        },
+        "activity": {
+          "$ref": "#/$defs/detailActivity"
+        },
+        "activities": {
+          "description": "D157: further activity blocks of the page (only with `activity`), each with its own `id`, `url` and entries table. A cursor issued by one block and sent to another answers `{items: [], cursor: null}`.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/detailActivity"
+          }
+        },
+        "widgets": {
+          "description": "D92, D144: lazy table widgets of the page that list rows of `resource` whose `foreignKey` column holds the page's record key, ordered by `table.reorder.column` (the rows of `table`, inside the actor's scope). `POST {endpoint}/reorder` with the record key in place of `{key}` is checked like a dashboard widget's (D136): `400` without `X-Xitekit` first, then `400` for a malformed body; a bare `404` when the record is outside the actor's scope or unknown, or when a named row belongs to another record, is outside the scope or unknown; a bare `403` without `see` or the reorder ability; else `204`, `up` and `down` moving among the record's rows inside the scope.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "endpoint",
+              "foreignKey",
+              "features"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/identifier"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "see": {
+                "description": "Ability that shows the widget and allows calls to its endpoint.",
+                "$ref": "#/$defs/ability"
+              },
+              "endpoint": {
+                "description": "Widget table endpoint with `{key}` for the page's record.",
+                "type": "string",
+                "pattern": "^/_xk/[^?#]*\\{key\\}[^?#]*$"
+              },
+              "foreignKey": {
+                "description": "Column of `resource` that holds the parent record's key.",
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "features": {
+                "type": "object",
+                "required": [
+                  "reorder"
+                ],
+                "properties": {
+                  "reorder": {
+                    "const": true
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cursorMinutes": {
+          "description": "D161: the lifetime of activity cursors in minutes, as the test adapter configures it on the server. A cursor answers its next page only before `cursorMinutes` have passed since the answer that issued it (step times, `clock` plus `at`); at or after that it is expired and answers `{items: [], cursor: null}`, like a forged one. `check:cases` refuses a step within 60 seconds of an expiry (the server's clock reading is not pinned that closely). Only with `activity`. Required in `access/detail-activity`, which presents a cursor right after issue, again at least half its lifetime after issue (both still answer, so a single-use cursor cannot pass) and then after its expiry, and does so with a cursor issued after a lifetime has passed since the sign-in (the age runs from the issue, not the sign-in).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "sections": {
+          "description": "D212: the sections layout (D54) instead of `blocks`, never with it: titled groups in page order, each listing `table` columns like a `fields` block (the same columns and item shapes, D165, D181, D182, D198, D206); the page carries `sections` with an item per column the actor may see, masked ones masked, a section absent when no item is left, and no `blocks`. `status` and `meta` read as in the blocks layout.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "fields"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/identifier"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "common.schema.json#/$defs/name"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "status": {
+          "description": "D183: the header `status` badge (D77 item 4), read from a `table` column (`column`, a text column without `format` or `source`, its values at most 32 characters; D185: it may be `sensitive`): `{text: raw, color: colors[raw]}` (`color` left out when `colors` has no entry for the value). Absent (the key left out) when the actor lacks `see` or the column's `see`, when the actor sees the column masked (D185), and when the value is empty. Only with `blocks` or `sections` (D212); such a case without `status` requires the page without one.",
+          "type": "object",
+          "required": [
+            "column"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "see": {
+              "$ref": "#/$defs/ability"
+            },
+            "colors": {
+              "description": "Color token per raw value.",
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "common.schema.json#/$defs/color"
+              }
+            }
+          }
+        },
+        "meta": {
+          "description": "D183: the header `meta` items (D77 item 4): `table` columns listed as in a `fields` block (D165, D181, D182: the same columns, an item per column the actor may see, masked ones masked); `meta` is absent when no item is left. Its names differ from every `fields` block's and section's (item names are unique across the page). Only with `blocks` or `sections` (D212); such a case without `meta` requires the page without one.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        },
+        "blocks": {
+          "description": "D165: further blocks of the page, in page order among themselves (activity blocks and widgets aside). `fields` lists `table` columns (`fields`, text columns without `format`; D181: or with `format` `money` or `phone`; D182: or `date`, `datetime` or `number`; D198: or `percent`, `time`, `boolean`, `email`, `uuid` or `id`): an item `{name, label: title, value}` per column the actor may see, `value` `{v: raw}` (a money column `{format: \"money\", formatted, v: {amount, currency}}`, a phone column `{format: \"phone\", formatted, v: {country, number}}`; a date, datetime or number column `{format, v}` with the stored `YYYY-MM-DD`, UTC instant, safe integer or decimal string, and an optional `formatted`; D198: a percent in percent units like a number, a time `HH:MM` or `HH:MM:SS`, a boolean `true` or `false` (stored 1 or 0), an email as stored, a lowercase UUID, an id as a safe integer) or, for a column masked for the actor, `{masked: true, v: <mask>}` (D113); the block is absent when no item is left. `media` lists the record's rows of `input.media` as `{id, mime, name, url}` (`url` the endpoint with the id) in id order, only to an actor holding `see` and `media.see`, and is absent when the record has none. `component` carries `{component, props}`, `props` mapping each prop to the raw value of its `table` column, a prop absent when the actor may not see the column or gets it masked. A block whose `see` the actor lacks is absent, and the page holds no block the case does not declare.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/identifier"
+              },
+              "type": {
+                "enum": [
+                  "fields",
+                  "media",
+                  "component"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "see": {
+                "$ref": "#/$defs/ability"
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "common.schema.json#/$defs/name"
+                }
+              },
+              "component": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]*$"
+              },
+              "props": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 8,
+                "propertyNames": {
+                  "pattern": "^[a-z][A-Za-z0-9]*$"
+                },
+                "additionalProperties": {
+                  "$ref": "common.schema.json#/$defs/name"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "fields"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "fields"
+                  ],
+                  "properties": {
+                    "component": false,
+                    "props": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "media"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "fields": false,
+                    "component": false,
+                    "props": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "component"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "component",
+                    "props"
+                  ],
+                  "properties": {
+                    "fields": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "detailActivity": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "table",
+        "foreignKey",
+        "pageSize",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "table": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "foreignKey": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/_xk/[^?#]*\\{key\\}[^?#]*$"
+        },
+        "see": {
+          "description": "D157: ability that shows the block; without it the page leaves the block out and a call to its `url` answers a bare `404` after the record check, like an unknown block.",
+          "$ref": "#/$defs/ability"
+        }
+      },
+      "additionalProperties": false
+    },
+    "dashboard": {
+      "title": "CaseDashboard",
+      "description": "Dashboard page (docs/dashboard.md) as a backend would declare it. `url` is the page URL; a runner compares the page payload (`props.schema` of the Xitekit page, D16) with `expected.<actor>.schema.json`. Widgets keep their order; a widget whose `see` ability the actor lacks is absent from the payload.",
+      "type": "object",
+      "required": [
+        "id",
+        "url",
+        "widgets"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "description": "Page URL that serves the dashboard.",
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "grid": {
+          "$ref": "dashboard.schema.json#/$defs/grid"
+        },
+        "widgets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dashboardWidget"
+          }
+        },
+        "buttons": {
+          "description": "D100 page commands as the backend declares them, in order: each `button` is sent exactly as written to actors who have `see` (to every actor when `see` is absent), and is absent otherwise. A `modal` button carries `form`, the create form its endpoint (`modal.endpoint`, default `/_xk/form/{form}`) serves: a keyless `GET` of that endpoint answers exactly `form` to those actors, `403` to the others, `400` without `X-Xitekit`; any other form id under `/_xk/form/` answers `404` (XIT-251). With `owner` (D95) the endpoint is `/_xk/form/{form}/{owner}`: a load naming an owner outside the actor's scope or not in `owner.ids` answers `404` before the `403`, and an in-scope load answers the form with the loaded endpoint.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "button"
+            ],
+            "properties": {
+              "see": {
+                "type": "string",
+                "minLength": 1
+              },
+              "button": {
+                "type": "object",
+                "allOf": [
+                  {
+                    "$ref": "command.schema.json"
+                  }
+                ],
+                "properties": {
+                  "scope": {
+                    "const": "global"
+                  },
+                  "kind": {
+                    "enum": [
+                      "link",
+                      "modal"
+                    ]
+                  }
+                }
+              },
+              "form": {
+                "description": "The form payload the modal endpoint serves on load; a create form (no `model`) whose `id` and `endpoint` match the button.",
+                "$ref": "form.schema.json"
+              },
+              "owner": {
+                "description": "D95 owner-scoped create form: the last path segment of the endpoint is the owner's id. The owner is in scope for an actor holding the case `scope.bypass`, or whose `attributes[actor]` equals it; `ids` lists every existing owner.",
+                "type": "object",
+                "required": [
+                  "actor",
+                  "ids"
+                ],
+                "properties": {
+                  "actor": {
+                    "$ref": "common.schema.json#/$defs/name"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "store": {
+                    "description": "D147: the save of the owner-scoped form inserts one row into `table` with the owner id from the path in `column` and every non-file form field in the column of the same name (absent values `null`), and answers exactly `{status: \"created\"}`; `effects.db.<table>` lists exactly those rows. Values and query parameters never choose the owner.",
+                    "type": "object",
+                    "required": [
+                      "table",
+                      "column"
+                    ],
+                    "properties": {
+                      "table": {
+                        "$ref": "common.schema.json#/$defs/name"
+                      },
+                      "column": {
+                        "$ref": "common.schema.json#/$defs/name"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "button": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "modal"
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "form"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "form"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "dashboardWidget": {
+      "title": "CaseDashboardWidget",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/statWidget"
+        },
+        {
+          "$ref": "#/$defs/tableWidget"
+        },
+        {
+          "$ref": "#/$defs/chartWidget"
+        }
+      ]
+    },
+    "statWidget": {
+      "title": "CaseStatWidget",
+      "description": "Stat computed by the server from `value` over the resource rows inside the actor scope. With `url` it is lazy (D56): the page sends no value and a JSON `GET {url}` answers `{value}`, `403` without `see`, `400` without `X-Xitekit`, re-checked on every request including refreshes (`refreshMs`, D110).",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "label",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "stat"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "see": {
+          "description": "Ability required to receive the widget at all; without it the widget is absent.",
+          "$ref": "#/$defs/ability"
+        },
+        "span": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "value": {
+          "$ref": "#/$defs/aggregate"
+        },
+        "url": {
+          "$ref": "dashboard.schema.json#/$defs/widgetUrl"
+        },
+        "refreshMs": {
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "refreshMs": [
+          "url"
+        ]
+      }
+    },
+    "aggregate": {
+      "title": "CaseAggregate",
+      "description": "`count`: number of rows, a JSON integer. `sum`: exact decimal sum of `column` as money `{amount, currency}` at the canonical scale of `currency`. Both run inside the actor scope (`#/$defs/scope`) and over the rows matching every `where` condition.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "fn"
+          ],
+          "properties": {
+            "fn": {
+              "const": "count"
+            },
+            "where": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "fn",
+            "column",
+            "currency"
+          ],
+          "properties": {
+            "fn": {
+              "const": "sum"
+            },
+            "column": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "currency": {
+              "$ref": "money.schema.json#/$defs/currency"
+            },
+            "where": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "tableWidget": {
+      "title": "CaseTableWidget",
+      "description": "Lazy table widget serving the case `table`, under its own `tableId` and `endpoint`: a widget table never reuses the id of a full-page table (D17), so selection state is never shared. `GET {url}` answers 200 with `dashboard.schema.json#/$defs/tableWidgetResponse`, 403 for an actor without `see`, 404 for an unknown widget, 400 without the `X-Xitekit: 1` header.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "url",
+        "tableId",
+        "endpoint"
+      ],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "see": {
+          "$ref": "#/$defs/ability"
+        },
+        "span": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "url": {
+          "$ref": "dashboard.schema.json#/$defs/widgetUrl"
+        },
+        "tableId": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "endpoint": {
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "features": {
+          "$ref": "dashboard.schema.json#/$defs/tableFeatures"
+        }
+      },
+      "additionalProperties": false
+    },
+    "authPage": {
+      "type": "object",
+      "required": [
+        "url",
+        "endpoint"
+      ],
+      "properties": {
+        "url": {
+          "description": "Page URL (an Inertia visit).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "endpoint": {
+          "description": "Submit endpoint of the page's form.",
+          "$ref": "common.schema.json#/$defs/endpoint"
+        }
+      },
+      "additionalProperties": false,
+      "title": "CaseAuthPage"
+    },
+    "auth": {
+      "title": "CaseAuth",
+      "description": "Sign-in flow with the TOTP two-factor challenge (D76) as a backend declares it, for `subject: \"auth\"` cases. `check:cases` replays the steps against this declaration, the actor's credentials (`actor.json` `password`, `twoFactor`) and the step times (`clock` plus `at`) and checks that every expected answer is the one D76 requires: the challenge opens only after a correct password and signs in only after a valid code; a code is valid for the steps `t-1`, `t` and `t+1` and only after the last accepted step, a recovery code once; a challenge dies after `lifetimeSeconds`, after `maxAttempts` failed codes, and when the credentials change (a password reset); the per-actor throttle refuses every second-factor check after `throttle.maxFailures` failures within `throttle.windowSeconds`, across challenges; a password reset and a remember-me cookie never sign the actor in; the `settings` actions are plain-JSON only, re-authenticated, refused with `403` when not offered now, and a session that must enroll is confined to them (D76 item 7). Storage and policy stay the backend's: a runner provisions the declared credentials through the backend's test adapter.",
+      "type": "object",
+      "required": [
+        "login",
+        "challenge",
+        "home",
+        "lifetimeSeconds",
+        "maxAttempts",
+        "throttle"
+      ],
+      "properties": {
+        "login": {
+          "description": "The `auth.login` page and its endpoint. A successful login answers the redirect to `challenge.url` while the actor has two-factor (D76 item 2).",
+          "$ref": "#/$defs/authPage"
+        },
+        "loginThrottle": {
+          "description": "D178: the backend's login submit limit (D26), as its test adapter configures it: after `maxAttempts` failed logins for one email within `decaySeconds`, every login of that email is refused until the window ends, a correct password included (`429` with `Retry-After` to a JSON client, `303` back to `login.url` with the message under `email` to an Inertia visit). A refused attempt does not count; a correct password clears the count. `check:cases` models it only in a case that declares it; cases without it stay under any limit (or lift it, D106).",
+          "type": "object",
+          "required": [
+            "maxAttempts",
+            "decaySeconds"
+          ],
+          "properties": {
+            "maxAttempts": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "decaySeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            }
+          },
+          "additionalProperties": false
+        },
+        "password": {
+          "description": "D236: the `profile.password` page and its endpoint. A password change is an actor change (docs/security.md §1): an Inertia submit of exactly `current_password`, `password` and `password_confirmation` by a signed-in actor; with the current password and a new one confirmed it answers `303` to `url`, keeps the actor signed in, and the first page visit after it pins `bodyValues {\"/clearHistory\": true, \"/encryptHistory\": true}`; any other submit answers `303` to `url` and changes nothing. Later logins check the new password. Modelled in email cases without `rememberDevice` and recorded mail.",
+          "$ref": "#/$defs/authPage"
+        },
+        "challenge": {
+          "description": "The `auth.twofactor` page and its endpoint.",
+          "$ref": "#/$defs/authPage"
+        },
+        "forgot": {
+          "description": "D106: the `auth.forgot` page and its endpoint. Every accepted request, for a known or an unknown email, answers the same: `200` `auth.schema.json#/$defs/response` `{redirect: forgot.url, message: auth.forgot.sent}` to a JSON client; `303` to `forgot.url` to an Inertia visit, whose next visit carries the message as one `success` toast in `xk.notify`.",
+          "$ref": "#/$defs/authPage"
+        },
+        "register": {
+          "title": "CaseAuthRegister",
+          "description": "D107: the `auth.register` page and its endpoint. A sign-up never signs in, and an email that already has an account answers exactly like a new one: `200` `auth.schema.json#/$defs/response` `{redirect: done, message: auth.register.sent}` to a JSON client; `303` to `done` to an Inertia visit, whose next visit carries the message as one `success` toast in `xk.notify`. A refused sign-up answers the same errors for both and never says the email is taken. `done` is a guest page (default `login.url`), never `home`.",
+          "type": "object",
+          "required": [
+            "url",
+            "endpoint"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "common.schema.json#/$defs/localHref"
+            },
+            "endpoint": {
+              "$ref": "common.schema.json#/$defs/endpoint"
+            },
+            "done": {
+              "description": "Where every accepted sign-up lands: a bare guest path (no query), never `home`, the challenge, the settings page or an `exempt` path. Default `login.url`.",
+              "$ref": "common.schema.json#/$defs/localHref"
+            },
+            "linkMinutes": {
+              "description": "D158: the lifetime in minutes of the sign-up link the adapter configures, 1 to 10080 (the largest step `at` gap is 7 days). A case that declares it (the required case `access/sign-up-link`) records mail (`effects.mail`): each accepted sign-up of a new email sends one link that opens the `auth.reset` page, whose submit finishes the sign-up with the password entered there.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10080
+            }
+          },
+          "additionalProperties": false
+        },
+        "reset": {
+          "title": "CaseAuthReset",
+          "description": "The `auth.reset` page and its endpoint; the actor's `resetToken` is valid there once. `endsAt` is where a successful reset of an actor with two-factor sends the actor: `login` (default) or a fresh `challenge` (D76 item 2 allows both); never signed in.",
+          "type": "object",
+          "required": [
+            "url",
+            "endpoint"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "common.schema.json#/$defs/localHref"
+            },
+            "endpoint": {
+              "$ref": "common.schema.json#/$defs/endpoint"
+            },
+            "endsAt": {
+              "enum": [
+                "login",
+                "challenge"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "settings": {
+          "description": "The `profile.twofactor` page and its form endpoint; its actions are `{endpoint}/enable`, `/confirm`, `/recovery-codes` and `/disable`.",
+          "$ref": "#/$defs/authPage"
+        },
+        "rememberDevice": {
+          "description": "D138: the app offers remember-device on the challenge (D76 item 5). A valid TOTP code with `remember_device: true` sets the cookie `cookie` (expected `rememberDevice: \"issued\"`), a recovery code or a code without it sets none; a correct password with a token issued under the current credentials and not revoked (password reset, `disable`, `recovery-codes`) skips only the challenge. `maxDays` is the lifetime the test configuration sets, 30 at most. Not in phone cases.",
+          "type": "object",
+          "required": [
+            "cookie",
+            "maxDays"
+          ],
+          "properties": {
+            "cookie": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "maxDays": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "additionalProperties": false
+        },
+        "home": {
+          "description": "Intended URL after sign-in, an authenticated page: a signed-in visit answers 200, any other visit redirects to `login.url` (to `settings.url` while the session must enroll).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "lifetimeSeconds": {
+          "description": "Lifetime of a challenge and of a pending setup; at most 15 minutes (D76 items 2, 3). A step exactly at the boundary is ambiguous and fails `check:cases`.",
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 900
+        },
+        "maxAttempts": {
+          "description": "Failed codes a challenge allows; the last one discards it (at most 5). The same cap applies to the confirms of a pending setup.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "throttle": {
+          "title": "CaseTwoFactorThrottle",
+          "description": "Per-actor throttle of failed second-factor codes (at most 10 per 15 minutes): the challenge, `confirm` and code re-authentication share it.",
+          "type": "object",
+          "required": [
+            "maxFailures",
+            "windowSeconds"
+          ],
+          "properties": {
+            "maxFailures": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "windowSeconds": {
+              "type": "integer",
+              "minimum": 900,
+              "maximum": 86400
+            }
+          },
+          "additionalProperties": false
+        },
+        "exempt": {
+          "description": "Endpoints and pages the enrollment guard lets through besides the settings (sign-out, the locale switch; D76 item 7). A step on one of them is not checked against the guard.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/localHref"
+          }
+        },
+        "identifier": {
+          "description": "D111: how the case's accounts are named. `email` (the default) or `phone` (D109): a phone case sends `values.phone` (`phone.schema.json`) in place of `values.email` on login, forgot and register, declares `codeLogin`, `code` and `codes`, and the actor carries a `phone`.",
+          "enum": [
+            "email",
+            "phone"
+          ]
+        },
+        "codeLogin": {
+          "description": "D111: the sign-in-by-code number form (D109 item 2) and its own endpoint. Every accepted submit answers `200` `auth.schema.json#/$defs/response` `{redirect: code.url, message: auth.otp.sent}` to a JSON client, or `303` to `code.url` with one `success` toast.",
+          "$ref": "#/$defs/authPage"
+        },
+        "code": {
+          "description": "D111: the `auth.otp` code page and its endpoint (D109).",
+          "$ref": "#/$defs/authPage"
+        },
+        "codes": {
+          "title": "CaseAuthCodes",
+          "description": "D111: the backend's per-number sending limits (D109 item 4) and failure budget (item 3), so `check:cases` can predict which codes the sender fake records (`effects.sms`). The case keeps every number under `failureBudget` failed code submits over the whole case (stricter than any window the backend uses) and sends at most one wrong code per pending request.",
+          "type": "object",
+          "required": [
+            "resendSeconds",
+            "dailyCap",
+            "failureBudget"
+          ],
+          "properties": {
+            "resendSeconds": {
+              "description": "At most one code per number in this many seconds, across purposes.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "dailyCap": {
+              "description": "At most this many codes per number in 24 hours, across purposes.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "failureBudget": {
+              "description": "Failed code submits per number before its codes are locked (D109 item 3).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "description": "D111: a phone case declares the code pages and limits; an email case none of them.",
+          "if": {
+            "required": [
+              "identifier"
+            ],
+            "properties": {
+              "identifier": {
+                "const": "phone"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "codeLogin",
+              "code",
+              "codes"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "codeLogin"
+                  ]
+                },
+                {
+                  "required": [
+                    "code"
+                  ]
+                },
+                {
+                  "required": [
+                    "codes"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "notifications": {
+      "title": "CaseNotifications",
+      "description": "D104: the notifications inbox of `GET /_xk/notifications` (\u00a78.9) as a backend would declare it. Rows of `table` whose `owner` column equals the actor's `id` are the actor's notifications, newest first (`createdAt` descending, then `key` descending), all on page 1 (a case keeps 20 or fewer per actor). Each item is `{id: String(key), title, message (omitted when NULL), url, read: readAt IS NOT NULL, createdAt}`; `unreadCount` counts the actor's unread rows; `hasMore` is `false`. `POST /_xk/notifications/{id}/read` marks the actor's own row read (`204`) and answers `404` for any other id; `POST /_xk/notifications/read-all` marks only the actor's own rows (`204`). `badges`, when present, make every answer carry `menuBadges` (D75).",
+      "type": "object",
+      "required": [
+        "table",
+        "key",
+        "owner",
+        "title",
+        "url",
+        "readAt",
+        "createdAt"
+      ],
+      "properties": {
+        "table": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "key": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "owner": {
+          "description": "Column holding the id of the actor the notification belongs to.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "title": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "message": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "url": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "readAt": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "createdAt": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "badges": {
+          "description": "D104: live menu badges (D75). For each entry whose `see` ability the actor holds, the badge text is the number of rows of the case resource inside the actor's scope (`scope`) matching every `where` condition; `0` is `null` (no badge). An entry without `see` for the actor is never named.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "see"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/identifier"
+              },
+              "see": {
+                "$ref": "#/$defs/ability"
+              },
+              "where": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "column",
+                    "in"
+                  ],
+                  "properties": {
+                    "column": {
+                      "$ref": "common.schema.json#/$defs/name"
+                    },
+                    "in": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "page": {
+          "description": "D170: a signed-in app page of the actor, a same-origin path without query. An Inertia visit of it answers `200` with `props.xk.notifications.channel` equal to the actor's name from `realtime.notifications`, so the renderer subscribes to exactly the channel the server authorizes.",
+          "type": "string",
+          "pattern": "^/[^?#]*$"
+        },
+        "perPage": {
+          "description": "D156: the page size of `GET /_xk/notifications` the test adapter configures. Page `N` (`?page=N`, a decimal from 1 without leading zeros) holds the actor's rows `(N-1)*perPage` to `N*perPage - 1` newest first, `hasMore` tells whether more follow, and a page past the end is empty; `unreadCount` and `menuBadges` are the same on every page, and any other `page` is a bare `400`. Without it page 1 holds every row (20 or fewer per actor).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    },
+    "palette": {
+      "title": "CasePalette",
+      "description": "D105: the server search of the command palette (`GET /_xk/palette`, D79) as a backend would declare it, over the case resource. An actor without `ability` gets `403`. A term is `q` trimmed of Unicode White_Space first (the N3 and D37 set, not U+FEFF; D41 order); a missing `q`, or a trimmed term shorter than `minLength` code points (default 2), longer than 200 or with a control character, answers `{modules: []}`. Each module the actor holds `see` for lists the rows of the case resource inside the actor's scope where any `search` column the actor may match contains the term anywhere (case-insensitive for ASCII letters; `%` and `_` are plain characters, never wildcards), ordered by key ascending, each `{id: String(key), title: <title column>, subtitle: <subtitle column, omitted when NULL>, action: {url: <url with {key} replaced by the URL-encoded key>}}`; a module without results is omitted. A `search` column with `unmask` is matched only for actors holding that ability (a masked value is never an oracle). D148: a module page holds the first `pageSize` results (default 50, the most D79 allows); a module with more carries an opaque `cursor` (ignored, and captured for a later step). `module=<id>&cursor={{name}}` with a cursor this actor captured, for the same module and the same `q`, answers that module's next page, re-scoped (the scope and masks apply again, so the page is the next slice of the actor's own results) with its own cursor while more remain; any other `module` or `cursor` request (another usable `q`, another or hidden module, a captured cursor with a character appended, a cursor never issued, one half of the pair) answers `{modules: []}`. A `q` differing from the cursor's only in case or white space is not used. A palette case does not `restart`: a cursor is bound to the actor, not the login session.",
+      "type": "object",
+      "required": [
+        "ability",
+        "modules"
+      ],
+      "properties": {
+        "ability": {
+          "$ref": "#/$defs/ability"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "pageSize": {
+          "description": "D148: results per module page the test adapter configures (1 to 50; default 50).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "modules": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "see",
+              "search",
+              "titleColumn",
+              "url"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/identifier"
+              },
+              "title": {
+                "$ref": "common.schema.json#/$defs/plainText"
+              },
+              "see": {
+                "$ref": "#/$defs/ability"
+              },
+              "search": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "column"
+                  ],
+                  "properties": {
+                    "column": {
+                      "$ref": "common.schema.json#/$defs/name"
+                    },
+                    "unmask": {
+                      "$ref": "#/$defs/ability"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "titleColumn": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "subtitleColumn": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "url": {
+                "description": "Result URL; `{key}` is replaced by the row key.",
+                "type": "string",
+                "pattern": "^/(?!/)[^\\s]*\\{key\\}[^\\s]*$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cursorMinutes": {
+          "description": "D161: the lifetime of palette cursors in minutes, as the test adapter configures it on the server. A cursor answers its next page only before `cursorMinutes` have passed since the answer that issued it (step times, `clock` plus `at`); at or after that it is expired and answers `{modules: []}`, like a forged one. `check:cases` refuses a step within 60 seconds of an expiry (the server's clock reading is not pinned that closely). Required in `access/palette-scope`, which presents a cursor right after issue, again at least half its lifetime after issue (both still answer, so a single-use cursor cannot pass) and then after its expiry, and does so with a cursor issued after a lifetime has passed since the sign-in (the age runs from the issue, not the sign-in).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "additionalProperties": false
+    },
+    "chartWidget": {
+      "title": "CaseChartWidget",
+      "description": "D78 lazy chart (XIT-251 b): one series counting the scoped resource rows per value of `groupBy.column`, labels in `groupBy.values` order. The page sends the widget without data; a JSON `GET {url}` answers `{labels, series: [{key, label, values}]}` inside the actor scope, `403` without `see`, `400` without `X-Xitekit`, on every request including refreshes (`refreshMs`).",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "title",
+        "chart",
+        "url",
+        "groupBy",
+        "series"
+      ],
+      "properties": {
+        "type": {
+          "const": "chart"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chart": {
+          "enum": [
+            "bar",
+            "line"
+          ]
+        },
+        "see": {
+          "$ref": "#/$defs/ability"
+        },
+        "span": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "url": {
+          "$ref": "dashboard.schema.json#/$defs/widgetUrl"
+        },
+        "refreshMs": {
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        },
+        "groupBy": {
+          "type": "object",
+          "required": [
+            "column",
+            "values"
+          ],
+          "properties": {
+            "column": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "series": {
+          "type": "object",
+          "required": [
+            "key",
+            "label"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "engine": {
+      "title": "CaseEngineIndex",
+      "description": "D140: the search engine index of a table whose `search.driver` is `engine` (D124). The test adapter builds the index from `seed.sql` through the backend's own indexer, then writes for each `stale` row the document that indexer would produce for it, without touching the database, replacing the document with the same key or adding one. A stale row models an index that has not caught up: a key missing from the seed is a deleted row, other values a row that has changed since (other scope values: a row that moved between scopes). The backend must answer from SQL after a scoped engine query (D124 items 2 and 3).",
+      "type": "object",
+      "required": [
+        "stale"
+      ],
+      "properties": {
+        "stale": {
+          "description": "Rows as the index last saw them: exactly the columns of the resource table, by name, with a key of the seed's key type.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "idleSession": {
+      "title": "CaseIdleSession",
+      "description": "D161: the idle lifetime of a login session as the test adapter configures it on the server. A session ends once `minutes` have passed since its last request that extends it: its sign-in (the adapter's at the case `clock`, or a `restart`) and every request but a `GET` of the `url` of a lazy widget declared with `refreshMs` (stat, chart, list or progress; D78, D110, D119), which never extends it; the case pins stats and charts. The server enforces the end itself, not only through the cookie's expiry: the runner keeps and sends the session cookie whatever its `Expires` or `Max-Age` says and ignores a line that clears it. Once ended, a page visit redirects (`302` or `303`) to `login`, and a plain-JSON call under `/_xk/` answers `401` (no body or exactly `{message}`); the session stays ended until a `restart`. `check:cases` refuses a step within 60 seconds of an end. Only in `access/idle-session` (`subject: \"dashboard\"`), whose steps are page visits of the dashboard and loads of its lazy widgets. In a case without it the adapter keeps every login session alive across the case's gaps.",
+      "type": "object",
+      "required": [
+        "minutes",
+        "login"
+      ],
+      "properties": {
+        "minutes": {
+          "description": "Idle lifetime in minutes.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "login": {
+          "description": "The sign-in page an ended session's page visit is redirected to.",
+          "$ref": "common.schema.json#/$defs/localHref"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

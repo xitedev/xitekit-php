@@ -1,13 +1,45 @@
 # xitekit-php
 
-PHP backend for xitekit: table and form builder for Laravel and Inertia.
+Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over
+Inertia, the PHP sibling of [xitekit-rs](https://github.com/xitedev/xitekit-rs).
 
-Status: **deferred**. No code and nothing published yet; `spec.lock` is a placeholder. The owner deferred this package until after the 1.0 releases of the spec and the reference packages (2026-12-07). When work starts it conforms to xitekit-spec 1.x by running the spec's access cases; until then use [xitekit-rs](https://github.com/xitedev/xitekit-rs) (crates.io, 1.1.0) as the backend and [xitekit-vue](https://github.com/xitedev/xitekit-vue) (`@xitedev/xitekit` on npm) as the renderer.
+Status: **in development** toward 1.0.0, nothing published yet. The plan and the task order are
+in [`docs/backlog.md`](docs/backlog.md). Until 1.0.0 the API changes without notice. Security
+reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
+coding agents: [`AGENTS.md`](AGENTS.md).
 
-Related repositories:
+- Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.4.0`, pinned in
+  [`spec.lock`](spec.lock) to commit `7dfabfd` and vendored under `spec/` (tests only). Refresh
+  with `scripts/sync-spec.sh`, check with `scripts/check-spec.sh`.
+- Renderer: [xitekit-vue](https://github.com/xitedev/xitekit-vue) (`@xitedev/xitekit` on npm).
+- Requirements: PHP 8.5, Laravel 13, `inertiajs/inertia-laravel` 3, the `intl` and `mbstring`
+  extensions.
 
-- https://github.com/xitedev/xitekit-spec (1.0.0)
-- https://github.com/xitedev/xitekit-rs
-- https://github.com/xitedev/xitekit-vue
+## Conformance
+
+1.0.0 ships when the package **runs the cases** of the spec it pins (`docs/case-dsl.md` of the
+spec, "Runner profile"): every case under `fixtures/access/` with every actor it lists, on
+SQLite, PostgreSQL and MySQL, never skipped. Until then it claims no conformance.
+
+| xitekit-php | Spec | Conforms to |
+|-------------|------|-------------|
+| — | `1.4.0` | not yet |
+
+## Layout
+
+| Path | What |
+|------|------|
+| `src/Core` | Wire types and builders, framework-free |
+| `src/Laravel` | The Laravel adapter: service provider, middleware, endpoints, auth flows |
+| `src/Testing` | The case runner and test helpers |
+| `workbench/` | The test application (orchestra/testbench) |
+| `spec/` | The vendored spec (not in the Composer package) |
+
+## Scope and non-goals
+
+xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It
+provides the wire contract, builders, the Inertia glue, security primitives and generic auth
+flows. It never contains product domain logic, product data, delivery channels or integrations
+with outside services: those stay in the application.
 
 License: MIT.

@@ -1,0 +1,1965 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/dashboard.schema.json",
+  "title": "Dashboard",
+  "description": "Dashboard page (`kind: \"dashboard\"`, docs/dashboard.md): a page payload like `table` and `form`, holding an ordered list of widgets. A widget the actor may not see is absent, never flagged; an empty `widgets` list is valid. There is no access key on the wire. Page commands (`buttons`, D100) are global `link` or `modal` commands with unique keys. Widget ids are unique within the page, and so are the `table.id` values of embedded tables; every `span` is <= `grid.cols` (12 without `grid`). `check:schema` checks these rules, which JSON Schema cannot express.",
+  "type": "object",
+  "required": [
+    "$v",
+    "kind",
+    "id",
+    "widgets"
+  ],
+  "properties": {
+    "$v": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "kind": {
+      "const": "dashboard"
+    },
+    "id": {
+      "description": "Stable key of the dashboard page.",
+      "$ref": "common.schema.json#/$defs/identifier"
+    },
+    "title": {
+      "description": "Server-localized title, not empty. Without it the client shows `ui.dashboard.title`.",
+      "allOf": [
+        {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        }
+      ]
+    },
+    "description": {
+      "$ref": "common.schema.json#/$defs/plainText"
+    },
+    "grid": {
+      "$ref": "#/$defs/grid"
+    },
+    "buttons": {
+      "description": "D100: page commands of the dashboard in display order, already filtered for the actor, shown in the page header. Every command has `scope: \"global\"`; `kind` is `link` or `modal` (no `action`: a dashboard has no endpoint to post to). A `modal` loads its form as D59 says (no `key`; D95 `keyless` allowed), after a save follows the answer's `redirect`, otherwise reloads the dashboard (D59 item 6). Keys are unique in this list (`check:schema`). Send it only to renderers pinned on 0.6.0-alpha.21 or later.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "command.schema.json"
+          }
+        ],
+        "properties": {
+          "scope": {
+            "const": "global"
+          },
+          "kind": {
+            "enum": [
+              "link",
+              "modal"
+            ]
+          }
+        }
+      }
+    },
+    "widgets": {
+      "description": "Widgets in display order, already filtered for the actor. May be empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/widget"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "grid": {
+      "title": "DashboardGrid",
+      "description": "Widget grid on wide screens. `cols` is the number of columns every widget `span` is measured in; without `grid` it is 12. The client may reflow to fewer columns on narrow screens, keeping the proportions.",
+      "type": "object",
+      "required": [
+        "cols"
+      ],
+      "properties": {
+        "cols": {
+          "description": "Number of columns of the widget grid, 1–12. Every `span` on the page counts in these columns and must be <= `cols` (checked by `check:schema`; JSON Schema cannot compare the two).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      },
+      "additionalProperties": false
+    },
+    "widget": {
+      "title": "DashboardWidget",
+      "description": "One widget, discriminated by `type`: `stat`, `table`, `chart` (D78), `list` or `progress` (D119). An unknown `type` is invalid.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/stat"
+        },
+        {
+          "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/chart"
+        },
+        {
+          "$ref": "#/$defs/list"
+        },
+        {
+          "$ref": "#/$defs/progress"
+        }
+      ]
+    },
+    "stat": {
+      "title": "StatWidget",
+      "description": "A single figure or value with an optional change indicator. Without `valueType` the value is a number or money (D14, D19); with `valueType` it is a text, a date, an instant, a badge or a link (D55). The client formats `value` (and `delta.value`) with the display locale; there is no `formatted` key. A stat carries either `value` (embedded) or `url` (lazy, D56), never both and never neither; a lazy stat MAY refresh itself with `refreshMs` (D110). A stat the actor may not see, or whose value derives from a value the actor would only see masked, is absent: stats are hidden, never masked.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "label"
+      ],
+      "properties": {
+        "type": {
+          "const": "stat"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "label": {
+          "description": "Server-localized label, not empty.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "value": {
+          "description": "The value, embedded in the page. Its encoding depends on `valueType` (`#/$defs/statValueRules`). Exactly one of `value` and `url`.",
+          "$ref": "#/$defs/anyStatValue"
+        },
+        "valueType": {
+          "$ref": "#/$defs/statValueType"
+        },
+        "url": {
+          "description": "Lazy stat (D56): the value is loaded with a plain JSON `GET {url}` after the page renders and answered with `#/$defs/statWidgetResponse`. Exactly one of `value` and `url`; a lazy stat carries no `delta` (it comes in the answer).",
+          "$ref": "#/$defs/widgetUrl"
+        },
+        "delta": {
+          "$ref": "#/$defs/delta"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "href": {
+          "description": "Where the card links to, a same-origin `localHref` (D68), e.g. the filtered table behind the figure. Not allowed with `valueType: \"link\"`, whose value is the link (no link inside a link).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "span": {
+          "description": "Columns of the page grid the widget covers, measured in `grid.cols` (12 when `grid` is absent); 1 <= span <= cols. A span wider than `cols` is invalid (checked by `check:schema`). Without `span` the width is the default of D62: a stat covers `ceil(cols / 4)` columns, a table widget the full row (`cols`).",
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "refreshMs": {
+          "description": "D110: live update of a lazy stat, as a lazy chart (D78 item 7): re-`GET {url}` every `refreshMs` milliseconds (15000 to 3600000) while the page is visible, keeping the shown value meanwhile; failures keep it marked stale with `ui.dashboard.stale`. Only with `url`. Table widgets have no timer. See docs/dashboard.md, \"Lazy stats\".",
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        }
+      },
+      "allOf": [
+        {
+          "description": "Exactly one source: an embedded `value` or a lazy `url` (D56).",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "url"
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "url"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "description": "A lazy stat carries no `delta`; the answer does.",
+          "if": {
+            "type": "object",
+            "required": [
+              "url"
+            ]
+          },
+          "then": {
+            "not": {
+              "type": "object",
+              "required": [
+                "delta"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A link stat has no card `href` (D55).",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "link"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "type": "object",
+              "required": [
+                "href"
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/statValueRules"
+        },
+        {
+          "description": "`refreshMs` only on a lazy stat (D110).",
+          "if": {
+            "type": "object",
+            "required": [
+              "refreshMs"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "statValueRules": {
+      "title": "StatValueRules",
+      "description": "Rules shared by an embedded stat and the answer of a lazy stat (`#/$defs/statWidgetResponse`) over `valueType`, `value` and `delta`. Without `valueType` the value follows the number rule (D19) and `delta` may be present; with `valueType` there is no `delta`, and the value is the variant's encoding or `null` (no value yet, D55).",
+      "allOf": [
+        {
+          "description": "Without `valueType` the value is a number or money (D19).",
+          "if": {
+            "not": {
+              "type": "object",
+              "required": [
+                "valueType"
+              ]
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/statValue"
+              }
+            }
+          }
+        },
+        {
+          "description": "With `valueType` there is no `delta`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ]
+          },
+          "then": {
+            "not": {
+              "type": "object",
+              "required": [
+                "delta"
+              ]
+            }
+          }
+        },
+        {
+          "description": "`text`: plain text, not empty.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/statText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "`date`: `YYYY-MM-DD`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "date"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "`datetime`: a UTC instant `YYYY-MM-DDTHH:MM:SSZ` (Q5).",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "datetime"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/instant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "`badge`: `{text, color?}`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "badge"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/badge"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "`link`: `{label, href}` with a same-origin `href`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "link"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/statLink"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "A delta without `unit` on a money stat is an amount in the stat's currency, a non-negative `money.schema.json#/$defs/amount` string at the canonical currency scale. Every other delta value follows the number rule: a non-negative safe integer or a non-negative canonical `decimal`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "value",
+              "delta"
+            ],
+            "properties": {
+              "value": {
+                "type": "object"
+              },
+              "delta": {
+                "type": "object",
+                "not": {
+                  "type": "object",
+                  "required": [
+                    "unit"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "delta": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "$ref": "#/$defs/moneyMagnitude"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "delta": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "$ref": "#/$defs/numberMagnitude"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "statValueType": {
+      "title": "StatValueType",
+      "description": "Kind of a stat value that is not a number (D55). Absent: a number or money (D19), the only kind that may carry a `delta`. `text`: short plain text. `date`: a calendar date. `datetime`: an instant, shown in the display time zone. `badge`: a label with a color token. `link`: a label that links into the app. The client formats dates and instants with the display locale; the server sends no display text for them.",
+      "enum": [
+        "text",
+        "date",
+        "datetime",
+        "badge",
+        "link"
+      ]
+    },
+    "anyStatValue": {
+      "title": "AnyStatValue",
+      "description": "Every encoding a stat value may have; `#/$defs/statValueRules` narrows it by `valueType`. `null` only with `valueType` (no value yet).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/statValue"
+        },
+        {
+          "$ref": "#/$defs/statText"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/date"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/badge"
+        },
+        {
+          "$ref": "#/$defs/statLink"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "statText": {
+      "title": "StatText",
+      "description": "Value of a `text` stat: server-localized plain text, not empty, at most 120 characters. Rendered escaped, never as HTML.",
+      "allOf": [
+        {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      ]
+    },
+    "statLink": {
+      "title": "StatLink",
+      "description": "Value of a `link` stat: a label and a same-origin target (`localHref`, as notification links, D21).",
+      "type": "object",
+      "required": [
+        "label",
+        "href"
+      ],
+      "properties": {
+        "label": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "href": {
+          "$ref": "common.schema.json#/$defs/localHref"
+        }
+      },
+      "additionalProperties": false
+    },
+    "statValue": {
+      "title": "StatValue",
+      "description": "The figure, in exactly one encoding (docs/decisions.md, D19): an integer is a JSON number within the safe range (`common.schema.json#/$defs/safeInteger`); a non-integral figure is a canonical decimal string (`common.schema.json#/$defs/decimal`: `\"3.75\"`; `\"128\"`, `\"128.0\"` and `\"3.750\"` are invalid); money is `{amount, currency}` with the amount at the canonical currency scale (ISO 4217 minor unit, decision S4; a stat has no `precision`). A fractional JSON number, an integer above 2^53-1 and exponent forms are invalid.",
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/safeInteger"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/decimal"
+        },
+        {
+          "$ref": "money.schema.json"
+        }
+      ]
+    },
+    "delta": {
+      "title": "StatDelta",
+      "description": "Change against a comparison period chosen by the server. `value` is the magnitude, never negative; the sign is `direction`. It follows the value rule of the stat (D19): a non-negative safe integer or non-negative canonical decimal string, or, for a money stat without `unit`, a non-negative money amount string at the canonical currency scale (`\"430.00\"` USD). With `unit: \"percent\"` the value is a percentage (`\"12.5\"` is 12.5 %); without `unit` it is in the unit of the stat value. `up` and `down` need a non-zero magnitude; `flat` may carry a small non-zero change the server considers negligible. `tone` says whether the change is good or bad and is independent of `direction` (rising costs are `up` and `danger`); without it the tone is `neutral`. Tone `danger` corresponds to notification `type: \"error\"`. A server MAY name the comparison period in `label` (\"vs last month\"); when the period is not obvious it SHOULD name it there or in the stat `label` (D64).",
+      "type": "object",
+      "required": [
+        "value",
+        "direction"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/deltaMagnitude"
+        },
+        "direction": {
+          "enum": [
+            "up",
+            "down",
+            "flat"
+          ]
+        },
+        "tone": {
+          "$ref": "#/$defs/tone"
+        },
+        "unit": {
+          "enum": [
+            "percent"
+          ]
+        },
+        "label": {
+          "description": "Comparison period (D64): server-localized plain text on one line, 1 to 60 code points, not blank, no control characters, naming the period only (no figures; the client formats figures, D19). Rendered escaped as visible text after the change, read once, in the order direction, change, `label`; never only in a tooltip, wrapped rather than cut.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "description": "`up` and `down` need a non-zero magnitude.",
+          "if": {
+            "required": [
+              "direction"
+            ],
+            "properties": {
+              "direction": {
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "not": {
+                  "$ref": "#/$defs/zeroMagnitude"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "deltaMagnitude": {
+      "title": "StatDeltaMagnitude",
+      "description": "Non-negative magnitude of a delta: a safe integer, a canonical decimal string, or a money amount string. The stat narrows it (`#/$defs/stat`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/numberMagnitude"
+        },
+        {
+          "$ref": "#/$defs/moneyMagnitude"
+        }
+      ]
+    },
+    "numberMagnitude": {
+      "title": "NumberMagnitude",
+      "description": "Non-negative figure under the number rule (D19): an integer from 0 to 2^53-1, or a positive canonical decimal string.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/decimal"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]"
+            }
+          ]
+        }
+      ]
+    },
+    "moneyMagnitude": {
+      "title": "MoneyMagnitude",
+      "description": "Non-negative money amount string (`money.schema.json#/$defs/amount`) at the canonical scale of the stat's currency.",
+      "allOf": [
+        {
+          "$ref": "money.schema.json#/$defs/amount"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]"
+        }
+      ]
+    },
+    "zeroMagnitude": {
+      "title": "ZeroMagnitude",
+      "description": "A zero magnitude in any allowed encoding: `0` or a money amount such as `\"0\"` or `\"0.00\"`.",
+      "anyOf": [
+        {
+          "const": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^0(\\.0+)?$"
+        }
+      ]
+    },
+    "tone": {
+      "title": "Tone",
+      "description": "Semantic tone of an indicator; the renderer maps it to its palette.",
+      "enum": [
+        "success",
+        "danger",
+        "warning",
+        "neutral",
+        "info"
+      ]
+    },
+    "table": {
+      "title": "TableWidget",
+      "description": "A table inside the dashboard: either embedded (`table` with its first page in `data`) or loaded lazily from `url`, never both. Every table rule applies unchanged: scoping, hidden and masked columns, 403/404 bodies, and selection scope by `table.id` plus actor; the widget's `table.id` is never the id of a full-page table (D17). Interactive controls are opt-in per widget through `features` (`#/$defs/tableFeatures`); without it the widget is a read-only first page with row links, row commands and reveal.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/embeddedTable"
+        },
+        {
+          "$ref": "#/$defs/lazyTable"
+        }
+      ]
+    },
+    "embeddedTable": {
+      "title": "EmbeddedTableWidget",
+      "description": "Table widget with the table schema and its first page inline.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "table",
+        "data"
+      ],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "description": "Server-localized widget title, not empty.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "span": {
+          "description": "Columns of the page grid the widget covers, measured in `grid.cols` (12 when `grid` is absent); 1 <= span <= cols. A span wider than `cols` is invalid (checked by `check:schema`). Without `span` the width is the default of D62: a stat covers `ceil(cols / 4)` columns, a table widget the full row (`cols`).",
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "features": {
+          "description": "Embedded widgets have no URL to re-query, so only `selection` may be switched on; `pagination`, `sort`, `filters`, `search`, `history` (D72) and `reorder` (D92, whose re-request needs the lazy `url`) need a lazy widget.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/tableFeatures"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pagination": {
+                  "const": false
+                },
+                "sort": {
+                  "const": false
+                },
+                "filters": {
+                  "const": false
+                },
+                "search": {
+                  "const": false
+                },
+                "history": {
+                  "const": false
+                },
+                "reorder": {
+                  "const": false
+                }
+              }
+            }
+          ]
+        },
+        "table": {
+          "$ref": "table.schema.json"
+        },
+        "data": {
+          "description": "Rows and meta of the embedded table, as for a table page.",
+          "$ref": "table-data.schema.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "lazyTable": {
+      "title": "LazyTableWidget",
+      "description": "Table widget loaded by the client with `GET {url}` after the page renders.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "url"
+      ],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "description": "Server-localized widget title, not empty.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "span": {
+          "description": "Columns of the page grid the widget covers, measured in `grid.cols` (12 when `grid` is absent); 1 <= span <= cols. A span wider than `cols` is invalid (checked by `check:schema`). Without `span` the width is the default of D62: a stat covers `ceil(cols / 4)` columns, a table widget the full row (`cols`).",
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "features": {
+          "$ref": "#/$defs/tableFeatures"
+        },
+        "url": {
+          "$ref": "#/$defs/widgetUrl"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tableFeatures": {
+      "title": "TableWidgetFeatures",
+      "description": "Opt-in interactive controls of a table widget; every flag defaults to `false`, and an absent `features` means all off. With a flag off the client MUST NOT render that control and the server MUST NOT require it: it serves the first page with the table's default sort, no filters and no search, and ignores the matching query parameters on the lazy `url` (`page` and `perPage`; `sort`; `filter[...]`; `search`, `search[...]` and `strict`), listing each in `meta.ignored` with reason `disabled`. With a flag on, the client sends that state as query parameters on the lazy `url` under the table URL contract (§8.1) and replaces the widget's page with the answer. Row links, row commands and reveal work regardless of the flags; row reordering needs `reorder: true` (D92). Bulk commands, the row checkboxes and `meta.selection` are used only with `selection: true`; selection state stays keyed by `table.id` plus actor (Q17). With `history: true` (D72, lazy widgets only) that state is also kept in the page URL under the namespace `{id}[`, so it survives a reload and back/forward; without it the state lives only in the renderer.",
+      "type": "object",
+      "properties": {
+        "pagination": {
+          "type": "boolean"
+        },
+        "sort": {
+          "type": "boolean"
+        },
+        "filters": {
+          "type": "boolean"
+        },
+        "search": {
+          "type": "boolean"
+        },
+        "selection": {
+          "type": "boolean"
+        },
+        "history": {
+          "description": "D72: keep the widget's state (page, perPage, sort, filters, search, strict of the enabled features) in the page URL under the namespace `{id}[` (the widget id), so a reload, back/forward or a shared link restores it. The renderer replaces the current history entry and the Inertia page `url` without a request to the page URL, and reads the namespaced keys back on load to send them on the lazy `url` as bare parameters. Off by default. Lazy widgets only.",
+          "type": "boolean"
+        },
+        "reorder": {
+          "description": "D92: row reordering in a lazy widget whose table has `sortableRows`: the drag handle and move up/down, each sent as `POST {table.endpoint}/reorder` with `{op: \"order\", keys}` naming only rows on screen, as a plain JSON call (D34, D52). Active only while the rows are in the default order (`meta.sort` equals `sort.default`, `meta.filters` and `meta.search.fields` are `{}`, `meta.search.term` is empty, and `sort.default` is not descending); otherwise disabled with `ui.table.reorder_default_order`. After every answer except 401/419 the widget re-requests its `url` (not before `Retry-After`). A server sends it only when the default order is the order column. Off by default. Lazy widgets only.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "widgetUrl": {
+      "title": "WidgetUrl",
+      "description": "Same-origin absolute path under `/_xk/` for a lazily loaded widget (or a detail activity page, D99), without query or fragment. Segment-wise (`common.schema.json#/$defs/endpoint`): no `.` or `..` segment, no empty segment (`//`), no `%` at all (so no `%2e`, `%2f` or `%5c`), no `\\`, no whitespace or control characters; the first segment is exactly `_xk` and the next one starts with `a-z` or `0-9`. A URL parser therefore cannot resolve it outside `/_xk/`. Transport: docs/dashboard.md, lazy widget transport. `GET` answers 200 with `#/$defs/tableWidgetResponse` (table widget), `#/$defs/statWidgetResponse` (lazy stat, D56), `#/$defs/chartWidgetResponse` (lazy chart, D78), `#/$defs/listWidgetResponse` or `#/$defs/progressWidgetResponse` (D119), or 403/404 with an empty body or `common.schema.json#/$defs/errorBody`.",
+      "allOf": [
+        {
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        {
+          "type": "string",
+          "pattern": "^/_xk/[a-z0-9][A-Za-z0-9._~-]*(/(?!\\.\\.?(/|$))[A-Za-z0-9._~-]+)*$"
+        }
+      ]
+    },
+    "tableWidgetResponse": {
+      "title": "TableWidgetResponse",
+      "description": "Body of `GET {url}` for a lazy table widget: the table schema and its first page, the same pair an embedded widget carries.",
+      "type": "object",
+      "required": [
+        "table",
+        "data"
+      ],
+      "properties": {
+        "table": {
+          "$ref": "table.schema.json"
+        },
+        "data": {
+          "$ref": "table-data.schema.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "statWidgetResponse": {
+      "title": "StatWidgetResponse",
+      "description": "Body of `GET {url}` for a lazy stat (D56): exactly the value part of the stat, `{valueType?, value, delta?}`, under the same rules as an embedded stat (`#/$defs/statValueRules`). `valueType` is the widget's own `valueType`, present exactly when the widget has one; a client that receives another `valueType` (or none when the widget has one) shows the widget's error state. The structure (`id`, `label`, `icon`, `href`, `span`) stays in the page payload.",
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "valueType": {
+          "$ref": "#/$defs/statValueType"
+        },
+        "value": {
+          "$ref": "#/$defs/anyStatValue"
+        },
+        "delta": {
+          "$ref": "#/$defs/delta"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/statValueRules"
+        }
+      ],
+      "additionalProperties": false
+    },
+    "chartNumber": {
+      "description": "A figure: a safe integer or a canonical decimal string (D68).",
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/safeInteger"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/decimal"
+        }
+      ]
+    },
+    "chartKind": {
+      "title": "ChartKind",
+      "description": "D78: the ten base chart types, and `waterfall` (D228). Category charts (`line`, `area`, `bar`, `bar_horizontal`, `radar`) plot `series[].values` against `labels`; part-of-whole charts (`pie`, `donut`, `funnel`) plot one series against `labels`; `scatter` plots `series[].points`; `gauge` shows one `value` between `min` and `max`. `waterfall` (D228) plots one series of changes against `labels`, each bar starting where the previous ended; the labels at `totals` are bars from zero showing the running sum.",
+      "enum": [
+        "line",
+        "area",
+        "bar",
+        "bar_horizontal",
+        "radar",
+        "pie",
+        "donut",
+        "funnel",
+        "scatter",
+        "gauge",
+        "waterfall"
+      ]
+    },
+    "chartSeries": {
+      "title": "ChartSeries",
+      "description": "D78: one series. `values` for category and part-of-whole charts (one entry per label, `null` for a gap), `points` for `scatter`; never both. `key` is unique in the chart; `label` is server-localized plain text shown in the legend and tooltip.",
+      "type": "object",
+      "required": [
+        "key",
+        "label"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "label": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          ]
+        },
+        "color": {
+          "$ref": "common.schema.json#/$defs/color"
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/chartNumber"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "points": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "required": [
+              "x",
+              "y"
+            ],
+            "properties": {
+              "x": {
+                "$ref": "#/$defs/chartNumber"
+              },
+              "y": {
+                "$ref": "#/$defs/chartNumber"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "chartData": {
+      "title": "ChartData",
+      "description": "D78: the data of a chart, embedded as the widget's `data` or answered by `GET {url}`: values only, no markup, no formatting code. Either the series group (`series`, at most 20, and `labels`, at most 1000 unique plain-text labels, or ascending dates or instants per `xType`; `labels` required once a series has `values`) or the gauge group (`value`, `min`, `max`), never both. `series: []` (or no plotted value) means no data. Per-kind rules (which group, equal lengths, signs, one series for part-of-whole charts, radar at least 3 labels, scatter points only, gauge `min` <= `value` <= `max` with `min` < `max`), unique series keys and labels, and date and instant labels are checked by `check:schema` (`chartProblems`).",
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "common.schema.json#/$defs/plainText"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            ]
+          }
+        },
+        "series": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/chartSeries"
+          }
+        },
+        "value": {
+          "$ref": "#/$defs/chartNumber"
+        },
+        "min": {
+          "$ref": "#/$defs/chartNumber"
+        },
+        "max": {
+          "$ref": "#/$defs/chartNumber"
+        },
+        "totals": {
+          "description": "D228: on a `waterfall` only, the indexes of the labels that show the running total instead of a change: ascending, unique, below the number of labels; the value at each equals the sum of the non-total values before it, compared exactly (`check:schema`).",
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          }
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "description": "Series charts: `series`, optional `labels`, no gauge keys.",
+          "required": [
+            "series"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "min"
+                ]
+              },
+              {
+                "required": [
+                  "max"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "description": "Gauge: `value`, `min`, `max`, no `labels` or `series`.",
+          "required": [
+            "value",
+            "min",
+            "max"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "labels"
+                ]
+              },
+              {
+                "required": [
+                  "series"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "chartFormat": {
+      "title": "ChartValueFormat",
+      "description": "D78: how the renderer formats values on axes, tooltips and the table view with the locale's `Intl.NumberFormat`: `number` (the default, also for `{}`), `percent` (the value is already a percentage, `12.5` shows as 12.5 %), or `money` with an ISO 4217 `currency` (values are amounts in currency units as canonical chart figures, `\"1250.5\"`, not money amounts at the currency scale; the renderer shows the currency's own fraction digits and ignores `decimals`). `decimals` fixes the fraction digits for `number` and `percent` (0 to 6); without it, tooltips and the table view use the renderer's default. Axis ticks (D108) never repeat a label: with `decimals` (or the currency's digits for `money`) the tick step is a multiple of that precision; without it, ticks show the fewest fraction digits (at most 6) that keep adjacent labels distinct, so 41.5, 42, 42.5 are not all shown as 42; when that is not enough, the renderer draws fewer ticks, but always at least two distinct labels, adding fraction digits on the axis only when `decimals` cannot give two. Axes MAY use compact notation while every formatted tick stays distinct; tooltips and the table view never do. On `scatter` the format applies to `y`; `x` is a plain number.",
+      "type": "object",
+      "properties": {
+        "style": {
+          "enum": [
+            "number",
+            "percent",
+            "money"
+          ]
+        },
+        "currency": {
+          "$ref": "money.schema.json#/$defs/currency"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "style"
+        ],
+        "properties": {
+          "style": {
+            "const": "money"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "currency"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "currency"
+          ]
+        }
+      }
+    },
+    "chart": {
+      "title": "DashboardChart",
+      "description": "D78: a chart widget (also a detail block, D77). `title` is required (the accessible name). Exactly one of `data` (embedded) and `url` (lazy, loaded like a lazy stat, D56, answered with `#/$defs/chartWidgetResponse`); `refreshMs` only with `url`. `stacked` only on `line`, `area`, `bar` and `bar_horizontal`; `xType` only on category charts; `xUnit` only with `xType` `date` or `datetime` (`hour` only with `datetime`); `xLabel` and `yLabel` only on line, area, bars and scatter; `yScale`, `yMin` and `yMax` only on unstacked line and scatter charts, `yMin` not with `yScale: \"zero\"` (D108). Values are computed in the actor's scope; a chart whose figures derive from values the actor would only see masked or not at all is absent. Labels, series labels and tooltips are plain text rendered escaped; colors are tokens.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "title",
+        "chart"
+      ],
+      "properties": {
+        "type": {
+          "const": "chart"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "Server-localized title, required: it is the chart's accessible name."
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "span": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "chart": {
+          "$ref": "#/$defs/chartKind"
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "xType": {
+          "description": "Category axis of a category chart: `category` (default, plain labels in the order sent), `date` (labels `YYYY-MM-DD`, strictly ascending, shown without time-zone conversion: the server buckets days in the application's or actor's zone) or `datetime` (labels UTC instants, strictly ascending, shown in the browser's time zone or `xk.datetime.timeZone` (D88) as D55 `datetime`). A time axis is spaced evenly, one step per label.",
+          "enum": [
+            "category",
+            "date",
+            "datetime"
+          ]
+        },
+        "height": {
+          "description": "Plot height: `sm`, `md` (default) or `lg`; the renderer maps them to its sizes.",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "legend": {
+          "description": "Show the legend; default `true` when the received data has two or more series or the chart is part-of-whole. A gauge has no legend.",
+          "type": "boolean"
+        },
+        "valueFormat": {
+          "$ref": "#/$defs/chartFormat"
+        },
+        "data": {
+          "$ref": "#/$defs/chartData"
+        },
+        "url": {
+          "$ref": "#/$defs/widgetUrl"
+        },
+        "refreshMs": {
+          "description": "Live update of a lazy chart (D78 item 7): re-`GET {url}` every `refreshMs` milliseconds (15000 to 3600000) while the page is visible. See docs/dashboard.md, \"Lazy and live\".",
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        },
+        "xUnit": {
+          "description": "Bucket size of a `date` or `datetime` axis, for label formatting only: `hour`, `day`, `week`, `month`, `quarter` or `year`. Default `day` for `date`, `hour` for `datetime`.",
+          "enum": [
+            "hour",
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ]
+        },
+        "xLabel": {
+          "description": "Axis title of the category (or scatter x) axis, plain text.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          ]
+        },
+        "yLabel": {
+          "description": "Axis title of the value (or scatter y) axis, plain text.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          ]
+        },
+        "yScale": {
+          "description": "D108: where the value axis of an unstacked `line` or `scatter` chart starts. `auto` (the default) fits the axis to the data and to `yMin`/`yMax`, never extending it to zero for its own sake (it includes zero when the data or a bound crosses it), so 41 to 45 is not drawn as a flat line on a zero-based axis; `zero` always includes zero and covers every value, with an optional positive `yMax`. Bars, areas and stacked lines always include zero, so they never carry these keys; radar, part-of-whole charts and gauges have no such axis. The keys sit on the widget, never in a lazy answer.",
+          "enum": [
+            "auto",
+            "zero"
+          ]
+        },
+        "yMin": {
+          "description": "D108: the lowest value the axis of an unstacked `line` or `scatter` chart shows: when every value is at or above it, the axis ends exactly there; data below it still extends the axis (never clipped). Not with `yScale: \"zero\"`; below `yMax`.",
+          "$ref": "#/$defs/chartNumber"
+        },
+        "yMax": {
+          "description": "D108: the highest value the axis of an unstacked `line` or `scatter` chart shows: when every value is at or below it, the axis ends exactly there; data above it still extends the axis (never clipped). Above `yMin`; with `yScale: \"zero\"`, above zero.",
+          "$ref": "#/$defs/chartNumber"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "data"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "url"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "refreshMs"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "url"
+              ],
+              "not": {
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "stacked"
+            ]
+          },
+          "then": {
+            "properties": {
+              "chart": {
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "bar_horizontal"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "xType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "chart": {
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "bar_horizontal",
+                  "radar"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "xUnit"
+            ]
+          },
+          "then": {
+            "required": [
+              "xType"
+            ],
+            "properties": {
+              "xType": {
+                "enum": [
+                  "date",
+                  "datetime"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "xLabel"
+                ]
+              },
+              {
+                "required": [
+                  "yLabel"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "chart": {
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "bar_horizontal",
+                  "waterfall",
+                  "scatter"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "xUnit"
+            ],
+            "properties": {
+              "xUnit": {
+                "const": "hour"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "xType": {
+                "const": "datetime"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "yScale"
+                ]
+              },
+              {
+                "required": [
+                  "yMin"
+                ]
+              },
+              {
+                "required": [
+                  "yMax"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "chart": {
+                "enum": [
+                  "line",
+                  "scatter"
+                ]
+              }
+            },
+            "not": {
+              "required": [
+                "stacked"
+              ],
+              "properties": {
+                "stacked": {
+                  "const": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "yScale"
+            ],
+            "properties": {
+              "yScale": {
+                "const": "zero"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "yMin"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "chartWidgetResponse": {
+      "title": "ChartWidgetResponse",
+      "description": "Body of `GET {url}` for a lazy chart (D78): exactly `#/$defs/chartData`. Kind-independent rules are checked by the schema and `check:schema`; the kind rules depend on the widget, so a renderer checks the answer against the widget's `chart` and `xType` and shows the widget's error state when it does not fit (as D56 for a `valueType` mismatch). Transport, states and caching as a lazy stat (D56), plus `refreshMs`.",
+      "$ref": "#/$defs/chartData"
+    },
+    "listItem": {
+      "title": "ListItem",
+      "description": "D119: one row of a list widget: a label, an optional second line, an optional value under the stat value rules (`valueType` as D55; without it a number or money), an optional icon and an optional same-origin link. An item the actor may not see is absent; an item whose value the actor would only see masked is absent (never masked).",
+      "type": "object",
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "label": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          ]
+        },
+        "description": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/anyStatValue"
+        },
+        "valueType": {
+          "$ref": "#/$defs/statValueType"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "href": {
+          "description": "Same-origin `localHref` the row links to. Not with `valueType: \"link\"` (no link inside a link).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        }
+      },
+      "allOf": [
+        {
+          "description": "`valueType` only with `value`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/statValueRules"
+          }
+        },
+        {
+          "description": "A link item has no row `href` (D55).",
+          "if": {
+            "type": "object",
+            "required": [
+              "valueType"
+            ],
+            "properties": {
+              "valueType": {
+                "const": "link"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "type": "object",
+              "required": [
+                "href"
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "listItems": {
+      "title": "ListItems",
+      "description": "D119: the rows of a list widget in display order, at most 50. `[]` shows the empty state (`ui.dashboard.list_empty`).",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/listItem"
+      }
+    },
+    "list": {
+      "title": "ListWidget",
+      "description": "D119: a short list of labelled rows (latest orders, top sellers, tasks). Flat: no nested lists, no row commands, no selection. Lazy with `url` (answer `#/$defs/listWidgetResponse`), live with `refreshMs` like a lazy stat (D110).",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "span": {
+          "description": "Columns of the page grid (D62); without `span` a list or progress widget covers `ceil(cols / 4)` columns, like a stat.",
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "url": {
+          "description": "Lazy widget (D56): loaded with a plain JSON `GET {url}` after the page renders.",
+          "$ref": "#/$defs/widgetUrl"
+        },
+        "refreshMs": {
+          "description": "Live update as D110 for lazy stats: only with `url`, 15000 to 3600000.",
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        },
+        "title": {
+          "description": "Server-localized title, the list's accessible name.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          ]
+        },
+        "items": {
+          "$ref": "#/$defs/listItems"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Exactly one source: embedded `items` or lazy `url`.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "items"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "url"
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "url"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "description": "`refreshMs` only with `url`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "refreshMs"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "listWidgetResponse": {
+      "title": "ListWidgetResponse",
+      "description": "Body of `GET {url}` for a lazy list (D119): exactly `{items}`.",
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "$ref": "#/$defs/listItems"
+        }
+      },
+      "additionalProperties": false
+    },
+    "progressNumber": {
+      "description": "Non-negative: a safe integer or a canonical decimal string (D68).",
+      "oneOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/safeInteger"
+            }
+          ],
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/decimal"
+            }
+          ],
+          "type": "string",
+          "pattern": "^[0-9]"
+        }
+      ]
+    },
+    "progress": {
+      "title": "ProgressWidget",
+      "description": "D119: one bar from 0 to `max`. Embedded (`value` and `max`) or lazy (`url`, answer `#/$defs/progressWidgetResponse`), live with `refreshMs` like a lazy stat (D110). The renderer exposes it as `role=\"progressbar\"` with `aria-valuemin=0`, `aria-valuemax`, `aria-valuenow` and `aria-valuetext` (the shown reading), and never by color alone.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "label"
+      ],
+      "properties": {
+        "type": {
+          "const": "progress"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "span": {
+          "description": "Columns of the page grid (D62); without `span` a list or progress widget covers `ceil(cols / 4)` columns, like a stat.",
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "url": {
+          "description": "Lazy widget (D56): loaded with a plain JSON `GET {url}` after the page renders.",
+          "$ref": "#/$defs/widgetUrl"
+        },
+        "refreshMs": {
+          "description": "Live update as D110 for lazy stats: only with `url`, 15000 to 3600000.",
+          "type": "integer",
+          "minimum": 15000,
+          "maximum": 3600000
+        },
+        "label": {
+          "description": "Server-localized label, the bar's accessible name.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          ]
+        },
+        "href": {
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "value": {
+          "$ref": "#/$defs/progressNumber"
+        },
+        "max": {
+          "description": "Greater than 0; `value` is at most `max` (checked by `check:schema`).",
+          "$ref": "#/$defs/progressNumber"
+        },
+        "valueText": {
+          "description": "Server-localized reading such as `3 of 5 steps`; without it the renderer shows the whole percentage `floor(100 × value / max)` in the display locale.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          ]
+        },
+        "tone": {
+          "$ref": "#/$defs/tone"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Exactly one source: embedded `value` or lazy `url`.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "url"
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "url"
+              ],
+              "not": {
+                "type": "object",
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "description": "`refreshMs` only with `url`.",
+          "if": {
+            "type": "object",
+            "required": [
+              "refreshMs"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "url"
+            ]
+          }
+        },
+        {
+          "description": "`max` exactly with `value`; `valueText` and `tone` only with `value` (a lazy answer carries them).",
+          "if": {
+            "type": "object",
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "max"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "valueText"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "tone"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "progressWidgetResponse": {
+      "title": "ProgressWidgetResponse",
+      "description": "Body of `GET {url}` for a lazy progress widget (D119): `{value, max, valueText?, tone?}` under the widget's rules.",
+      "type": "object",
+      "required": [
+        "value",
+        "max"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/progressNumber"
+        },
+        "max": {
+          "description": "Greater than 0; `value` is at most `max` (checked by `check:schema`).",
+          "$ref": "#/$defs/progressNumber"
+        },
+        "valueText": {
+          "description": "Server-localized reading such as `3 of 5 steps`; without it the renderer shows the whole percentage `floor(100 × value / max)` in the display locale.",
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          ]
+        },
+        "tone": {
+          "$ref": "#/$defs/tone"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

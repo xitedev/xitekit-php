@@ -1,0 +1,440 @@
+{
+  "effects": {
+    "db": {
+      "notifications": [
+        {
+          "id": "n1",
+          "read_at": "2026-12-04T12:00:00Z"
+        },
+        {
+          "id": "n10",
+          "read_at": "2026-12-02T09:00:00Z"
+        },
+        {
+          "id": "n2",
+          "read_at": "2026-12-03T09:00:00Z"
+        },
+        {
+          "id": "n3",
+          "read_at": null
+        },
+        {
+          "id": "n4",
+          "read_at": null
+        },
+        {
+          "id": "n5",
+          "read_at": null
+        },
+        {
+          "id": "n6",
+          "read_at": "2026-12-04T12:00:00Z"
+        },
+        {
+          "id": "n7",
+          "read_at": null
+        },
+        {
+          "id": "n8",
+          "read_at": "2026-12-04T12:00:00Z"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "bodyValues": {
+        "/props/xk/notifications/channel": "private-xk.notifications.1"
+      },
+      "id": "page",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": true,
+        "items": [
+          {
+            "createdAt": "2026-12-04T10:00:00Z",
+            "id": "n1",
+            "message": "Your items export is ready.",
+            "read": false,
+            "title": "Export ready",
+            "url": "/exports/7"
+          },
+          {
+            "createdAt": "2026-12-04T07:00:00Z",
+            "id": "n8",
+            "read": false,
+            "title": "Backup done",
+            "url": "/backups/2"
+          }
+        ],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 3
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "createdAt": "2026-12-04T07:00:00Z",
+            "id": "n6",
+            "read": false,
+            "title": "Import failed",
+            "url": "/imports/3"
+          },
+          {
+            "createdAt": "2026-12-03T08:00:00Z",
+            "id": "n2",
+            "read": true,
+            "title": "Audit finished",
+            "url": null
+          }
+        ],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 3
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list-page-2",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 3
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list-page-3",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "id": "list-page-zero",
+      "status": 400
+    },
+    {
+      "id": "list-page-padded",
+      "status": 400
+    },
+    {
+      "id": "list-page-text",
+      "status": 400
+    },
+    {
+      "id": "list-page-empty",
+      "status": 400
+    },
+    {
+      "id": "list-page-negative",
+      "status": 400
+    },
+    {
+      "body": {
+        "auth": "x"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-admin",
+      "ignore": [
+        "/auth"
+      ],
+      "status": 200
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-manager",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-unknown",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-other-user",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-longer-12",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-longer-21",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-zero-padded",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-trailing-space",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-suffix",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-upper",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-presence",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-public",
+      "status": 403
+    },
+    {
+      "id": "read-n1",
+      "status": 204
+    },
+    {
+      "id": "read-n2",
+      "status": 204
+    },
+    {
+      "id": "read-n3",
+      "status": 404
+    },
+    {
+      "id": "read-n5",
+      "status": 404
+    },
+    {
+      "id": "read-unknown",
+      "status": 404
+    },
+    {
+      "body": {
+        "hasMore": true,
+        "items": [
+          {
+            "createdAt": "2026-12-04T10:00:00Z",
+            "id": "n1",
+            "message": "Your items export is ready.",
+            "read": true,
+            "title": "Export ready",
+            "url": "/exports/7"
+          },
+          {
+            "createdAt": "2026-12-04T07:00:00Z",
+            "id": "n8",
+            "read": false,
+            "title": "Backup done",
+            "url": "/backups/2"
+          }
+        ],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 2
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list-after-read",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "id": "read-all",
+      "status": 204
+    },
+    {
+      "body": {
+        "hasMore": true,
+        "items": [
+          {
+            "createdAt": "2026-12-04T10:00:00Z",
+            "id": "n1",
+            "message": "Your items export is ready.",
+            "read": true,
+            "title": "Export ready",
+            "url": "/exports/7"
+          },
+          {
+            "createdAt": "2026-12-04T07:00:00Z",
+            "id": "n8",
+            "read": true,
+            "title": "Backup done",
+            "url": "/backups/2"
+          }
+        ],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 0
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list-after-read-all",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "createdAt": "2026-12-04T07:00:00Z",
+            "id": "n6",
+            "read": true,
+            "title": "Import failed",
+            "url": "/imports/3"
+          },
+          {
+            "createdAt": "2026-12-03T08:00:00Z",
+            "id": "n2",
+            "read": true,
+            "title": "Audit finished",
+            "url": null
+          }
+        ],
+        "menuBadges": {
+          "internal-review": {
+            "text": "1"
+          },
+          "items-archived": {
+            "text": "2"
+          },
+          "items-draft": {
+            "text": "3"
+          }
+        },
+        "unreadCount": 0
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "list-page-2-after-read-all",
+      "schema": "notifications.schema.json",
+      "status": 200
+    },
+    {
+      "headersLike": {
+        "Clear-Site-Data": "^(\"[a-z*]+\"\\s*,\\s*)*\"cache\"(\\s*,\\s*\"[a-z*]+\")*$"
+      },
+      "id": "sign-out",
+      "location": "/login",
+      "status": 303
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-out-admin",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "channel-out-manager",
+      "status": 403
+    },
+    {
+      "bodyValues": {
+        "/clearHistory": true
+      },
+      "id": "login-page",
+      "schema": "page.schema.json",
+      "status": 200
+    }
+  ]
+}

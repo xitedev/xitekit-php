@@ -1,0 +1,62 @@
+{
+  "$v": 1,
+  "form": {
+    "endpoint": "/_xk/form/items.edit",
+    "fields": [
+      {
+        "label": "Name",
+        "name": "name",
+        "required": true,
+        "type": "text",
+        "update": "items.update"
+      },
+      {
+        "child": {
+          "ability": "teams.create",
+          "edit": true,
+          "editAbility": "teams.update",
+          "endpoint": "/_xk/form/teams.create",
+          "form": "teams.create",
+          "generate": "slug",
+          "label": "name",
+          "options": "region",
+          "scope": {
+            "where": [
+              {
+                "actor": "org_id",
+                "column": "org_id"
+              }
+            ]
+          },
+          "sibling": "/_xk/form/regions.create",
+          "table": "teams",
+          "upload": "logo"
+        },
+        "label": "Team",
+        "name": "team_id",
+        "type": "async_select",
+        "update": "items.update"
+      }
+    ],
+    "id": "items.edit",
+    "mode": "modal",
+    "save": "items.update",
+    "title": "Item"
+  },
+  "resource": {
+    "key": "id",
+    "label": "name",
+    "name": "items",
+    "table": "items",
+    "updatedAt": "updated_at"
+  },
+  "scope": {
+    "bypass": "items.view_any",
+    "where": [
+      {
+        "actor": "team_id",
+        "column": "team_id"
+      }
+    ]
+  }
+}

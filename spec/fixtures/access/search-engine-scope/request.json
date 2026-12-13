@@ -1,0 +1,115 @@
+{
+  "steps": [
+    {
+      "id": "match",
+      "method": "GET",
+      "url": "/items?search=widget&sort=id"
+    },
+    {
+      "id": "scope",
+      "method": "GET",
+      "url": "/items?search=tool&sort=id"
+    },
+    {
+      "id": "stale-scope",
+      "method": "GET",
+      "url": "/items?search=part&sort=id"
+    },
+    {
+      "id": "stale-in",
+      "method": "GET",
+      "url": "/items?search=epsilon&sort=id"
+    },
+    {
+      "id": "stale-value",
+      "method": "GET",
+      "url": "/items?search=gizmo&sort=id"
+    },
+    {
+      "id": "deleted",
+      "method": "GET",
+      "url": "/items?search=crate&sort=id"
+    },
+    {
+      "id": "see-only",
+      "method": "GET",
+      "url": "/items?search=001&sort=id"
+    },
+    {
+      "id": "sensitive-only",
+      "method": "GET",
+      "url": "/items?search=380501234567&sort=id"
+    },
+    {
+      "id": "options-widget",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=widget"
+    },
+    {
+      "id": "options-tool",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=tool"
+    },
+    {
+      "id": "options-part",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=part"
+    },
+    {
+      "id": "options-epsilon",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=epsilon"
+    },
+    {
+      "id": "options-gizmo",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=gizmo"
+    },
+    {
+      "id": "options-crate",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=crate"
+    },
+    {
+      "id": "options-code",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=001"
+    },
+    {
+      "id": "options-phone",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search=380501234567"
+    },
+    {
+      "id": "options-all",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id"
+    },
+    {
+      "id": "options-blank",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?search="
+    },
+    {
+      "id": "options-key-scope",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?key=3&search=widget"
+    },
+    {
+      "id": "options-key",
+      "method": "GET",
+      "url": "/_xk/form/items.edit/options/related_id?key=1&search=widget"
+    },
+    {
+      "becomes": "moved",
+      "id": "match-moved",
+      "method": "GET",
+      "url": "/items?search=widget&sort=id"
+    },
+    {
+      "id": "stale-moved",
+      "method": "GET",
+      "url": "/items?search=epsilon&sort=id"
+    }
+  ]
+}

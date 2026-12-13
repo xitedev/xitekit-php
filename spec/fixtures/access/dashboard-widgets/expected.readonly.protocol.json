@@ -1,0 +1,203 @@
+{
+  "steps": [
+    {
+      "bodyFile": "expected.readonly.schema.json",
+      "id": "page",
+      "schema": "dashboard.schema.json",
+      "status": 200
+    },
+    {
+      "id": "widget",
+      "status": 403
+    },
+    {
+      "id": "widget-query",
+      "status": 403
+    },
+    {
+      "id": "widget-unknown",
+      "status": 404
+    },
+    {
+      "id": "widget-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-refresh",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "stat-no-header",
+      "status": 400
+    },
+    {
+      "id": "chart",
+      "status": 403
+    },
+    {
+      "id": "chart-refresh",
+      "status": 403
+    },
+    {
+      "id": "chart-no-header",
+      "status": 400
+    },
+    {
+      "id": "coded",
+      "status": 403
+    },
+    {
+      "id": "coded-no-header",
+      "status": 400
+    },
+    {
+      "id": "currency",
+      "status": 403
+    },
+    {
+      "id": "currency-no-header",
+      "status": 400
+    },
+    {
+      "id": "invite-form",
+      "status": 403
+    },
+    {
+      "id": "invite-form-other-team",
+      "status": 404
+    },
+    {
+      "id": "invite-form-unknown-team",
+      "status": 404
+    },
+    {
+      "id": "invite-form-other-team-no-header",
+      "status": 400
+    },
+    {
+      "id": "invite-form-ownerless",
+      "status": 404
+    },
+    {
+      "id": "invite-form-no-header",
+      "status": 400
+    },
+    {
+      "id": "unknown-form",
+      "status": 404
+    },
+    {
+      "id": "widget-reorder-absent",
+      "status": 404
+    },
+    {
+      "body": {
+        "labels": [
+          "draft",
+          "published",
+          "archived"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              2,
+              0,
+              1
+            ]
+          }
+        ]
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "chart-moved",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 2
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-moved",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "id": "coded-moved",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "labels": [
+          "USD",
+          "EUR",
+          "JPY"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              2,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "id": "currency-moved",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "chart-blind",
+      "status": 403
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-blind",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "coded-blind",
+      "status": 403
+    },
+    {
+      "id": "currency-blind",
+      "status": 403
+    }
+  ]
+}

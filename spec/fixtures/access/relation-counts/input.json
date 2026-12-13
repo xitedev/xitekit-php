@@ -1,0 +1,114 @@
+{
+  "$v": 1,
+  "resource": {
+    "key": "id",
+    "label": "name",
+    "name": "teams",
+    "relations": {
+      "items": {
+        "foreignKey": "team_id",
+        "kind": "has_many",
+        "label": "name",
+        "scope": {
+          "bypass": "items.view_any",
+          "where": [
+            {
+              "actor": "id",
+              "column": "owner_id"
+            }
+          ]
+        },
+        "table": "items"
+      },
+      "lead": {
+        "foreignKey": "lead_item_id",
+        "kind": "belongs_to",
+        "label": "name",
+        "ownerKey": "id",
+        "scope": {
+          "bypass": "items.view_any",
+          "where": [
+            {
+              "actor": "id",
+              "column": "owner_id"
+            }
+          ]
+        },
+        "table": "items"
+      }
+    },
+    "table": "teams"
+  },
+  "table": {
+    "columns": [
+      {
+        "format": "id",
+        "name": "id",
+        "sortable": true,
+        "title": "ID",
+        "type": "text"
+      },
+      {
+        "name": "name",
+        "sortable": true,
+        "title": "Name",
+        "type": "text"
+      },
+      {
+        "count": true,
+        "link": {
+          "filter": "team",
+          "page": "/items",
+          "see": "items.view"
+        },
+        "name": "items_count",
+        "relation": "items",
+        "title": "Items",
+        "type": "relation"
+      },
+      {
+        "item": {
+          "page": "/items/{key}",
+          "see": "items.view"
+        },
+        "limit": 1,
+        "link": {
+          "blank": [
+            "status"
+          ],
+          "filter": "team",
+          "list": true,
+          "page": "/items",
+          "see": "items.view"
+        },
+        "many": true,
+        "name": "items_list",
+        "relation": "items",
+        "title": "Items list",
+        "type": "relation"
+      },
+      {
+        "item": {
+          "page": "/items/{key}",
+          "see": "items.view"
+        },
+        "name": "lead",
+        "relation": "lead",
+        "title": "Lead item",
+        "type": "relation"
+      }
+    ],
+    "endpoint": "/_xk/table/teams",
+    "id": "teams",
+    "perPage": 25,
+    "sort": {
+      "allowed": [
+        "id",
+        "name"
+      ],
+      "default": "id"
+    },
+    "title": "Teams",
+    "url": "/teams"
+  }
+}

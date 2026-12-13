@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "id": "sort-search",
+      "method": "GET",
+      "url": "/items?sort=phone&search[phone]=555"
+    },
+    {
+      "id": "filter",
+      "method": "GET",
+      "url": "/items?filter[phone]=%2B12025550143"
+    },
+    {
+      "id": "tier",
+      "method": "GET",
+      "url": "/items?sort=-tier&filter[tier]=1"
+    },
+    {
+      "id": "search",
+      "method": "GET",
+      "url": "/items?search=380501"
+    }
+  ]
+}

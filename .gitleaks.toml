@@ -1,0 +1,53 @@
+# gitleaks configuration: the default rules, plus narrow allowlists (path AND exact value).
+#
+# The AND rule holds in `gitleaks detect` (CI scans the whole history with it). `gitleaks dir`
+# 8.28 skips a file that matches an allowlist path outright, so the history scan is the one
+# that checks these files.
+#
+# The vendored spec fixtures below are D20 negatives: they put the made-up password
+# "Synthetic-Pass-7781" into a form's values on purpose, to prove that it is rejected, and the
+# generic-api-key rule matches the `password` key. Only that exact value in those two files is
+# allowed (path AND value), so a real secret anywhere else, or another value there, still fails.
+# Path and value rather than per-commit fingerprints, so the allowlist also holds when the
+# history is squashed.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic D20 password value in vendored spec negative fixtures"
+condition = "AND"
+paths = [
+  '''(^|/)spec/fixtures/auth/invalid/login-password-value\.json$''',
+  '''(^|/)spec/fixtures/page/invalid/auth-login-errors-password-echo\.json$''',
+]
+regexes = ['''^Synthetic-Pass-7781$''']
+
+# The vendored spec's access cases, request and auth fixtures (D91, D106, D107, D111, D138, D155,
+# D158), copied from the spec's own allowlist: made-up credentials of the case actors and
+# synthetic TOTP keys that the runner sends to the server under test. Same AND rule: a vendored
+# fixture of those groups, and a secret that is exactly one of these synthetic values. The
+# base32 keys decode to "Hello!...", "TestSecret...", "This is a synthetic ..." and
+# "abcdefghijklmnopqrst";
+# "rt-7c1d9e4a2b8f6035" is a synthetic reset token. A real key pasted after a known prefix
+# still fails.
+[[allowlists]]
+description = "Synthetic actor passwords, TOTP keys and tokens in vendored spec fixtures"
+condition = "AND"
+paths = ['''^spec/fixtures/(access|auth|case-actors|case-request)/''']
+regexTarget = "secret"
+regexes = [
+  '''^Synthetic-(Pass|Wrong|Other|Fresh)-[0-9]{4}$''',
+  '''^(Join|Other)-Pass-[0-9]{4}$''',
+  '''^(JBSWY3DPEHPK3PXP|KRSXG5CTMVRXEZLU)+(KRSX(G5C)?|JBSWY3DPEHPK3PX[A-H]|A)?$''',
+  '''^KRUGS4ZANFZSAYJAON4W45DIMV2GSYZA$''',
+  '''^MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U$''',
+  '''^rt-7c1d9e4a2b8f6035$''',
+]
+
+# Composer's `vendor/` is never committed (`.gitignore`); third-party packages ship test keys
+# there. `gitleaks detect` scans the history, which never holds it; `scripts/check-all.sh` fails
+# when anything under `vendor/` is tracked.
+[[allowlists]]
+description = "Composer dependencies, not part of the repository"
+paths = ['''^vendor/''']

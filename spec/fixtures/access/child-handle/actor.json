@@ -1,0 +1,184 @@
+{
+  "admin": {
+    "abilities": [
+      "items.update",
+      "items.view",
+      "items.view_any",
+      "teams.create",
+      "teams.update"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "admin@example.com",
+    "id": 1,
+    "locale": "en",
+    "name": "Admin User",
+    "roles": [
+      "admin"
+    ]
+  },
+  "creator": {
+    "abilities": [
+      "items.view",
+      "teams.create"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "creator@example.com",
+    "id": 3,
+    "locale": "en",
+    "name": "Creator User",
+    "roles": [
+      "creator"
+    ]
+  },
+  "demoted": {
+    "abilities": [
+      "items.view",
+      "teams.create"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "demoted@example.com",
+    "id": 8,
+    "locale": "en",
+    "name": "Demoted User",
+    "roles": [
+      "creator"
+    ]
+  },
+  "editor": {
+    "abilities": [
+      "items.view",
+      "items.update"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "editor@example.com",
+    "id": 4,
+    "locale": "en",
+    "name": "Editor User",
+    "roles": [
+      "editor"
+    ]
+  },
+  "kept": {
+    "abilities": [
+      "items.update",
+      "items.view",
+      "teams.create",
+      "teams.update"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "kept@example.com",
+    "id": 7,
+    "locale": "en",
+    "name": "Kept User",
+    "roles": [
+      "member"
+    ]
+  },
+  "manager": {
+    "abilities": [
+      "items.update",
+      "items.view",
+      "teams.create",
+      "teams.update"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "manager@example.com",
+    "id": 2,
+    "locale": "en",
+    "name": "Manager User",
+    "roles": [
+      "manager"
+    ]
+  },
+  "moved": {
+    "abilities": [
+      "items.view",
+      "items.update",
+      "teams.create"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 20
+    },
+    "email": "moved@example.com",
+    "id": 6,
+    "locale": "en",
+    "name": "Moved User",
+    "roles": [
+      "manager"
+    ]
+  },
+  "peer": {
+    "abilities": [
+      "items.view",
+      "items.update",
+      "teams.create"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "peer@example.com",
+    "id": 5,
+    "locale": "en",
+    "name": "Peer User",
+    "roles": [
+      "manager"
+    ]
+  },
+  "reader": {
+    "abilities": [
+      "items.update",
+      "items.view",
+      "teams.create"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "reader@example.com",
+    "id": 9,
+    "locale": "en",
+    "name": "Reader User",
+    "roles": [
+      "member"
+    ]
+  },
+  "rival": {
+    "abilities": [
+      "items.update",
+      "items.view",
+      "teams.create",
+      "teams.update"
+    ],
+    "attributes": {
+      "org_id": 1,
+      "team_id": 10
+    },
+    "email": "rival@example.com",
+    "id": 10,
+    "locale": "en",
+    "name": "Rival User",
+    "roles": [
+      "manager"
+    ]
+  }
+}

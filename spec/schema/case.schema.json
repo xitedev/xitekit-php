@@ -1,0 +1,1202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/case.schema.json",
+  "title": "ConformanceCase",
+  "description": "Manifest `case.json` of a conformance case (§7, docs/fixtures.md). `scenario` cases run requests per actor against `seed.sql` and `input.json`; `search` cases assert the set of matching ids; `money`, `phone` and `mask` cases are codec vectors; `widgetQuery` cases are the D72 mapping between the page URL and the query of a lazy table widget; `documentTitle` cases are the D125 title chain. `cspStrict` cases are D133 vectors of the strict Content-Security-Policy rule. `cookieStrict` cases are D135 vectors of the strict `Set-Cookie` rule. `cookieRememberDevice` cases are D138 vectors of the remember-device cookie rule. `cookieTwinNames` cases are D174 vectors of the cookie names a `sameAs` pair compares.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/scenario"
+    },
+    {
+      "$ref": "#/$defs/search"
+    },
+    {
+      "$ref": "#/$defs/money"
+    },
+    {
+      "$ref": "#/$defs/phone"
+    },
+    {
+      "$ref": "#/$defs/widgetQuery"
+    },
+    {
+      "$ref": "#/$defs/mask"
+    },
+    {
+      "$ref": "#/$defs/documentTitle"
+    },
+    {
+      "$ref": "#/$defs/cspStrict"
+    },
+    {
+      "$ref": "#/$defs/cookieStrict"
+    },
+    {
+      "$ref": "#/$defs/cookieRememberDevice"
+    },
+    {
+      "$ref": "#/$defs/cookieTwinNames"
+    }
+  ],
+  "$defs": {
+    "head": {
+      "title": "CaseHead",
+      "type": "object",
+      "required": [
+        "$v",
+        "id",
+        "kind",
+        "title",
+        "contract"
+      ],
+      "properties": {
+        "$v": {
+          "description": "D139: the case DSL version, `1` for the whole 1.x line (`docs/case-dsl.md`).",
+          "$ref": "common.schema.json#/$defs/schemaVersion"
+        },
+        "id": {
+          "description": "Path of the case directory under `fixtures/`.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]+(/[a-z0-9-]+)+$"
+        },
+        "kind": {
+          "enum": [
+            "scenario",
+            "search",
+            "money",
+            "phone",
+            "widgetQuery",
+            "mask",
+            "documentTitle",
+            "cspStrict",
+            "cookieStrict",
+            "cookieRememberDevice",
+            "cookieTwinNames"
+          ],
+          "description": "Case kind: `scenario` runs requests against a backend; every other kind is a list of vectors for one codec, run by unit tests."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short human title of the case."
+        },
+        "description": {
+          "type": "string",
+          "description": "What the case proves, for readers; not compared."
+        },
+        "contract": {
+          "description": "Sections of docs/02-schema-contract.md this case pins.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]+[a-z]?(\\.[0-9]+)*$"
+          }
+        },
+        "since": {
+          "description": "D116: the spec minor that first required this case (`1.0.0` for the 1.0 baseline; never a patch, never 0.x). A backend that claims \"conforms to 1.N\" passes every required case whose `since` is at most 1.N. Required on required access cases from 1.0.0 on (`check:cases`; before 1.0 a missing `since` is a warning and a present one must be `1.0.0`). Other cases may omit it.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*\\.(0|[1-9][0-9]*)\\.0$"
+        },
+        "data": {
+          "title": "CaseData",
+          "description": "Versions of the external data sets the expected output depends on. Runners compare data-dependent strings (money `formatted`, phone display strings) byte for byte only when their own versions match the recorded ones; otherwise they skip those strings with a visible warning. Values (`v`, amounts, E.164 numbers, ids, errors) are always compared.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "cldr": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)*$",
+              "description": "Unicode CLDR version used for money display strings, e.g. `48.0`."
+            },
+            "icu": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)*$",
+              "description": "ICU version that shipped that CLDR, e.g. `78.3`."
+            },
+            "libphonenumber": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)*$",
+              "description": "libphonenumber-js release; its metadata decides validity, region and phone display strings."
+            },
+            "iso4217": {
+              "description": "Publication date of the ISO 4217 List One the minor units come from.",
+              "$ref": "common.schema.json#/$defs/date"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "scenario": {
+      "title": "ScenarioCase",
+      "description": "Files next to the manifest: `input.json`, `seed.sql`, `actor.json`, `request.json`, and per actor `expected.<actor>.protocol.json` plus optional `expected.<actor>.schema.json` and `expected.<actor>.rows.json`. A `dashboard` subject declares `dashboard` in `input.json`; its expected schema files are `kind: \"dashboard\"`. An `auth` subject declares `auth` in `input.json` and runs one actor with credentials (D76).",
+      "type": "object",
+      "required": [
+        "subject",
+        "actors",
+        "clock"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "scenario"
+        },
+        "subject": {
+          "enum": [
+            "table",
+            "form",
+            "dashboard",
+            "auth",
+            "notifications",
+            "palette",
+            "detail",
+            "media"
+          ],
+          "description": "What `input.json` declares and which oracle `check:cases` applies (`docs/fixtures.md`)."
+        },
+        "actors": {
+          "description": "Actors the case runs, by their names in `actor.json`, in order; each has `expected.<actor>.protocol.json`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "uniqueItems": true
+        },
+        "clock": {
+          "description": "Frozen server time for the whole case; a step with `at` runs that many seconds later (`case-request.schema.json`).",
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "leaks": {
+          "description": "Values that must not occur anywhere the listed actors can read: expected schema, rows and step bodies here, and the actual response bodies (error bodies included) when a runner executes the case. A value is matched as a substring; a value with at least 7 digits (more than any mask `keep`) is also matched on digits only, so formatted forms such as `+380 50 123 4567` or `050 123 4567` count as leaks.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "actors",
+              "values",
+              "reason"
+            ],
+            "properties": {
+              "actors": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "common.schema.json#/$defs/name"
+                },
+                "description": "Actors that must never receive these values."
+              },
+              "values": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Strings that must not appear in anything these actors receive: bodies, decoded JSON, `location` and other headers. Matched as substrings and, with 7 or more digits, also on digits alone."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the values must not reach these actors, for readers."
+              },
+              "steps": {
+                "description": "Step ids whose answers the leak covers; absent means every step. Lets a sign-in case keep the account out of the guest steps while its signed-in pages show the user (D91).",
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "session": {
+          "description": "How the session starts: `actor` (default) signed in as the actor, `guest` signed out, so the steps sign in themselves with the actor's credentials (`subject: \"auth\"`, D76).",
+          "enum": [
+            "actor",
+            "guest"
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "search": {
+      "title": "SearchCase",
+      "description": "Builds the table from `input`, loads `seed`, applies the actor scope, filters and search from `url` in one SELECT, and compares the matching primary keys with `expected_ids` as a set.",
+      "type": "object",
+      "required": [
+        "seed",
+        "input",
+        "spec",
+        "url",
+        "expected_ids"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "search"
+        },
+        "seed": {
+          "$ref": "#/$defs/relativeFile"
+        },
+        "input": {
+          "$ref": "#/$defs/relativeFile"
+        },
+        "actors": {
+          "$ref": "#/$defs/relativeFile"
+        },
+        "actor": {
+          "description": "Actor from the `actors` file whose scope applies; absent means no scope.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "spec": {
+          "$ref": "search.schema.json",
+          "description": "The SearchSpec under test (D124)."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/[^\\s#]*$",
+          "description": "The table request URL with its search query."
+        },
+        "expected_ids": {
+          "description": "Matching primary keys as a set, written in ascending order.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/key"
+          },
+          "uniqueItems": true
+        },
+        "expected_ignored": {
+          "type": "array",
+          "items": {
+            "$ref": "table-data.schema.json#/$defs/ignored"
+          },
+          "description": "The `meta.ignored` entries the answer must carry."
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "money": {
+      "title": "MoneyCase",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "money"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/moneyVector"
+          },
+          "description": "Money codec vectors: each names an `op`, its `input` and the `expected` result or `error`."
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "phone": {
+      "title": "PhoneCase",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "phone"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/phoneVector"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "relativeFile": {
+      "title": "RelativeFile",
+      "description": "Path relative to the case directory.",
+      "type": "string",
+      "pattern": "^(\\.\\./)*[a-z0-9._-]+$"
+    },
+    "moneyError": {
+      "title": "MoneyError",
+      "enum": [
+        "invalid_amount",
+        "invalid_currency",
+        "scale_exceeds_precision"
+      ]
+    },
+    "moneyVector": {
+      "title": "MoneyVector",
+      "description": "`canonicalize`: rewrite an amount to the canonical scale (ISO 4217 minor unit of the currency, or `precision` when given) without rounding; trailing zeros beyond the scale are dropped, digits beyond it are an error. Codes without a numeric ISO minor unit (XAU, XDR, XTS, XXX, ...) are `invalid_currency`. `divide` and `convert`: HALF_EVEN to the ISO scale of the target. `format`: display string, HALF_UP (away from zero) to the display scale, which defaults to the CLDR currency digits (not the ISO minor unit: HUF and IQD display 0 digits).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "canonicalize",
+              "description": "The codec operation the vector exercises."
+            },
+            "note": {
+              "type": "string",
+              "description": "What the vector shows, for readers."
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "amount",
+                "currency"
+              ],
+              "properties": {
+                "amount": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "precision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8
+                }
+              },
+              "additionalProperties": false,
+              "description": "Arguments of the operation."
+            },
+            "expected": {
+              "$ref": "money.schema.json",
+              "description": "The exact result of the operation."
+            },
+            "error": {
+              "$ref": "#/$defs/moneyError",
+              "description": "The error the operation must raise instead of a result."
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "expected"
+              ]
+            },
+            {
+              "required": [
+                "error"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "input",
+            "expected"
+          ],
+          "properties": {
+            "op": {
+              "const": "divide"
+            },
+            "note": {
+              "type": "string"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "money",
+                "by"
+              ],
+              "properties": {
+                "money": {
+                  "$ref": "money.schema.json"
+                },
+                "by": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "expected": {
+              "$ref": "money.schema.json"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "input",
+            "expected"
+          ],
+          "properties": {
+            "op": {
+              "const": "convert"
+            },
+            "note": {
+              "type": "string"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "money",
+                "rate",
+                "to"
+              ],
+              "properties": {
+                "money": {
+                  "$ref": "money.schema.json"
+                },
+                "rate": {
+                  "$ref": "money.schema.json#/$defs/amount"
+                },
+                "to": {
+                  "$ref": "money.schema.json#/$defs/currency"
+                }
+              },
+              "additionalProperties": false
+            },
+            "expected": {
+              "$ref": "money.schema.json"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "input",
+            "expected"
+          ],
+          "properties": {
+            "op": {
+              "const": "format"
+            },
+            "note": {
+              "type": "string"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "money",
+                "locale"
+              ],
+              "properties": {
+                "money": {
+                  "$ref": "money.schema.json"
+                },
+                "locale": {
+                  "$ref": "common.schema.json#/$defs/locale"
+                },
+                "scale": {
+                  "description": "Display scale; defaults to the currency exponent.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8
+                }
+              },
+              "additionalProperties": false
+            },
+            "expected": {
+              "type": "object",
+              "required": [
+                "formatted"
+              ],
+              "properties": {
+                "formatted": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "phoneVector": {
+      "title": "PhoneVector",
+      "description": "`parse`: user input plus the field's default region (`input.country`) → wire value and display strings (libphonenumber metadata), or an error. `value.country` is the region of the parsed number, not `input.country`. Errors, checked in this order: `not_a_number` (nothing parseable), `non_geographic` (calling code +800, +808, +870, +878, +881, +882, +883, +888 or +979: no region; rejected unless `input.nonGeographic`, D114, which yields `country: null`), `invalid_number` (possible but not valid for its region or, for a non-geographic number, its calling code).",
+      "type": "object",
+      "required": [
+        "op",
+        "input"
+      ],
+      "properties": {
+        "op": {
+          "const": "parse"
+        },
+        "note": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "country": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "description": "Default region for input without a `+` prefix (the field option)."
+            },
+            "nonGeographic": {
+              "type": "boolean",
+              "description": "D114: the field option `nonGeographic`."
+            }
+          },
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": "object",
+          "required": [
+            "value",
+            "international",
+            "national",
+            "uri"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "phone.schema.json"
+            },
+            "international": {
+              "type": "string"
+            },
+            "national": {
+              "type": "string"
+            },
+            "uri": {
+              "type": "string",
+              "pattern": "^tel:\\+[0-9]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "error": {
+          "enum": [
+            "not_a_number",
+            "non_geographic",
+            "invalid_number"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "expected"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "queryPairs": {
+      "title": "QueryPairs",
+      "description": "A decoded query string (`application/x-www-form-urlencoded`, as `URLSearchParams` yields it) as ordered `[key, value]` pairs; keys are flat strings, never decoded into nested objects.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "widgetQuery": {
+      "title": "WidgetQueryCase",
+      "description": "D72 vectors. `read`: the page query and a lazy table widget (`id`, `features`) give the query the renderer sends on the widget's `url`. `write`: the page query and the widget's current state (bare pairs) give the new page query. `serialize`: the page query as the serialized query string (D74).",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "widgetQuery"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/widgetQueryVector"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "widgetQueryVector": {
+      "title": "WidgetQueryVector",
+      "type": "object",
+      "required": [
+        "op",
+        "input",
+        "expected"
+      ],
+      "properties": {
+        "op": {
+          "enum": [
+            "read",
+            "write",
+            "serialize"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "widget",
+            "features",
+            "page"
+          ],
+          "properties": {
+            "widget": {
+              "$ref": "common.schema.json#/$defs/identifier"
+            },
+            "features": {
+              "$ref": "dashboard.schema.json#/$defs/tableFeatures"
+            },
+            "page": {
+              "$ref": "#/$defs/queryPairs"
+            },
+            "state": {
+              "$ref": "#/$defs/queryPairs"
+            }
+          },
+          "additionalProperties": false
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/queryPairs"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "const": "write"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "required": [
+              "state"
+            ]
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "state": false
+            }
+          }
+        }
+      },
+      "description": "`read` and `write` expect pairs; `serialize` expects the query string (without `?`) that the WHATWG `application/x-www-form-urlencoded` serializer (`URLSearchParams.toString()`) writes for `input.page`, so a key or value holding `&`, `=`, `#`, `%`, `+` or a space never injects or splits a parameter (D74).",
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "serialize"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "string"
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "array"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "mask": {
+      "title": "MaskCase",
+      "description": "D113: vectors of the mask kinds; `check:vectors` applies each mask and compares.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "mask"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/maskVector"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "maskVector": {
+      "title": "MaskVector",
+      "description": "`apply`: the value an unmasked actor would receive (for `phone`, the E.164 string or a phone value `{number, country}`, read by its number) and the mask → the masked string on the wire, or null for a null value.",
+      "type": "object",
+      "required": [
+        "op",
+        "input",
+        "expected"
+      ],
+      "properties": {
+        "op": {
+          "const": "apply"
+        },
+        "note": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "mask",
+            "value"
+          ],
+          "properties": {
+            "mask": {
+              "$ref": "common.schema.json#/$defs/mask"
+            },
+            "value": {
+              "description": "A cell's `v` or a form's `values[name]`.",
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "array",
+                "object",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "documentTitle": {
+      "title": "DocumentTitleCase",
+      "description": "D125: vectors of the document title chain; `check:vectors` computes each title and compares.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "documentTitle"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/documentTitleVector"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "documentTitleVector": {
+      "title": "DocumentTitleVector",
+      "description": "`title`: a page's `shared.xk.head` (present) and the fallbacks → the document title. Placeholders are replaced in one pass; substituted text is never rescanned.",
+      "type": "object",
+      "required": [
+        "op",
+        "input",
+        "expected"
+      ],
+      "properties": {
+        "op": {
+          "const": "title"
+        },
+        "note": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "head"
+          ],
+          "properties": {
+            "head": {
+              "$ref": "shared-props.schema.json#/$defs/head"
+            },
+            "breadcrumb": {
+              "type": "string"
+            },
+            "payloadTitle": {
+              "type": "string"
+            },
+            "dictionaryTitle": {
+              "type": "string"
+            },
+            "brandTitle": {
+              "type": "string"
+            },
+            "defaultTitle": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cspStrict": {
+      "title": "CspStrictCase",
+      "description": "D133: vectors of the strict Content-Security-Policy rule (`docs/fixtures.md`); `check:vectors` runs `cspStrictProblems` and compares whether it passes.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "cspStrict"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "input",
+              "expected"
+            ],
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "cookieStrict": {
+      "title": "CookieStrictCase",
+      "description": "D135: vectors of the strict `Set-Cookie` rule (`docs/fixtures.md`); `check:vectors` runs `setCookiesStrictProblems(input.setCookie, input.now)` and compares whether it passes.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "cookieStrict"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "input",
+              "expected"
+            ],
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "required": [
+                  "setCookie",
+                  "now"
+                ],
+                "properties": {
+                  "setCookie": {
+                    "description": "The `Set-Cookie` header lines of one answer, one cookie each, as the application sent them.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "now": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "deviceCookie": {
+                    "description": "D138: the remember-device cookie name, which never counts as the live session cookie.",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "cookieRememberDevice": {
+      "title": "CookieRememberDeviceCase",
+      "description": "D138: vectors of the remember-device cookie rule (`docs/fixtures.md`); `check:vectors` runs `rememberDeviceProblems(input.setCookie, input.now, input.device)` and compares whether it passes.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "cookieRememberDevice"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "input",
+              "expected"
+            ],
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "required": [
+                  "setCookie",
+                  "now",
+                  "device"
+                ],
+                "properties": {
+                  "setCookie": {
+                    "description": "The `Set-Cookie` header lines of one answer, one cookie each, as the application sent them.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "now": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "device": {
+                    "type": "object",
+                    "required": [
+                      "cookie",
+                      "maxDays",
+                      "issued"
+                    ],
+                    "properties": {
+                      "cookie": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxDays": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      },
+                      "issued": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "cookieTwinNames": {
+      "title": "CookieTwinNamesCase",
+      "description": "D174: vectors of the cookie names a `sameAs` pair compares (`docs/fixtures.md`); `check:vectors` runs `twinCookieNames(input.setCookie, input.now)` and compares the list it returns.",
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/head"
+        }
+      ],
+      "properties": {
+        "kind": {
+          "const": "cookieTwinNames"
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "input",
+              "expected"
+            ],
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "required": [
+                  "setCookie",
+                  "now"
+                ],
+                "properties": {
+                  "setCookie": {
+                    "description": "The `Set-Cookie` header lines of one answer, one cookie each, as the application sent them.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "now": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "expected": {
+                "description": "The names in code-unit order, one per line, each followed by `; cleared` when that line clears its cookie.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}

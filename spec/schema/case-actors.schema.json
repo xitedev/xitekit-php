@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/case-actors.schema.json",
+  "title": "CaseActors",
+  "description": "`actor.json` of a conformance case: the users a case runs as, keyed by actor name (`admin`, `manager`, `readonly`, ...). Synthetic data only.",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {
+    "$ref": "common.schema.json#/$defs/name"
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/actor"
+  },
+  "$defs": {
+    "actor": {
+      "title": "CaseActor",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "locale",
+        "roles",
+        "abilities",
+        "attributes"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]+@example\\.(com|org|net|test)$"
+        },
+        "locale": {
+          "$ref": "common.schema.json#/$defs/locale"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "uniqueItems": true
+        },
+        "abilities": {
+          "type": "array",
+          "items": {
+            "$ref": "case-input.schema.json#/$defs/ability"
+          },
+          "uniqueItems": true
+        },
+        "attributes": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "password": {
+          "description": "Synthetic password of a sign-in case (`subject: \"auth\"`), provisioned by the runner through the backend's test adapter; never a real one.",
+          "type": "string",
+          "pattern": "^Synthetic-[A-Za-z0-9-]{4,64}$"
+        },
+        "resetToken": {
+          "description": "A valid, unused password-reset token the runner provisions for this actor (D76 item 2, no bypass through a reset).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{16,128}$"
+        },
+        "twoFactorRequired": {
+          "description": "The application's policy requires two-factor for this actor (D76 item 7): without a confirmed `twoFactor` the signed-in session is confined to the settings, and `disable` is never offered.",
+          "type": "boolean"
+        },
+        "twoFactor": {
+          "title": "CaseTwoFactor",
+          "description": "Confirmed TOTP two-factor of the actor (D76), provisioned by the runner: the secret (RFC 4648 base32, at least 160 bits), the recovery codes in clear (the backend stores hashes) and the last accepted time step, if any. Synthetic values only; `check:cases` computes the codes a case submits from them.",
+          "type": "object",
+          "required": [
+            "secret",
+            "recoveryCodes"
+          ],
+          "properties": {
+            "secret": {
+              "type": "string",
+              "pattern": "^[A-Z2-7]{32,128}$"
+            },
+            "recoveryCodes": {
+              "type": "array",
+              "minItems": 8,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{4,}(-[a-z0-9]{4,})+$",
+                "maxLength": 64
+              }
+            },
+            "lastStep": {
+              "description": "Last accepted TOTP time step (`floor(unix seconds / 30)`).",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "phone": {
+          "description": "D111: the actor's phone number, the account identifier of a phone case (`input.json` `auth.identifier: \"phone\"`), as the phone field sends it.",
+          "$ref": "phone.schema.json"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

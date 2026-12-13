@@ -1,0 +1,196 @@
+{
+  "steps": [
+    {
+      "headers": {
+        "Origin": "https://evil.example",
+        "X-Inertia": "true"
+      },
+      "id": "page",
+      "method": "GET",
+      "url": "/items"
+    },
+    {
+      "headers": {
+        "Accept": "text/html"
+      },
+      "id": "document",
+      "method": "GET",
+      "url": "/items"
+    },
+    {
+      "headers": {
+        "Accept": "text/html"
+      },
+      "id": "document-again",
+      "method": "GET",
+      "url": "/items"
+    },
+    {
+      "csrf": "absent",
+      "id": "sign-out-no-csrf",
+      "method": "POST",
+      "url": "/logout"
+    },
+    {
+      "csrf": "wrong",
+      "id": "sign-out-wrong-csrf",
+      "method": "POST",
+      "url": "/logout"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "csrf": "absent",
+      "id": "json-no-csrf",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "csrf": "wrong",
+      "id": "json-wrong-csrf",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "id": "json",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "json-no-header",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "id": "json-unknown",
+      "method": "POST",
+      "url": "/_xk/table/unknown/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "headers": {
+        "Accept": "application/json",
+        "Origin": "https://evil.example",
+        "X-Xitekit": "1"
+      },
+      "id": "json-foreign-origin",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "headers": {
+        "Accept": "application/json",
+        "Origin": "null",
+        "X-Xitekit": "1"
+      },
+      "id": "json-null-origin",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "anonymous": true,
+      "body": {
+        "op": "all"
+      },
+      "id": "json-cookieless",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "headers": {
+        "Access-Control-Request-Headers": "content-type,x-xitekit",
+        "Access-Control-Request-Method": "POST",
+        "Origin": "https://evil.example"
+      },
+      "id": "preflight-xk",
+      "method": "OPTIONS",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "headers": {
+        "Access-Control-Request-Headers": "x-inertia",
+        "Access-Control-Request-Method": "GET",
+        "Origin": "https://evil.example"
+      },
+      "id": "preflight-page",
+      "method": "OPTIONS",
+      "url": "/items"
+    },
+    {
+      "headers": {
+        "Access-Control-Request-Headers": "content-type,x-xitekit",
+        "Access-Control-Request-Method": "POST",
+        "Origin": "null"
+      },
+      "id": "preflight-null-origin",
+      "method": "OPTIONS",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "headers": {
+        "X-Inertia": "true"
+      },
+      "id": "sign-out",
+      "method": "POST",
+      "url": "/logout"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "id": "json-signed-out",
+      "jarFrom": "sign-out",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "headers": {
+        "Origin": "https://evil.example",
+        "X-Inertia": "true"
+      },
+      "id": "page-signed-out",
+      "jarFrom": "sign-out",
+      "method": "GET",
+      "url": "/items"
+    },
+    {
+      "headers": {
+        "Accept": "text/html"
+      },
+      "id": "document-signed-out",
+      "jarFrom": "sign-out",
+      "method": "GET",
+      "url": "/items"
+    },
+    {
+      "headers": {
+        "Origin": "https://evil.example",
+        "X-Inertia": "true"
+      },
+      "id": "login-page",
+      "method": "GET",
+      "url": "/login"
+    }
+  ]
+}

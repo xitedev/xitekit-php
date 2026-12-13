@@ -1,0 +1,295 @@
+{
+  "$v": 1,
+  "detail": {
+    "blocks": [
+      {
+        "fields": [
+          "status",
+          "phone",
+          "internal_code",
+          "contact"
+        ],
+        "id": "facts",
+        "title": "Facts",
+        "type": "fields"
+      },
+      {
+        "fields": [
+          "cost_amount",
+          "cost"
+        ],
+        "id": "costs",
+        "title": "Costs",
+        "type": "fields"
+      },
+      {
+        "fields": [
+          "updated",
+          "due",
+          "weight"
+        ],
+        "id": "timeline",
+        "title": "Timeline",
+        "type": "fields"
+      },
+      {
+        "fields": [
+          "share",
+          "opens",
+          "active",
+          "contact_email",
+          "ref",
+          "serial",
+          "kind",
+          "tier"
+        ],
+        "id": "details",
+        "title": "Details",
+        "type": "fields"
+      },
+      {
+        "fields": [
+          "name"
+        ],
+        "id": "audit",
+        "see": "items.audit.view",
+        "title": "Audit",
+        "type": "fields"
+      },
+      {
+        "id": "files",
+        "title": "Files",
+        "type": "media"
+      },
+      {
+        "component": "ItemCard",
+        "id": "card",
+        "props": {
+          "code": "internal_code",
+          "name": "name",
+          "phone": "phone"
+        },
+        "title": "Card",
+        "type": "component"
+      }
+    ],
+    "endpoint": "/_xk/items/{key}",
+    "id": "admin.items.show",
+    "meta": [
+      "opened",
+      "price"
+    ],
+    "status": {
+      "colors": {
+        "archived": "gray",
+        "draft": "warning"
+      },
+      "column": "status",
+      "see": "items.cost.view"
+    },
+    "title": "name",
+    "url": "/items/{key}"
+  },
+  "media": {
+    "foreignKey": "item_id",
+    "see": "items.media.view",
+    "table": "item_media",
+    "url": "/media/{id}"
+  },
+  "resource": {
+    "key": "id",
+    "label": "name",
+    "name": "items",
+    "table": "items",
+    "updatedAt": "updated_at"
+  },
+  "scope": {
+    "bypass": "items.view_any",
+    "where": [
+      {
+        "actor": "team_id",
+        "column": "team_id"
+      }
+    ]
+  },
+  "table": {
+    "columns": [
+      {
+        "name": "name",
+        "title": "Name",
+        "type": "text"
+      },
+      {
+        "name": "status",
+        "sensitive": {
+          "mask": {
+            "kind": "full"
+          },
+          "unmask": "items.status.unmask"
+        },
+        "title": "Status",
+        "type": "text"
+      },
+      {
+        "name": "phone",
+        "sensitive": {
+          "mask": {
+            "keep": 4,
+            "kind": "phone"
+          },
+          "reveal": "items.phone.reveal",
+          "unmask": "items.phone.unmask"
+        },
+        "title": "Phone",
+        "type": "text"
+      },
+      {
+        "name": "internal_code",
+        "see": "items.internal.view",
+        "title": "Internal code",
+        "type": "text"
+      },
+      {
+        "name": "cost_amount",
+        "see": "items.cost.view",
+        "title": "Cost",
+        "type": "text"
+      },
+      {
+        "format": "phone",
+        "name": "contact",
+        "sensitive": {
+          "mask": {
+            "keep": 4,
+            "kind": "phone"
+          },
+          "reveal": "items.phone.reveal",
+          "unmask": "items.phone.unmask"
+        },
+        "source": "phone",
+        "title": "Contact",
+        "type": "text"
+      },
+      {
+        "currency": "cost_currency",
+        "format": "money",
+        "name": "cost",
+        "see": "items.cost.view",
+        "source": "cost_amount",
+        "title": "Price",
+        "type": "text"
+      },
+      {
+        "format": "datetime",
+        "name": "updated",
+        "source": "updated_at",
+        "title": "Updated",
+        "type": "text"
+      },
+      {
+        "format": "date",
+        "name": "due",
+        "sensitive": {
+          "mask": {
+            "kind": "full"
+          },
+          "unmask": "items.cost.view"
+        },
+        "source": "due_on",
+        "title": "Due",
+        "type": "text"
+      },
+      {
+        "format": "number",
+        "name": "weight",
+        "title": "Weight",
+        "type": "text"
+      },
+      {
+        "format": "datetime",
+        "name": "opened",
+        "see": "items.internal.view",
+        "source": "updated_at",
+        "title": "Opened",
+        "type": "text"
+      },
+      {
+        "currency": "cost_currency",
+        "format": "money",
+        "name": "price",
+        "see": "items.cost.view",
+        "source": "cost_amount",
+        "title": "List price",
+        "type": "text"
+      },
+      {
+        "format": "percent",
+        "name": "share",
+        "title": "Share",
+        "type": "text"
+      },
+      {
+        "format": "time",
+        "name": "opens",
+        "source": "opens_at",
+        "title": "Opens",
+        "type": "text"
+      },
+      {
+        "format": "boolean",
+        "name": "active",
+        "title": "Active",
+        "type": "text"
+      },
+      {
+        "format": "email",
+        "name": "contact_email",
+        "title": "Email",
+        "type": "text"
+      },
+      {
+        "format": "uuid",
+        "name": "ref",
+        "title": "Reference",
+        "type": "text"
+      },
+      {
+        "format": "id",
+        "name": "serial",
+        "title": "Serial",
+        "type": "text"
+      },
+      {
+        "format": "enum",
+        "labels": {
+          "kit": "Kit",
+          "part": "Part",
+          "tool": "Tool"
+        },
+        "name": "kind",
+        "title": "Kind",
+        "type": "text"
+      },
+      {
+        "format": "enum",
+        "labels": {
+          "1": "Bronze",
+          "2": "Silver",
+          "3": "Gold"
+        },
+        "name": "tier",
+        "sensitive": {
+          "mask": {
+            "kind": "full"
+          },
+          "unmask": "items.cost.view"
+        },
+        "title": "Tier",
+        "type": "text"
+      }
+    ],
+    "endpoint": "/_xk/table/items",
+    "id": "items",
+    "url": "/items"
+  }
+}

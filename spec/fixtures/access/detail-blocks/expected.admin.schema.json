@@ -1,0 +1,252 @@
+{
+  "$v": 1,
+  "blocks": [
+    {
+      "id": "facts",
+      "items": [
+        {
+          "label": "Status",
+          "name": "status",
+          "value": {
+            "v": "draft"
+          }
+        },
+        {
+          "label": "Phone",
+          "name": "phone",
+          "value": {
+            "v": "+380501234567"
+          }
+        },
+        {
+          "label": "Internal code",
+          "name": "internal_code",
+          "value": {
+            "v": "AC-001"
+          }
+        },
+        {
+          "label": "Contact",
+          "name": "contact",
+          "value": {
+            "format": "phone",
+            "formatted": "+380 50 123 4567",
+            "v": {
+              "country": "UA",
+              "number": "+380501234567"
+            }
+          }
+        }
+      ],
+      "title": "Facts",
+      "type": "fields"
+    },
+    {
+      "id": "costs",
+      "items": [
+        {
+          "label": "Cost",
+          "name": "cost_amount",
+          "value": {
+            "v": "12.50"
+          }
+        },
+        {
+          "label": "Price",
+          "name": "cost",
+          "value": {
+            "format": "money",
+            "formatted": "$12.50",
+            "v": {
+              "amount": "12.50",
+              "currency": "USD"
+            }
+          }
+        }
+      ],
+      "title": "Costs",
+      "type": "fields"
+    },
+    {
+      "id": "timeline",
+      "items": [
+        {
+          "label": "Updated",
+          "name": "updated",
+          "value": {
+            "format": "datetime",
+            "v": "2026-12-01T09:00:00Z"
+          }
+        },
+        {
+          "label": "Due",
+          "name": "due",
+          "value": {
+            "format": "date",
+            "v": "2026-12-15"
+          }
+        },
+        {
+          "label": "Weight",
+          "name": "weight",
+          "value": {
+            "format": "number",
+            "v": "0.75"
+          }
+        }
+      ],
+      "title": "Timeline",
+      "type": "fields"
+    },
+    {
+      "id": "details",
+      "items": [
+        {
+          "label": "Share",
+          "name": "share",
+          "value": {
+            "format": "percent",
+            "v": "12.5"
+          }
+        },
+        {
+          "label": "Opens",
+          "name": "opens",
+          "value": {
+            "format": "time",
+            "v": "09:30"
+          }
+        },
+        {
+          "label": "Active",
+          "name": "active",
+          "value": {
+            "format": "boolean",
+            "v": true
+          }
+        },
+        {
+          "label": "Email",
+          "name": "contact_email",
+          "value": {
+            "format": "email",
+            "v": "ops@example.com"
+          }
+        },
+        {
+          "label": "Reference",
+          "name": "ref",
+          "value": {
+            "format": "uuid",
+            "v": "3f2c9a40-5b1e-4c7d-9e2a-0b8f6d1c4a57"
+          }
+        },
+        {
+          "label": "Serial",
+          "name": "serial",
+          "value": {
+            "format": "id",
+            "v": 100245
+          }
+        },
+        {
+          "label": "Kind",
+          "name": "kind",
+          "value": {
+            "format": "enum",
+            "text": "Tool",
+            "v": "tool"
+          }
+        },
+        {
+          "label": "Tier",
+          "name": "tier",
+          "value": {
+            "format": "enum",
+            "text": "Silver",
+            "v": 2
+          }
+        }
+      ],
+      "title": "Details",
+      "type": "fields"
+    },
+    {
+      "id": "audit",
+      "items": [
+        {
+          "label": "Name",
+          "name": "name",
+          "value": {
+            "v": "Alpha Widget"
+          }
+        }
+      ],
+      "title": "Audit",
+      "type": "fields"
+    },
+    {
+      "id": "files",
+      "items": [
+        {
+          "id": 1,
+          "mime": "image/png",
+          "name": "photo.png",
+          "url": "/media/1"
+        },
+        {
+          "id": 3,
+          "mime": "image/svg+xml",
+          "name": "logo.svg",
+          "url": "/media/3"
+        }
+      ],
+      "title": "Files",
+      "type": "media"
+    },
+    {
+      "component": "ItemCard",
+      "id": "card",
+      "props": {
+        "code": "AC-001",
+        "name": "Alpha Widget",
+        "phone": "+380501234567"
+      },
+      "title": "Card",
+      "type": "component"
+    }
+  ],
+  "endpoint": "/_xk/items/1",
+  "id": "admin.items.show",
+  "kind": "detail",
+  "meta": [
+    {
+      "label": "Opened",
+      "name": "opened",
+      "value": {
+        "format": "datetime",
+        "v": "2026-12-01T09:00:00Z"
+      }
+    },
+    {
+      "label": "List price",
+      "name": "price",
+      "value": {
+        "format": "money",
+        "formatted": "$12.50",
+        "v": {
+          "amount": "12.50",
+          "currency": "USD"
+        }
+      }
+    }
+  ],
+  "model": {
+    "key": 1
+  },
+  "status": {
+    "color": "warning",
+    "text": "draft"
+  },
+  "title": "Alpha Widget"
+}

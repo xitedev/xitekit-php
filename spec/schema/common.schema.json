@@ -1,0 +1,717 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/common.schema.json",
+  "title": "Common",
+  "description": "Container for shared definitions referenced by the other schemas. Validate against a `$defs` entry, not the root.",
+  "$defs": {
+    "schemaVersion": {
+      "title": "SchemaVersion",
+      "description": "Contract generation marker `$v` (D98). It is `1` in every 0.x version and in every 1.x release, including those with breaking changes before 1.0.0 (which `SPEC_VERSION` and the CHANGELOG's breaking mark track). It changes only together with a major `SPEC_VERSION` from 2.0.0 on, and only if that major changes the shape of the payloads that carry `$v`; then the new value gets its own fixture branch. A payload with another value does not validate against this version.",
+      "type": "integer",
+      "const": 1
+    },
+    "key": {
+      "title": "Key",
+      "description": "Primary key of a row or model as the server exposes it. A string key is never `.` or `..` and never contains `/` or `\\`: the client appends keys to endpoints as one percent-encoded path segment and puts them into row links and page URLs, `encodeURIComponent` leaves dot segments unchanged, and `localHref` rejects the `%2F` and `%5C` a slash or backslash would become. Path-like identifiers (file paths, nested slugs) need another key. The update target of a model form is exactly `endpoint + \"/\" + encodeURIComponent(String(key))` (D25): `endpoint` never ends with `/` and is never `/`, the client inserts exactly one `/` and never strips, adds or normalizes slashes, and the computed URL MUST match `#/$defs/localHref`. An integer key is a JSON number within the IEEE 754 safe range, |n| <= 2^53-1 (`#/$defs/safeInteger`, D57): a larger number reaches a JavaScript client as a different id, so `PUT {endpoint}/{key}` could target another record. An id that can exceed 2^53-1 is sent as a string key of its decimal digits (`\"9007199254740993\"`), never as a number. A client sends a key back with the JSON type it received.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/safeInteger"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 191,
+          "pattern": "^[^/\\\\]*$",
+          "not": {
+            "enum": [
+              ".",
+              ".."
+            ]
+          }
+        }
+      ]
+    },
+    "name": {
+      "title": "Name",
+      "description": "Column, field, filter or attribute name.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "maxLength": 128
+    },
+    "path": {
+      "title": "Path",
+      "description": "Dotted attribute path: a name, or a relation path such as `brand.name`.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+      "maxLength": 255
+    },
+    "identifier": {
+      "title": "Identifier",
+      "description": "Stable id of a table, form, menu entry or command, e.g. `admin.items.edit-form`.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+      "maxLength": 191
+    },
+    "componentName": {
+      "title": "ComponentName",
+      "description": "Name of a client component registered in the renderer (`registerColumn`, `registerField`, `registerBlock`). Never markup.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$",
+      "maxLength": 128
+    },
+    "href": {
+      "title": "Href",
+      "description": "Server-resolved link. Only app-relative paths, query or fragment references, http(s), mailto: and tel: are allowed; script-capable schemes and protocol-relative `//host` (or `/\\host`) are rejected. Control characters (C0, DEL, C1) and whitespace (including NBSP, U+2028 and U+FEFF) are rejected anywhere in the string: URL parsers strip tab and newline, so `/\\t/host` would otherwise resolve to `//host`. Spaces in a path or query are sent percent-encoded (`%20`).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F-\\u009F\\s])(/(?![/\\\\])|\\?|#|https?://|mailto:|tel:)"
+    },
+    "localHref": {
+      "title": "LocalHref",
+      "description": "Same-origin navigation target of an action: a redirect after a save, an auth step or a row command, a command `href`, a client action `url`, a row link, the Inertia page `url`. An app-relative path that starts with a single `/`, then an optional query and fragment; never a scheme (`https:`, `javascript:`, `data:`, `mailto:`), an absolute or protocol-relative URL (`//host`, `/\\host`, `\\\\host`), a backslash, whitespace or a control character anywhere. Path segments are `pchar` (RFC 3986) and are never empty, `.` or `..`; a percent-escape in the path may not encode `.`, `/` or `\\` (`%2e`, `%2f`, `%5c`), so neither a single percent-decoding nor URL-parser normalization can leave the app (a doubly encoded `%252f` stays valid; consumers decode once). Since D68 also breadcrumbs, back links, the layout brand `href`, stat card `href` and menu items without `external: true`. Display links that show data (cells, media, avatars, the brand logo, external menu items) keep `#/$defs/href`; protocol calls use `#/$defs/endpoint`.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F-\\u009F\\s\\\\])/(?:(?!\\.\\.?(?:[/?#]|$))(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%(?!2[eEfF]|5[cC])[0-9A-Fa-f]{2})+(?:/(?!\\.\\.?(?:[/?#]|$))(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%(?!2[eEfF]|5[cC])[0-9A-Fa-f]{2})+)*/?)?(?:\\?[^#]*)?(?:#[\\s\\S]*)?$"
+    },
+    "navHref": {
+      "title": "NavHref",
+      "description": "Navigation-only link that may leave the app (D21): a `localHref`, or an absolute `https://` URL such as an external identity provider's sign-up page. The absolute form has a host of letters, digits, `-` and `.`, an optional port, then an optional path, query and fragment; never `http:`, another scheme (`javascript:`, `data:`, `mailto:`), a protocol-relative `//host`, userinfo (`https://user@host`), a backslash, whitespace or a control character anywhere. It is rendered as a link and never used as a submit, load or redirect target. Used by the auth `links`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/localHref"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F-\\u009F\\s\\\\])https://[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*(?::[0-9]{1,5})?(?:[/?#][\\s\\S]*)?$"
+        }
+      ]
+    },
+    "endpoint": {
+      "title": "Endpoint",
+      "description": "Same-origin, app-relative endpoint path for protocol calls (submit, load, resolve, validate, generate, options, upload, selection, actions, reveal, reorder), e.g. `/_xk/table/admin.items`. One or more `/`-separated segments of unreserved characters (`A-Z a-z 0-9 . _ ~ -`); a segment is never empty (`//`), `.` or `..`. Schemes, absolute and protocol-relative URLs, percent-escapes, `\\`, whitespace, control characters, query and fragment are rejected, so no encoding or URL-parser normalization can move the path elsewhere. An endpoint never ends with `/` and is never `/`. Computed targets (D25): `{endpoint}/{suffix}` is exactly `endpoint + \"/\" + suffix`. A fixed suffix (`resolve`, `validate`, `selection`, `reveal`, `reorder`) is appended as is; a path parameter (`{key}`, `{runId}`, `{name}`) is one segment `encodeURIComponent(String(param))` after its fixed prefix (`buttons/`, `actions/`, `actions/runs/`, `options/`, `upload/`, `generate/`). The client inserts exactly one `/` and never strips, adds or normalizes slashes, and the computed URL MUST match `#/$defs/localHref`.",
+      "type": "string",
+      "pattern": "^(/(?!\\.\\.?(/|$))[A-Za-z0-9._~-]+)+$",
+      "maxLength": 2048
+    },
+    "icon": {
+      "title": "Icon",
+      "description": "Icon token resolved by the renderer, e.g. `heroicon-o-pencil` or `i-heroicons-tag`.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+([:-][a-z0-9]+)*$",
+      "maxLength": 128
+    },
+    "color": {
+      "title": "Color",
+      "description": "Semantic color token (`primary`, `success`, `gray`, ...). Raw CSS colors are not allowed.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 32
+    },
+    "cssClass": {
+      "title": "CssClass",
+      "description": "Utility class list. Markup and quote characters are rejected.",
+      "type": "string",
+      "pattern": "^[^<>\"'`]*$",
+      "maxLength": 512
+    },
+    "plainText": {
+      "title": "PlainText",
+      "description": "Text rendered escaped by the client. Never interpreted as HTML.",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "inlineText": {
+      "title": "InlineText",
+      "description": "Help or description text: plain text or the restricted, server-sanitized inline set `<b>`, `<i>`, `<a href>` (§8.2). No other markup.",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "instant": {
+      "title": "Instant",
+      "description": "UTC RFC 3339 instant with second precision, uppercase T and Z (docs/canonical-json.md).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "date": {
+      "title": "Date",
+      "description": "Calendar date without time.",
+      "type": "string",
+      "format": "date"
+    },
+    "locale": {
+      "title": "Locale",
+      "description": "BCP 47 language tag limited to language or language-REGION.",
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"
+    },
+    "size": {
+      "title": "GridSize",
+      "description": "Width on a 12-column grid.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+    },
+    "scalar": {
+      "title": "Scalar",
+      "description": "A string, a boolean or a safe integer (D68); a fractional value is a decimal string.",
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "boolean"
+          ]
+        },
+        {
+          "$ref": "#/$defs/safeInteger"
+        }
+      ]
+    },
+    "safeInteger": {
+      "title": "SafeInteger",
+      "description": "A JSON number on the wire is an integer within the IEEE 754 double safe range, |n| <= 2^53-1 = 9007199254740991 (docs/decisions.md, D19). Any value with a fractional part travels as a decimal string (`#/$defs/decimal`), money as `money.schema.json`. Since D68 this bounds every figure the schemas type: scalars, option values, attrs, fill, cells, filter values, field limits, reveal and diff values. Untyped value maps (form `values`, component `props`, run `fields`) follow the same rule by D68 without a schema check.",
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "decimal": {
+      "title": "Decimal",
+      "description": "Non-integral decimal string in canonical form: optional minus, digits, `.`, at least one fractional digit, last fractional digit non-zero (`\"3.75\"`, `\"-0.5\"`). No exponent, no grouping, no leading `+`, no leading zeros, no trailing zeros. An integer is never a decimal string (`\"128\"` and `\"128.0\"` are invalid; send `128`), so every figure has exactly one encoding. Money keeps its own rule (`money.schema.json#/$defs/amount`, canonical currency scale).",
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^-?(0|[1-9][0-9]*)\\.[0-9]*[1-9]$"
+    },
+    "option": {
+      "title": "Option",
+      "description": "Choice for select, checkbox, radio and async options.",
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "properties": {
+        "value": {
+          "description": "A string, a boolean or a safe integer (D68).",
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            },
+            {
+              "$ref": "#/$defs/safeInteger"
+            }
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/plainText"
+        },
+        "description": {
+          "$ref": "#/$defs/plainText"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "depth": {
+          "description": "Nesting level for tree options; 0 is a root.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "icon": {
+          "$ref": "#/$defs/icon"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        }
+      },
+      "additionalProperties": false
+    },
+    "can": {
+      "title": "Can",
+      "description": "UI hints computed by server policies. Only booleans; the server re-checks every call (§6a.7). `can.<commandKey>: false` hides the table command with that key; `can` never shows a command the server did not send (D43). Keys follow the command `key` pattern (a `-` is allowed after the first character, e.g. `mark-paid`), so every command key can be named.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "attrs": {
+      "title": "Attrs",
+      "description": "Extra input attributes. Event-handler names (`on*`) and `style` are rejected.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?![oO][nN])(?![sS][tT][yY][lL][eE]$)[A-Za-z][A-Za-z0-9_:-]*$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": [
+              "string",
+              "boolean"
+            ]
+          },
+          {
+            "$ref": "#/$defs/safeInteger"
+          }
+        ]
+      }
+    },
+    "mask": {
+      "title": "Mask",
+      "description": "How a sensitive value is masked before it leaves the server (D113; vectors in `fixtures/mask/apply/case.json`). The server masks a cell's `v` or a form's `values[name]` (a phone value by its `number`); the masked string replaces it on the wire, and a null value stays null. `phone` (`keep` 0 to 8, default 0): `•••• ••`, followed by a space and the last `keep` digits only when `keep` ≥ 1 and the number is E.164 with at least `keep + 7` digits. `full`: always `••••••••` (eight U+2022); no `keep`. `partial` (`keep` 1 to 4): the value trimmed of White_Space; when it has at least `2 × keep + 4` code points and its last `keep` code points are all `[0-9A-Za-z]`, `•••• ` plus those code points, otherwise `••••••••`; a non-string value gets `••••••••`. Prefixes are constant, so the length does not leak. There is no `email` mask.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "phone"
+            },
+            "keep": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "full"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "keep"
+          ],
+          "properties": {
+            "kind": {
+              "const": "partial"
+            },
+            "keep": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "confirm": {
+      "title": "Confirm",
+      "description": "Confirmation shown before a command runs or a confirmed `link` navigates. A string is the message. `\"\"` still shows the dialog (title only; D43). D87: an `action` command that runs without a form (every row and global `action`, and a bulk `action` without `fields`) is confirmed by default: without `confirm` the renderer shows the default dialog (`ui.confirm.title`, `ui.confirm.run` with the command title); only `confirm: false` runs it in one click. `false` on a `link` or `modal` command means the same as no `confirm`. A renderer drops a command whose `confirm` is malformed rather than run it unconfirmed (D43). D96: a `table-data` row may reword it for that row (`rows[].confirms`), never remove or weaken it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/plainText"
+        },
+        {
+          "type": "object",
+          "required": [
+            "message"
+          ],
+          "properties": {
+            "title": {
+              "$ref": "#/$defs/plainText"
+            },
+            "message": {
+              "$ref": "#/$defs/plainText"
+            },
+            "confirmLabel": {
+              "$ref": "#/$defs/plainText"
+            },
+            "cancelLabel": {
+              "$ref": "#/$defs/plainText"
+            },
+            "danger": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "const": false
+        }
+      ]
+    },
+    "rowConfirm": {
+      "title": "RowConfirm",
+      "description": "D96: a row-specific confirmation (`table-data` `rows[].confirms`): a message, or `{title?, message, confirmLabel?, cancelLabel?, danger?}`; every text has a non-space character. It rewords, for one row, a confirmation the command already shows (its own `confirm` or the D87 default); it never adds or removes one. A `title` or label it leaves out comes from the command's `confirm`; `danger` is true when either the entry or the command's `confirm` says so, so a row cannot weaken it. `false` and blank text are not allowed.",
+      "anyOf": [
+        {
+          "type": "string",
+          "allOf": [
+            {
+              "$ref": "#/$defs/plainText"
+            }
+          ],
+          "pattern": "\\S",
+          "description": "Escaped plain text (`#/$defs/plainText`) with at least one non-space character."
+        },
+        {
+          "type": "object",
+          "required": [
+            "message"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/plainText"
+                }
+              ],
+              "pattern": "\\S",
+              "description": "Escaped plain text (`#/$defs/plainText`) with at least one non-space character."
+            },
+            "message": {
+              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/plainText"
+                }
+              ],
+              "pattern": "\\S",
+              "description": "Escaped plain text (`#/$defs/plainText`) with at least one non-space character."
+            },
+            "confirmLabel": {
+              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/plainText"
+                }
+              ],
+              "pattern": "\\S",
+              "description": "Escaped plain text (`#/$defs/plainText`) with at least one non-space character."
+            },
+            "cancelLabel": {
+              "type": "string",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/plainText"
+                }
+              ],
+              "pattern": "\\S",
+              "description": "Escaped plain text (`#/$defs/plainText`) with at least one non-space character."
+            },
+            "danger": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "modalOptions": {
+      "title": "ModalOptions",
+      "description": "Modal and drawer presentation (§8.7). A drawer is `mode: slideover`; there is no separate drawer kind.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "modal",
+            "slideover"
+          ]
+        },
+        "side": {
+          "enum": [
+            "right",
+            "left"
+          ]
+        },
+        "maxWidth": {
+          "enum": [
+            "sm",
+            "md",
+            "lg",
+            "xl",
+            "2xl",
+            "3xl",
+            "4xl",
+            "5xl",
+            "6xl",
+            "7xl",
+            "full"
+          ]
+        },
+        "closeOnEscape": {
+          "type": "boolean"
+        },
+        "closeOnClickAway": {
+          "type": "boolean"
+        },
+        "destroyOnClose": {
+          "type": "boolean"
+        },
+        "skipPrevious": {
+          "type": "boolean"
+        },
+        "confirmDirtyClose": {
+          "type": "boolean",
+          "description": "Ask before closing the form while it is dirty (D73: values differ from the loaded ones, or an upload of D69 is pending or unsaved). Applies to every form of a modal stack, children included."
+        }
+      },
+      "additionalProperties": false
+    },
+    "formRef": {
+      "title": "FormRef",
+      "description": "Reference to a form opened by a `modal` command (D59), with an optional presentation override. The client loads the form with a plain JSON `GET` of its endpoint: `endpoint` when present, otherwise `/_xk/form/` + `encodeURIComponent(form)` (D25, the path of every fixture). The query carries `key` (the row key of a row command, `model.key` of a detail page; none for a global command, which creates; none either for a detail-page command whose ref has `keyless`, D95) and `fill[<name>]` for each entry of `fill` (`form.schema.json#/$defs/loadRequest`). The answer is a bare form (`form.schema.json`), never an Inertia page. On the `create` and `edit` refs of a form field it may also carry `fillFrom` and the `parent` handle of a child form (D73).",
+      "type": "object",
+      "required": [
+        "form"
+      ],
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/identifier"
+        },
+        "endpoint": {
+          "description": "Endpoint of the referenced form (D59). When present the client loads `GET {endpoint}?…` and never builds a path from `form`; the loaded form's own `endpoint` is then used for resolve, validate, options and save. Servers SHOULD send it.",
+          "$ref": "#/$defs/endpoint"
+        },
+        "mode": {
+          "enum": [
+            "modal",
+            "slideover",
+            "page"
+          ],
+          "description": "Presentation override of the loaded form: `modal` (dialog) or `slideover` (drawer). `page` is not loaded as a modal: a renderer shows it as `modal`; a command that opens a form page is a `link` (D59)."
+        },
+        "fill": {
+          "description": "Prefill map, sent as `fill[<name>]=<v>` on the load request with the encoding of D58 (booleans `1`/`0`, `null` empty). `$q` is replaced by the current search text. The server still applies its fill allowlist (§6a.6): names the form does not have, read-only, hidden and masked fields are ignored.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": [
+                  "string",
+                  "boolean",
+                  "null"
+                ]
+              },
+              {
+                "$ref": "#/$defs/safeInteger"
+              }
+            ]
+          }
+        },
+        "fillFrom": {
+          "description": "D73: prefill from the opening form's current values: child field name → field name of the opening form. The client sends each as `fill[<child name>]` with the D58 encoding of the parent field's current value (an object is not sent); on the same child name `fillFrom` wins over `fill`. Only on the `create` and `edit` refs of an `async_select` field (`check:schema`). The fill goes into the load query, so a source is key-like: `select`, `async_select`, `radio`, `checkbox`, `boolean`, `datetime`, `time` or a number `text`, never masked, `sensitive` or `visible: false` (`check:schema`). The values are untrusted fill: the server applies its fill allowlist (§6a.6).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/name"
+          },
+          "minProperties": 1
+        },
+        "parent": {
+          "description": "D73: handle for the child form opened from this ref, issued by the server that built the opening form (`#/$defs/parentHandle`). Only on the `create` and `edit` refs of an `async_select` field (`check:schema`). Sent in the `X-Xitekit-Parent` header on every call to the child form's endpoints; never in a query or body.",
+          "$ref": "#/$defs/parentHandle"
+        },
+        "keyless": {
+          "description": "D95: load the form with no `key` (the form creates). Only on the `modal` ref of a `scope: \"global\"` command; it matters on a detail page's `buttons`, whose commands otherwise send the page's `model.key`. The owner of an owner-scoped create form travels in `endpoint`, preferably a create-only form endpoint, that the server re-authorizes on every call. `false` is the default. `true` is invalid on row and bulk commands, column refs and form field refs (`check:schema`). Send it only to renderers pinned on 0.6.0-alpha.17 or later.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "breadcrumb": {
+      "title": "Breadcrumb",
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/plainText"
+        },
+        "href": {
+          "description": "Same-origin link (`localHref`, D68).",
+          "$ref": "#/$defs/localHref"
+        }
+      },
+      "additionalProperties": false
+    },
+    "badge": {
+      "title": "Badge",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        }
+      },
+      "additionalProperties": false
+    },
+    "clientAction": {
+      "title": "ClientAction",
+      "description": "Navigate to a same-origin URL (`#/$defs/localHref`) or emit a named client event. Exactly one of the two.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/$defs/localHref"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "event"
+          ],
+          "properties": {
+            "event": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.:-]*$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "lockedState": {
+      "title": "LockedState",
+      "description": "Opaque handle for state the client must not change (§8.3.1): table state (the selection and the run on it) or locked form values. The server reads that state from its own storage, never from the request body or the Referer. Issued only by the backend that owns the table or form, as at least 128 CSPRNG bits or a server-MACed reference with nothing readable in clear, bound to actor, login session, target, use and (for a form) record; the client returns the latest one unchanged and never persists it outside the Inertia page object. `expiresAt` is a hint; the server is authoritative. Without a token the server uses its stored state; a token it cannot resolve is refused (a run: 422 under the command key; a form: a failed save, never a 409), never answered by trusting the body (D66).",
+      "type": "object",
+      "required": [
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 1024,
+          "pattern": "^[A-Za-z0-9._~-]+$"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "title": "Media",
+      "description": "Stored file or image, with URLs resolved by the server.",
+      "type": "object",
+      "required": [
+        "id",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/key"
+        },
+        "url": {
+          "$ref": "#/$defs/href"
+        },
+        "thumbnail": {
+          "$ref": "#/$defs/href"
+        },
+        "name": {
+          "$ref": "#/$defs/plainText"
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9.+-]+$"
+        },
+        "size": {
+          "description": "Bytes.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "auditEntry": {
+      "title": "AuditEntry",
+      "description": "Server-side audit record. It is never sent to the client; fixtures use it to assert side effects.",
+      "type": "object",
+      "required": [
+        "action",
+        "actor",
+        "resource",
+        "key",
+        "at"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "reveal"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/key"
+        },
+        "resource": {
+          "$ref": "#/$defs/identifier"
+        },
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "column": {
+          "$ref": "#/$defs/name"
+        },
+        "at": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "additionalProperties": false
+    },
+    "errorBody": {
+      "title": "ErrorBody",
+      "description": "Body of a 400, 401 (D161), 403, 404 or 409 response when the server sends one (a 400 for a reorder body that is not a reorder request, D52; a 409 of an action call to a plain-JSON client, D40), and of every 429 (any rate-limited plain-JSON call under `/_xk/`, submits included, with `Retry-After` in whole seconds, at least 1; docs/decisions.md D26, D50): a single human-readable `message` and nothing else. The message text is not part of the contract (conformance steps do not compare it), but it must never carry data the actor may not see.",
+      "type": "object",
+      "required": [
+        "message"
+      ],
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/plainText"
+        }
+      },
+      "additionalProperties": false
+    },
+    "parentHandle": {
+      "title": "ParentHandle",
+      "description": "D73: opaque server-issued handle that binds a child form to the form that opened it (actor, login session, parent form id, field, ref, child form id, parent record or parent load, depth). D66 hygiene: at least 128 bits from a CSPRNG or a reference with a 128-bit MAC, no identifier in clear; never rotated, alive as long as the login session and the parent record. The server re-checks the parent's ability and scope on every call. The client sends it only in the `X-Xitekit-Parent` request header on the child form's own calls, never in a URL or body, never persisted beyond the Inertia page object or the loaded form, never logged; servers and proxies do not log the header.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~-]+$",
+      "minLength": 22,
+      "maxLength": 256
+    }
+  }
+}

@@ -1,1 +1,6 @@
-version = "0.0.0"
+{
+  "repo": "https://github.com/xitedev/xitekit-spec",
+  "version": "1.4.0",
+  "commit": "7dfabfd245732f15d0b252cb7e922e272822ee22",
+  "schemaSha256": "fce1c101a88acc516ff4efb678eb69a1eb9af3d3870cc0c08385359bfdc23a00"
+}

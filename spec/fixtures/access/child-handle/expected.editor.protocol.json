@@ -1,0 +1,617 @@
+{
+  "effects": {
+    "db": {
+      "teams": [
+        {
+          "id": 10,
+          "name": "Team Ten"
+        },
+        {
+          "id": 20,
+          "name": "Team Twenty"
+        },
+        {
+          "id": 30,
+          "name": "Team Thirty"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "bodyFile": "expected.editor.schema.json",
+      "id": "open",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "child-load",
+      "status": 403
+    },
+    {
+      "id": "child-save",
+      "status": 403
+    },
+    {
+      "id": "child-save-forged",
+      "status": 403
+    },
+    {
+      "id": "child-load-forged",
+      "status": 403
+    },
+    {
+      "id": "child-load-malformed",
+      "status": 403
+    },
+    {
+      "id": "child-load-with-key",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "other-form",
+      "status": 404
+    },
+    {
+      "id": "child-load-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-options-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-resolve-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-validate-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-generate-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-upload-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-options",
+      "status": 403
+    },
+    {
+      "id": "child-options-forged",
+      "status": 403
+    },
+    {
+      "id": "child-resolve",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-forged",
+      "status": 403
+    },
+    {
+      "id": "child-validate",
+      "status": 403
+    },
+    {
+      "id": "child-validate-forged",
+      "status": 403
+    },
+    {
+      "id": "child-generate",
+      "status": 403
+    },
+    {
+      "id": "child-generate-forged",
+      "status": 403
+    },
+    {
+      "id": "child-upload",
+      "status": 403
+    },
+    {
+      "id": "child-upload-forged",
+      "status": 403
+    },
+    {
+      "id": "child-edit-load",
+      "status": 403
+    },
+    {
+      "id": "child-edit-no-key",
+      "status": 403
+    },
+    {
+      "id": "child-save-edit",
+      "status": 403
+    },
+    {
+      "id": "child-save-create-put",
+      "status": 403
+    },
+    {
+      "id": "child-save-put-forged",
+      "status": 403
+    },
+    {
+      "id": "child-save-put-no-xitekit",
+      "status": 400
+    },
+    {
+      "id": "child-edit-unknown-key",
+      "status": 403
+    },
+    {
+      "id": "child-edit-load-outside",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-edit-keyed",
+      "status": 403
+    },
+    {
+      "id": "child-validate-edit-keyed",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-edit-outside",
+      "status": 403
+    },
+    {
+      "id": "child-validate-edit-outside",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-edit-unknown",
+      "status": 403
+    },
+    {
+      "id": "child-validate-edit-unknown",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-create-keyed",
+      "status": 403
+    },
+    {
+      "id": "child-validate-create-keyed",
+      "status": 403
+    },
+    {
+      "id": "child-generate-edit-keyed",
+      "status": 403
+    },
+    {
+      "id": "child-generate-edit-outside",
+      "status": 403
+    },
+    {
+      "id": "child-generate-edit-unknown",
+      "status": 403
+    },
+    {
+      "id": "child-generate-create-keyed",
+      "status": 403
+    },
+    {
+      "id": "open-outside",
+      "status": 404
+    },
+    {
+      "id": "child-load-pointed",
+      "status": 403
+    },
+    {
+      "id": "child-edit-load-pointed",
+      "status": 403
+    },
+    {
+      "id": "child-save-edit-pointed",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-edit-pointed",
+      "status": 403
+    },
+    {
+      "id": "child-validate-edit-pointed",
+      "status": 403
+    },
+    {
+      "id": "child-generate-edit-pointed",
+      "status": 403
+    },
+    {
+      "id": "sibling-load",
+      "status": 403
+    },
+    {
+      "id": "sibling-handle",
+      "status": 403
+    },
+    {
+      "bodyFile": "expected.peer.schema.json",
+      "capture": {
+        "peerHandle": "/fields/1/create/parent"
+      },
+      "id": "peer-open",
+      "ignore": [
+        "/fields/1/create/parent"
+      ],
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "child-load-peer",
+      "status": 403
+    },
+    {
+      "id": "child-save-peer",
+      "status": 403
+    },
+    {
+      "id": "child-options-peer",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-peer",
+      "status": 403
+    },
+    {
+      "id": "child-validate-peer",
+      "status": 403
+    },
+    {
+      "id": "child-generate-peer",
+      "status": 403
+    },
+    {
+      "id": "child-upload-peer",
+      "status": 403
+    },
+    {
+      "bodyFile": "expected.peer.child.schema.json",
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "peer-child-load-own",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.rival.schema.json",
+      "capture": {
+        "rivalEditHandle": "/fields/1/edit/parent",
+        "rivalHandle": "/fields/1/create/parent"
+      },
+      "id": "rival-open",
+      "ignore": [
+        "/fields/1/create/parent",
+        "/fields/1/edit/parent"
+      ],
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "child-save-edit-peer",
+      "status": 403
+    },
+    {
+      "bodyFile": "expected.rival.edit.schema.json",
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "rival-child-edit-load",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.rival.child.schema.json",
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "rival-child-load",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "child-load-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-options-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-resolve-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-validate-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-generate-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-upload-new-session",
+      "status": 403
+    },
+    {
+      "id": "child-save-edit-new-session",
+      "status": 403
+    },
+    {
+      "bodyFile": "expected.editor.schema.json",
+      "id": "reopen",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "child-load-again",
+      "status": 403
+    },
+    {
+      "id": "child-edit-load-again",
+      "status": 403
+    },
+    {
+      "id": "child-save-edit-put",
+      "status": 403
+    },
+    {
+      "id": "child-save-edit-outside",
+      "status": 403
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-load-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-options-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-resolve-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-validate-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-generate-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-upload-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-edit-load-kept",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-edit-load-revoked",
+      "status": 404
+    },
+    {
+      "body": {
+        "errors": {
+          "name": [
+            "x"
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-save-edit-revoked",
+      "ignore": [
+        "/errors"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-options-edit-revoked",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-resolve-edit-revoked",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-validate-edit-revoked",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-generate-edit-revoked",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-upload-edit-revoked",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-load-reader",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-load-demoted",
+      "status": 404
+    },
+    {
+      "body": {
+        "errors": {
+          "name": [
+            "x"
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-save-demoted",
+      "ignore": [
+        "/errors"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-options-demoted",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-resolve-demoted",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-validate-demoted",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-generate-demoted",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-upload-demoted",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-load-moved",
+      "status": 404
+    },
+    {
+      "body": {
+        "errors": {
+          "name": [
+            "x"
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-save-moved",
+      "ignore": [
+        "/errors"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-options-moved",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-resolve-moved",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-validate-moved",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-generate-moved",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-upload-moved",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "child-load-restored",
+      "status": 404
+    }
+  ]
+}

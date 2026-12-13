@@ -1,0 +1,323 @@
+{
+  "effects": {
+    "db": {
+      "api_keys": [
+        {
+          "id": 3,
+          "name": "Peer key"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "open",
+      "status": 403
+    },
+    {
+      "body": {
+        "model": {
+          "key": 3,
+          "label": "Peer key"
+        },
+        "secret": {
+          "label": "API key",
+          "value": "x"
+        },
+        "status": "created"
+      },
+      "capture": {
+        "peerKey": "/secret/value"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "peer-save",
+      "ignore": [
+        "/secret/value"
+      ],
+      "schema": "form.schema.json#/$defs/saveResponse",
+      "status": 200
+    },
+    {
+      "id": "save",
+      "status": 403
+    },
+    {
+      "id": "save-again",
+      "status": 403
+    },
+    {
+      "id": "save-replayed",
+      "status": 403
+    },
+    {
+      "id": "save-blank",
+      "status": 403
+    },
+    {
+      "id": "open-again",
+      "status": 403
+    },
+    {
+      "id": "save-no-header",
+      "status": 400
+    },
+    {
+      "id": "save-inertia",
+      "status": 400
+    },
+    {
+      "id": "save-inertia-only",
+      "status": 400
+    },
+    {
+      "body": {
+        "meta": {
+          "filters": {},
+          "ignored": [],
+          "lastPage": 1,
+          "page": 1,
+          "perPage": 25,
+          "search": {
+            "fields": {},
+            "strict": false,
+            "term": ""
+          },
+          "sort": "id",
+          "total": 3
+        },
+        "rows": [
+          {
+            "cells": {
+              "id": {
+                "v": 1
+              },
+              "name": {
+                "v": "Build key"
+              }
+            },
+            "key": 1
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 2
+              },
+              "name": {
+                "v": "Export key"
+              }
+            },
+            "key": 2
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 3
+              },
+              "name": {
+                "v": "Peer key"
+              }
+            },
+            "key": 3
+          }
+        ]
+      },
+      "id": "table",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "component": "Xitekit",
+        "props": {
+          "data": {
+            "meta": {
+              "filters": {},
+              "ignored": [],
+              "lastPage": 1,
+              "page": 1,
+              "perPage": 25,
+              "search": {
+                "fields": {},
+                "strict": false,
+                "term": ""
+              },
+              "sort": "id",
+              "total": 3
+            },
+            "rows": [
+              {
+                "cells": {
+                  "id": {
+                    "v": 1
+                  },
+                  "name": {
+                    "v": "Build key"
+                  }
+                },
+                "key": 1
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 2
+                  },
+                  "name": {
+                    "v": "Export key"
+                  }
+                },
+                "key": 2
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 3
+                  },
+                  "name": {
+                    "v": "Peer key"
+                  }
+                },
+                "key": 3
+              }
+            ]
+          },
+          "errors": {},
+          "schema": {
+            "$v": 1,
+            "actions": [],
+            "buttons": {
+              "global": [],
+              "row": []
+            },
+            "columns": [
+              {
+                "format": "id",
+                "name": "id",
+                "sortable": true,
+                "title": "ID",
+                "type": "text"
+              },
+              {
+                "name": "name",
+                "sortable": true,
+                "title": "Name",
+                "type": "text"
+              }
+            ],
+            "endpoint": "/_xk/table/api-keys",
+            "filters": [],
+            "id": "api-keys",
+            "kind": "table",
+            "pagination": {
+              "perPage": 25
+            },
+            "selectable": false,
+            "sort": {
+              "allowed": [
+                "id",
+                "name"
+              ],
+              "default": "id"
+            },
+            "title": "API keys"
+          },
+          "xk": {
+            "i18n": {},
+            "layout": {
+              "kind": "app"
+            },
+            "locale": "en",
+            "user": {
+              "id": 3,
+              "name": "Readonly User"
+            }
+          }
+        },
+        "url": "/api-keys",
+        "version": ""
+      },
+      "id": "visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "detail",
+      "status": 404
+    },
+    {
+      "body": {
+        "component": "Xitekit",
+        "props": {
+          "errors": {},
+          "schema": {
+            "$v": 1,
+            "blocks": [
+              {
+                "id": "key",
+                "items": [
+                  {
+                    "label": "ID",
+                    "name": "id",
+                    "value": {
+                      "format": "id",
+                      "v": 3
+                    }
+                  },
+                  {
+                    "label": "Name",
+                    "name": "name",
+                    "value": {
+                      "v": "Peer key"
+                    }
+                  }
+                ],
+                "title": "Key",
+                "type": "fields"
+              }
+            ],
+            "endpoint": "/_xk/api-keys/3",
+            "id": "admin.api-keys.show",
+            "kind": "detail",
+            "model": {
+              "key": 3
+            },
+            "title": "Peer key"
+          },
+          "xk": {
+            "i18n": {},
+            "layout": {
+              "kind": "app"
+            },
+            "locale": "en",
+            "user": {
+              "id": 3,
+              "name": "Readonly User"
+            }
+          }
+        },
+        "url": "/api-keys/3",
+        "version": ""
+      },
+      "id": "detail-peer",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "open-keyed",
+      "status": 403
+    },
+    {
+      "id": "open-keyed-peer",
+      "status": 403
+    },
+    {
+      "id": "open-keyed-unknown",
+      "status": 403
+    },
+    {
+      "id": "open-new-session",
+      "status": 403
+    }
+  ]
+}

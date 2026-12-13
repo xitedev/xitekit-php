@@ -1,0 +1,65 @@
+{
+  "steps": [
+    {
+      "id": "include",
+      "method": "GET",
+      "url": "/teams?include=items"
+    },
+    {
+      "id": "repeat",
+      "method": "GET",
+      "url": "/teams?include=owner&include=items,%20items,,audited_items,secrets,a.b"
+    },
+    {
+      "id": "whitespace",
+      "method": "GET",
+      "url": "/teams?include=%09items%0A,%C2%A0audited_items%C2%85,%EF%BB%BFitems"
+    },
+    {
+      "id": "paged",
+      "method": "GET",
+      "url": "/teams?include=items,audited_items&perPage=2&page=2"
+    },
+    {
+      "id": "to-one",
+      "method": "GET",
+      "url": "/teams?include=flagship,items"
+    },
+    {
+      "id": "eleventh",
+      "method": "GET",
+      "url": "/teams?include=n1,n2,n3,n4,n5,n6,n7,n8,n9,n10,items"
+    },
+    {
+      "id": "bracket",
+      "method": "GET",
+      "url": "/teams?include[]=items&include[items]=1"
+    },
+    {
+      "headers": {
+        "X-Inertia": "true",
+        "X-Inertia-Partial-Component": "Xitekit",
+        "X-Inertia-Partial-Data": "data"
+      },
+      "id": "inertia",
+      "method": "GET",
+      "url": "/teams?include=items"
+    },
+    {
+      "headers": {
+        "X-Inertia": "true"
+      },
+      "id": "visit",
+      "method": "GET",
+      "url": "/teams?include=items,audited_items,secrets"
+    },
+    {
+      "headers": {
+        "Accept": "text/html"
+      },
+      "id": "document",
+      "method": "GET",
+      "url": "/teams?include=items,audited_items"
+    }
+  ]
+}

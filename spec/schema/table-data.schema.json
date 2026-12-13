@@ -1,0 +1,492 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/table-data.schema.json",
+  "title": "TableData",
+  "description": "Table data props `table.rows` and `table.meta` (§2.1), reloaded with Inertia partial reloads. Cells are structured JSON; there is no raw HTML anywhere (§8.2).",
+  "type": "object",
+  "required": [
+    "rows",
+    "meta"
+  ],
+  "properties": {
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    },
+    "meta": {
+      "$ref": "#/$defs/meta"
+    },
+    "included": {
+      "description": "D120: related records asked for with `include=` on a plain-JSON call, by relation name, then by row key (`String(key)`). A to-one relation is a `relatedRow` or `null`; a to-many relation is a list of the first 100 related records inside the actor's scope, ordered by key (integers numerically before strings, strings by UTF-16 code units), without a total. Related records pass the related resource's own scope, visibility and masks for the actor: a to-one record outside the scope is `null` exactly as when there is none, a to-many one is left out, a hidden column is absent, a masked cell is masked. Present only when at least one requested name was applied; every row of `rows` has an entry under each applied name, and each name is either to-one or to-many in every entry.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/relatedRow"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/relatedRow"
+              }
+            }
+          ]
+        }
+      },
+      "minProperties": 1,
+      "maxProperties": 10
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "row": {
+      "title": "Row",
+      "type": "object",
+      "required": [
+        "key",
+        "cells"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "cells": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/cell"
+          }
+        },
+        "class": {
+          "$ref": "common.schema.json#/$defs/cssClass"
+        },
+        "buttons": {
+          "description": "Keys of row commands visible for this row (displayIf and the per-row policy already applied).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z0-9_-]*$"
+          },
+          "uniqueItems": true
+        },
+        "links": {
+          "description": "Per-row same-origin href (`localHref`) of `link` commands, by command key. A row link wins over the command `href`; one that is not a `localHref` drops the command for that row, with no fallback; a key without a command is ignored (D43).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "common.schema.json#/$defs/localHref"
+          }
+        },
+        "confirms": {
+          "description": "D96: per-row wording of row commands' confirmations, by command key (`common.schema.json#/$defs/rowConfirm`). For this row it replaces the text of a confirmation the command already shows (its own `confirm` or the D87 default); `danger` and labels the entry leaves out come from the command's `confirm`. Ignored for a command that shows no confirmation (`confirm: false`, an unconfirmed `link` or `modal`) and for a key that names no row command of this row. Server-built plain text naming the row only with this row's key and values sent unmasked in this row's cells; no placeholders. A malformed entry drops that command for this row; a `confirms` that is not a valid object drops every confirmed row command of this row (D43). Send it only to renderers pinned on 0.6.0-alpha.18 or later.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z0-9_-]*$",
+            "maxLength": 64
+          },
+          "maxProperties": 50,
+          "additionalProperties": {
+            "$ref": "common.schema.json#/$defs/rowConfirm"
+          }
+        },
+        "selectable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cell": {
+      "title": "Cell",
+      "description": "One cell. `v` is the raw value (scalar, money, phone, or null), already masked when the column is masked. `text` is server-formatted display text; `formatted` is the server display string for client formats (always present for money). A masked cell (`masked: true`) is `{v: mask}` plus at most `class`, `color` and `icon`; every key that could carry or rebuild the raw value (`formatted`, `text`, `href`, `tooltip`, `popover`, `copy`, `filter`, `highlight`, `items`, `media`, `props`, `id`, ...) is rejected (§6a.3).",
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/safeInteger"
+                }
+              ]
+            },
+            {
+              "$ref": "money.schema.json"
+            },
+            {
+              "$ref": "phone.schema.json"
+            },
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "string",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "$ref": "common.schema.json#/$defs/safeInteger"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "text": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "format": {
+          "$ref": "column.schema.json#/$defs/format"
+        },
+        "formatted": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "masked": {
+          "description": "`v` is a mask string; the raw value is not in the payload.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Related key for relation cells.",
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "href": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/href"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "D90: on a `relation` cell (and its `items[].href`) a link only when it is a `localHref`, otherwise plain text; on a single relation, the related record's page; on a `count` or many relation, the related table page filtered by this record (`?filter[<name>]=<key>`), sent only when that page declares the filter, the key is a valid value of it and the actor may open the page, whether or not related rows exist."
+        },
+        "class": {
+          "$ref": "common.schema.json#/$defs/cssClass"
+        },
+        "color": {
+          "$ref": "common.schema.json#/$defs/color"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "tooltip": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "popover": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "title": {
+                  "$ref": "common.schema.json#/$defs/plainText"
+                },
+                "text": {
+                  "$ref": "common.schema.json#/$defs/plainText"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "copy": {
+          "description": "Text placed on the clipboard by the copy decoration.",
+          "type": "string"
+        },
+        "filter": {
+          "description": "Quick filter applied from this cell (D90): `filter[name]=value` on the same table, shown only when the column has a `quick_filter` decoration naming `name` and the table declares that filter for the actor.",
+          "type": "object",
+          "required": [
+            "name",
+            "value"
+          ],
+          "properties": {
+            "name": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "value": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "highlight": {
+          "description": "Substrings of `text` (or `v`) that matched the search.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "items": {
+          "description": "Many-relation items.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "$ref": "common.schema.json#/$defs/plainText"
+              },
+              "id": {
+                "$ref": "common.schema.json#/$defs/key"
+              },
+              "href": {
+                "$ref": "common.schema.json#/$defs/href"
+              },
+              "color": {
+                "$ref": "common.schema.json#/$defs/color"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "more": {
+          "description": "Number of many-relation items not listed.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/media"
+          }
+        },
+        "props": {
+          "description": "Per-row JSON props for a `component` column.",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "v"
+            ],
+            "properties": {
+              "v": {
+                "anyOf": [
+                  {
+                    "$ref": "money.schema.json"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "v"
+            ],
+            "properties": {
+              "v": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "formatted"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "masked"
+            ],
+            "properties": {
+              "masked": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "v"
+            ],
+            "properties": {
+              "v": {
+                "type": "string"
+              },
+              "masked": true,
+              "class": true,
+              "color": true,
+              "icon": true
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "ignored": {
+      "title": "IgnoredParam",
+      "description": "A query parameter the server dropped instead of failing, in query-string order. `unknown`: not a visible column, filter or search key (a hidden column is reported exactly like a column that does not exist); `masked`: refers to a masked column; `not_allowed`: a visible, unmasked column that is not in `sort.allowed`, the filters or the SearchSpec allowlist (including `filter[k]` where `k` is a sort or filter field of a visible, unmasked column and the table sends no filter `k`, D41; the reasons are tried in this order: `unknown`, `masked`, `not_allowed`), or a value the table does not offer for this parameter (a `perPage` outside `perPageOptions`, D42); `disabled`: a feature switched off (e.g. `strict` without `strictToggle`, any `perPage`, the table's own size included, on a table without `perPageOptions` (a renderer SHOULD NOT send one there), or a control a dashboard table widget does not enable in `features`). An invalid filter value is never listed here: it is a 422 for a plain-JSON client and an error in `props.errors` for an Inertia visit (D41, D48); a blank one is no value and not listed either (D37). An `include` name (D120) is `unknown` when it is not in the actor's `includes`, and `not_allowed` past the tenth distinct name. A renderer SHOULD show these in a small dismissible notice that is not `role=\"alert\"`: one line per entry (`param`, or `param=value` when echoed), at most 20, each cut at 120 characters, with the texts `ui.table.ignored.*` (D44). `param` and `value` are client input from the address: a renderer MUST render them as escaped plain text, never as HTML or through an HTML-interpolating i18n call (D44, D27).",
+      "type": "object",
+      "required": [
+        "param",
+        "reason"
+      ],
+      "properties": {
+        "param": {
+          "description": "Query key as sent: `filter[status]`, `search[sku]`, `strict`, or `sort`; `perPage` (reason `not_allowed` for a size the table does not offer, `disabled` without `perPageOptions`, D42); on a lazy dashboard table widget also `page` and `perPage` (reason `disabled` when the widget has pagination off). `include` for a refused relation name (D120).",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "Echoed only for unbracketed parameters (`sort`, `strict`, `search`, `page`, `perPage`, the legacy `filter` string, and one name per entry of `include`, trimmed of Unicode White_Space (N3, D192), D120, whose names that are no `common#/$defs/name` are listed without `value`). For `sort`: the dropped sort key, e.g. `-phone`.",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "unknown",
+            "masked",
+            "not_allowed",
+            "disabled"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "meta": {
+      "title": "TableMeta",
+      "description": "Effective state after the server applied and cleaned the query. `total` is counted inside the actor scope.",
+      "type": "object",
+      "required": [
+        "page",
+        "perPage",
+        "total",
+        "lastPage",
+        "sort",
+        "search",
+        "filters",
+        "ignored"
+      ],
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastPage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sort": {
+          "description": "Effective sort expression; empty when unsorted.",
+          "anyOf": [
+            {
+              "$ref": "table.schema.json#/$defs/sortExpression"
+            },
+            {
+              "const": ""
+            }
+          ]
+        },
+        "search": {
+          "$ref": "search.schema.json#/$defs/state"
+        },
+        "filters": {
+          "description": "Applied filters by name, in their typed state (D38), the shape of a filter `default`: `true`/`false` for a `boolean` filter without `options`; the declared option `value` with its type for a filter with `options`; safe integers, or decimal strings for fractional values, for `number` and `number_range` (D68 (1)); strings for `date`, `date_range` and `text` (trimmed); strings exactly as sent for `async_select` (`filter[owner]=12` is `\"12\"`), a list for `multiple`. A default the server applied is reported (D36); a blank filter is absent (D37).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "filter.schema.json#/$defs/value"
+          }
+        },
+        "selection": {
+          "$ref": "selection.schema.json"
+        },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ignored"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "relatedRow": {
+      "title": "RelatedRow",
+      "description": "D120: one related record: its key and the cells of the related resource's columns the actor may see (cell rules as `#/$defs/cell`).",
+      "type": "object",
+      "required": [
+        "key",
+        "cells"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "cells": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/cell"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

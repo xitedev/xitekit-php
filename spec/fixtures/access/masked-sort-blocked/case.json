@@ -1,0 +1,55 @@
+{
+  "$v": 1,
+  "actors": [
+    "admin",
+    "manager",
+    "readonly"
+  ],
+  "clock": "2026-12-04T12:00:00Z",
+  "contract": [
+    "6a.3",
+    "8.1",
+    "8.14"
+  ],
+  "data": {
+    "cldr": "48.0",
+    "icu": "78.3",
+    "libphonenumber": "1.13.18"
+  },
+  "description": "Admin holds items.phone.unmask and sees raw phones. For manager and readonly the column stays with masked: true, cells arrive already masked, and sort/filter/search on phone are ignored with reason masked, so ordering cannot leak the value. The archive row command (items.archive: admin and manager) names its row in a row-specific confirmation (D96) built only from the unmasked name cell; the masked phone never reaches the text. Enum cells (D207): status (strings) and tier (integers, masked without items.tier.unmask) send the stored value with its label, the mask alone when masked, and {v: null} when empty. Sorting and filtering the masked tier is ignored with reason masked for manager and readonly, and every fully ignored step lists the same rows (D208). A global term on hidden digits of the masked phone lists nothing for them, total 0 (D209).",
+  "id": "access/masked-sort-blocked",
+  "kind": "scenario",
+  "leaks": [
+    {
+      "actors": [
+        "manager",
+        "readonly"
+      ],
+      "reason": "raw sensitive values",
+      "values": [
+        "+380501234567",
+        "+12025550143",
+        "+12025550188",
+        "+12025550199",
+        "+12025550111",
+        "380501234567",
+        "2025550143"
+      ]
+    },
+    {
+      "actors": [
+        "manager",
+        "readonly"
+      ],
+      "reason": "tier labels of a masked enum column (D207)",
+      "values": [
+        "Bronze",
+        "Silver",
+        "Gold"
+      ]
+    }
+  ],
+  "since": "1.0.0",
+  "subject": "table",
+  "title": "A masked column cannot be sorted, filtered or searched"
+}

@@ -1,0 +1,57 @@
+{
+  "member": {
+    "abilities": [],
+    "attributes": {},
+    "email": "member@example.com",
+    "id": 3,
+    "locale": "en",
+    "name": "Member User",
+    "password": "Synthetic-Pass-4821",
+    "resetToken": "synthetic-reset-token-5f2c9a71",
+    "roles": [
+      "member"
+    ],
+    "twoFactor": {
+      "recoveryCodes": [
+        "q4w8e-r2t6y",
+        "a3s7d-f9g2h",
+        "z5x1c-v7b3n",
+        "m6k2j-h8g4f",
+        "p9o3i-u5y7t",
+        "l2k6j-h4g8d",
+        "c7v3b-n9m1q",
+        "w4e8r-t2y6u",
+        "x1z5c-b9n3m",
+        "f6g2h-j8k4l"
+      ],
+      "secret": "KRUGS4ZANFZSAYJAON4W45DIMV2GSYZA"
+    }
+  },
+  "other": {
+    "abilities": [],
+    "attributes": {},
+    "email": "other@example.com",
+    "id": 4,
+    "locale": "en",
+    "name": "Other User",
+    "password": "Synthetic-Pass-5173",
+    "roles": [
+      "member"
+    ],
+    "twoFactor": {
+      "recoveryCodes": [
+        "h3j7k-l2m6n",
+        "t8y4u-i1o5p",
+        "s6d2f-g9h3j",
+        "v4b8n-m2q6w",
+        "e7r3t-y5u1i",
+        "o9p4a-s2d7f",
+        "g5h1j-k8l3z",
+        "x6c2v-b9n4m",
+        "q3w7e-r1t5y",
+        "u8i2o-p6a4s"
+      ],
+      "secret": "MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U"
+    }
+  }
+}

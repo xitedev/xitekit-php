@@ -1,5 +1,11 @@
 # Changelog
 
+All notable changes to this package. Format: [Keep a Changelog](https://keepachangelog.com/);
+versions follow [Semantic Versioning](https://semver.org/) and map to a spec 1.x minor in the
+README.
+
 ## [Unreleased]
 
-- Package deferred (owner, 2026-12-07): no code yet; it will conform to xitekit-spec 1.x by running the spec's access cases.
+- Package work started (2026-12-13; it was deferred on 2026-12-07): Composer package
+  `xitedev/xitekit` for PHP 8.5 and Laravel 13, the testbench workbench, spec 1.4.0 pinned and
+  vendored, local checks (`scripts/check-all.sh`) and the task backlog (XIT-530).

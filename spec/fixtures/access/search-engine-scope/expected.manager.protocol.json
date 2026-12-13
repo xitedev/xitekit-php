@@ -1,0 +1,208 @@
+{
+  "steps": [
+    {
+      "bodyFile": "expected.manager.match.rows.json",
+      "id": "match",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.scope.rows.json",
+      "id": "scope",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.stale-scope.rows.json",
+      "id": "stale-scope",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.stale-in.rows.json",
+      "id": "stale-in",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.stale-value.rows.json",
+      "id": "stale-value",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.deleted.rows.json",
+      "id": "deleted",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.see-only.rows.json",
+      "id": "see-only",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.sensitive-only.rows.json",
+      "id": "sensitive-only",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "label": "Alpha Widget",
+            "value": 1
+          }
+        ]
+      },
+      "id": "options-widget",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-tool",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-part",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-epsilon",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "label": "Beta Gadget",
+            "value": 2
+          }
+        ]
+      },
+      "id": "options-gizmo",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-crate",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-code",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": []
+      },
+      "id": "options-phone",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "label": "Alpha Widget",
+            "value": 1
+          },
+          {
+            "label": "Beta Gadget",
+            "value": 2
+          },
+          {
+            "label": "Epsilon Kit",
+            "value": 5
+          }
+        ]
+      },
+      "id": "options-all",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "label": "Alpha Widget",
+            "value": 1
+          },
+          {
+            "label": "Beta Gadget",
+            "value": 2
+          },
+          {
+            "label": "Epsilon Kit",
+            "value": 5
+          }
+        ]
+      },
+      "id": "options-blank",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "id": "options-key-scope",
+      "status": 404
+    },
+    {
+      "body": {
+        "hasMore": false,
+        "items": [
+          {
+            "label": "Alpha Widget",
+            "value": 1
+          }
+        ]
+      },
+      "id": "options-key",
+      "schema": "options.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.match-moved.rows.json",
+      "id": "match-moved",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.manager.stale-moved.rows.json",
+      "id": "stale-moved",
+      "schema": "table-data.schema.json",
+      "status": 200
+    }
+  ]
+}

@@ -1,0 +1,601 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/case-protocol.schema.json",
+  "title": "CaseProtocol",
+  "description": "`expected.<actor>.protocol.json`: expected response of every request step for one actor, and the side effects after the last step. Bodies compare as canonical JSON, except values at the `ignore` JSON pointers (server-generated tokens, run ids, and the text of an error `{message}` that a step pins as a shape, D52), which only need to exist. A step without `body` and `bodyFile` expects no body: for 204, 302 and 303 the body is empty; for 400, 403 and 404 the body is empty or exactly `{message}` (common.schema.json#/$defs/errorBody), whose text is not compared; a 429 (a rate-limited plain-JSON call, docs/decisions.md D26, D50) always has that body, so a 429 step without a body expects exactly `{message}`. A 200 step with `schema: \"page.schema.json\"` and neither `body` nor `bodyFile` checks the body against that schema only, plus the pointers in `has` (a page whose content the backend chooses, such as the pages of a sign-in case). In a `subject: \"auth\"` case a step whose `schema` is `auth.schema.json#/$defs/response` compares only `/redirect` (the optional `message` is the server's) except on a step of an enumeration pair (a step with `sameAs` and the step it names, D106), or a sign-up or reset-request step of a case with `effects.mail` (D158), which compare the whole body, and a runner accepts 302 or 303 for a `GET` step that expects 302 (D91); a `POST` redirect is always 303. Besides the case `leaks`, a runner of an `auth` case treats the actor's `password`, `resetToken`, TOTP `secret`, `recoveryCodes` and every submitted `code` or `recovery_code` of a `totp` or `recovery` factor as leak values (D91). A step compares the response headers it lists in `headers` (names case-insensitively, values exactly; `null` means the header must be absent) and `Location` through `location`; other headers are not compared (D47). Runners apply the case `leaks` to the actual responses of every step, error bodies included.",
+  "type": "object",
+  "required": [
+    "steps"
+  ],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      },
+      "description": "The expected answer to every step of `request.json`, one per step, in the same order and with the same ids."
+    },
+    "effects": {
+      "$ref": "#/$defs/effects",
+      "description": "State after the last step. `audit`, `sms` and `mail` are compared as complete lists, `db` only on the listed rows and columns; an absent key asserts nothing."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "step": {
+      "title": "CaseProtocolStep",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Id of the request step this entry answers."
+        },
+        "status": {
+          "enum": [
+            200,
+            201,
+            204,
+            302,
+            303,
+            400,
+            401,
+            403,
+            404,
+            405,
+            409,
+            413,
+            415,
+            419,
+            422,
+            429
+          ],
+          "description": "Expected HTTP status. A step with none of `body`, `bodyFile`, `schema`, `file` and `document` expects no body: 204, 302 and 303 empty, 400, 401, 403 and 404 empty or exactly `{message}`, 419 (only on a D225 `csrf` step) empty or exactly `{message}`, 429 exactly `{message}` (`docs/fixtures.md`)."
+        },
+        "statusIn": {
+          "description": "D133: instead of `status`, the answer's status is any of these. Only on an `OPTIONS` step, which then pins no body. D163: also `[200, 403]` on a credentialed `POST` from a foreign `Origin` in `access/security-headers`, again without a body: the server may answer as usual or refuse the origin (a refusal by `Origin` is a bare `403`). D199: also `[200, 302, 303]` on a signed-in Inertia visit of a sign-in page in an `auth` case, without a body: the app may show the page or send the actor home. D214: also `[200, 206]` on a served `Range` `GET` of the media endpoint, with `file.range` and without `Content-Range` in `headers`: 200 is the whole file with no `Content-Range` (the Range ignored), 206 is bytes `start` to `end` with `Content-Range: bytes <start>-<end>/<size>`, size being the synthetic file's. D216: also `[200, 416]` on a served `Range` `GET` that starts at or past the end of the file, with that `file.range`: 200 is the whole file with no `Content-Range` (the Range ignored), 416 has no body, `Cache-Control: no-store` and `Content-Range: bytes */<size>`, and of the step's `headers` only those two and a pinned-absent `Access-Control-Allow-Origin` apply to it. D218: a reversed `file.range` (`start` after `end`) is invalid and takes `[200, 416]` too; an `end` at or past the size with a `start` inside the file takes `[200, 206]`, 206 being bytes `start` to the last byte.",
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              200,
+              204,
+              302,
+              303,
+              206,
+              400,
+              416,
+              403,
+              404,
+              405
+            ]
+          }
+        },
+        "location": {
+          "description": "Expected `Location` header of a 302 or 303 answer, compared exactly. A failed submit of a page-mode form answers 303 to the form's page URL (`case-input` `form.url`), and the next visit carries the errors (docs/decisions.md, D20).",
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "temporaryLocation": {
+          "description": "D143: the `Location` of a `302` is a temporary storage URL. The runner parses it as an absolute URL without userinfo or fragment: its origin is `origin`, its path is exactly `path`, it carries `expiresParam` exactly once as Unix seconds after the step's case time and at most `maxSeconds` after it, and `dispositionParam` exactly once equal to `disposition` when that is given and not at all otherwise. No value of the request's own query occurs in it (the grant is never forwarded). The runner does not follow it. Not with `location`.",
+          "type": "object",
+          "required": [
+            "origin",
+            "path",
+            "expiresParam",
+            "maxSeconds",
+            "dispositionParam"
+          ],
+          "properties": {
+            "origin": {
+              "description": "D143: the storage origin the target starts with.",
+              "type": "string",
+              "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$"
+            },
+            "path": {
+              "description": "D143: the exact path of the target: `/<media table>/<id>/<name>` of the media the signed URL names.",
+              "type": "string",
+              "pattern": "^/[^?#]*$"
+            },
+            "expiresParam": {
+              "description": "D143: the query parameter holding the expiry.",
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "maxSeconds": {
+              "description": "D143: the longest lifetime accepted: the smaller of `media.signed.redirect.maxSeconds` and the seconds left of the D134 URL at the step's case time.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            "dispositionParam": {
+              "description": "D143: the query parameter holding the content-disposition override.",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+            },
+            "disposition": {
+              "description": "D143: the exact override value, `attachment; filename=\"<name>\"`, for every type but the raster images of D130; absent for those.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "headers": {
+          "description": "Expected response headers, by name (compared case-insensitively). Only the listed headers are compared: a string value must equal the header's value exactly, `null` means the header must be absent. `Location` is not listed here; it is `location`. `Retry-After` is whole seconds (`\"60\"`), computed against the case's frozen `clock`; a 429 to a rate-limited plain-JSON call carries it, the 303 to an Inertia visit must not (`\"Retry-After\": null`, D26, D47).",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
+            "not": {
+              "pattern": "^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]$"
+            }
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[\\x20-\\x7E]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "headersLike": {
+          "description": "D133: expected response headers whose value the server chooses within a rule: header name (compared case-insensitively) → a regular expression matched case-insensitively against the whole header value (repeated headers joined with `, `); a missing header fails. Rules use only the syntax common to ECMAScript (flags `iu`) and the Rust `regex` crate: no lookaround and no backreferences. A name is not listed in both `headers` and `headersLike`.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "csp": {
+          "description": "D133: `strict`: the `Content-Security-Policy` header (repeated headers joined with `, `) passes the strict rule of `docs/fixtures.md` (vectors `fixtures/csp/strict`, `cspStrictProblems` in `scripts/lib.mjs`).",
+          "const": "strict"
+        },
+        "setCookies": {
+          "description": "D135: checked by `setCookiesStrictProblems` (vectors `fixtures/cookies/strict`) over the answer's `Set-Cookie` lines as the application sent them, one cookie per line, never joined: every cookie, cleared ones included, has `Secure`, `SameSite=Lax` or `SameSite=Strict`, `Path=/` and no `Domain` (every occurrence of an attribute counts, names in any case), and `HttpOnly` unless its name is exactly `XSRF-TOKEN`; at least one is a live session cookie (`HttpOnly`, not `XSRF-TOKEN`, a value with one pair of surrounding quotes stripped, not cleared: every `Max-Age` a positive integer and every `Expires` an HTTP-date in GMT after the step's case time, `clock` plus `at`; anything unparseable clears). Required on every sign-in step of an `auth` case (a correct password, a valid code). In a case with `auth.rememberDevice` that cookie never counts as the live session cookie (D138).",
+          "const": "strict"
+        },
+        "rememberDevice": {
+          "description": "D138: checked by `rememberDeviceProblems` (vectors `fixtures/cookies/remember-device`) over the answer's `Set-Cookie` lines with the case's `auth.rememberDevice` and the step's case time. `issued`: exactly one live line named `auth.rememberDevice.cookie` (others of that name only clear it), persistent for at most `maxDays` (every `Max-Age`, and every `Expires` with 60 s of slack), a value of 22 or more cookie octets, `Secure`, `HttpOnly`, `SameSite=Lax` or `Strict`, `Path=/`, no `Domain`; `none`: every line of that name is an unambiguous clear (an empty value, `Max-Age` 0 or less, or a valid `Expires` in the past). Required on every challenge submit of a case with `auth.rememberDevice` and only there. In such a case the runner keeps the last issued remember-device cookie in its jar until the case ends, ignoring its expiry and every line that clears it (a stolen copy), so revocation and expiry are the server's.",
+          "enum": [
+            "issued",
+            "none"
+          ]
+        },
+        "document": {
+          "description": "D133: the body is an HTML document (a full page load) that the runner does not compare. Only on a `200` `GET` step without `body`, `bodyFile` or `schema`.",
+          "const": true
+        },
+        "schema": {
+          "description": "Schema of the body, relative to `schema/`, e.g. `reveal.schema.json` or `command.schema.json#/$defs/runStarted`.",
+          "type": "string",
+          "pattern": "^[a-z-]+\\.schema\\.json(#/\\$defs/[A-Za-z]+)?$"
+        },
+        "body": {
+          "description": "Expected body, compared as canonical JSON. Absent (and no `bodyFile`): no body, or the `{message}` error shape for 400, 401, 403 and 404; exactly that shape for 429."
+        },
+        "bodyFile": {
+          "description": "Body stored in a sibling file such as `expected.admin.rows.json` or, when an actor has several, `expected.admin.<step>.rows.json`.",
+          "type": "string",
+          "pattern": "^expected\\.[A-Za-z_][A-Za-z0-9_]*(\\.[a-z][a-z0-9-]*)?\\.(schema|rows)\\.json$"
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          },
+          "uniqueItems": true,
+          "description": "JSON pointers removed from the actual and the expected body before the byte-for-byte comparison of canonical JSON. Every pointer must exist in the actual body."
+        },
+        "has": {
+          "description": "JSON pointers that must exist in the body of a 200 step that names only `schema` (no `body`): the content is the backend's own, and only these keys are pinned, e.g. `/props/errors/email` (D91).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        },
+        "bodyValues": {
+          "description": "D133: JSON pointer → the exact JSON value the body holds there, on a schema-only `200` page step (like `has`), e.g. `{\"/encryptHistory\": true}`.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        },
+        "pageTitle": {
+          "description": "D177: the page's own title on a schema-only `200` page step. Each of `props.xk.head.title`, the title of the last entry of `props.xk.page.breadcrumbs`, of `props.schema.breadcrumbs` (table and detail payloads), of `props.schema.page.breadcrumbs` (forms) and `props.schema.title` that is non-empty after the cleaning of D125 item 2 must equal this value, itself a cleaned title; a page with none of them conforms, since its document title is then the dictionary title. The application name is not compared.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "file": {
+          "description": "D130: the body is the synthetic file of `kind` (`docs/fixtures.md`, D126), byte for byte, as the test adapter stored it from the seed. Only on a `200` step without `body`, `bodyFile` or `schema`; D214: with `range`, only on a step with `statusIn` `[200, 206]`, and the body is the whole file on 200 or that part of it on 206; D216: or `[200, 416]` for a range that starts past the end of the file (200 the whole file, 416 no body).",
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "text",
+                "png",
+                "svg-script",
+                "html"
+              ],
+              "description": "The synthetic file the answer body must equal byte for byte (D130)."
+            },
+            "range": {
+              "description": "D214: the byte range the step's `Range` header asks for: a 206 body is bytes `start` to `end` (both included, counted from 0) of the synthetic file, a 200 body the whole file. D216: a `start` at or past the file's size is unsatisfiable: the step has `statusIn` `[200, 416]`. D218: so is a `start` after `end` (invalid); an `end` at or past the size ends the part at the file's last byte.",
+              "type": "object",
+              "required": [
+                "start",
+                "end"
+              ],
+              "properties": {
+                "start": {
+                  "description": "The first byte of the range, counted from 0.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end": {
+                  "description": "The last byte of the range, included.",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "capture": {
+          "description": "D126: values this actor's answer issues, kept for later steps of the same actor (`{{name}}` in `case-request`); the answer to an `as` step issues them to the other actor and keeps them for the running actor's later steps (D151): a JSON pointer into the body (`/token`), or `header:<Name>` (exactly one such header; a missing or repeated one fails the step). The value must exist and be a string or a safe integer; one used in a header must be visible ASCII. A missing value fails the step. A body pointer needs a pinned `body` or `bodyFile` (where it resolves to a string or safe integer listed in `ignore`) or a `schema`. The runner treats every captured value as a leak value in the running actor's later answers.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^((/[^/]+)+|header:[A-Za-z][A-Za-z0-9-]*)$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "body",
+          "bodyFile"
+        ]
+      },
+      "allOf": [
+        {
+          "description": "`location` exactly on redirects; a 303 always names its target.",
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  302,
+                  303
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "location": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": 303
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "location"
+            ]
+          }
+        },
+        {
+          "description": "`has` only on a schema-only 200 page step.",
+          "if": {
+            "required": [
+              "has"
+            ]
+          },
+          "then": {
+            "required": [
+              "status",
+              "schema"
+            ],
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "schema": {
+                "const": "page.schema.json"
+              },
+              "body": false,
+              "bodyFile": false
+            }
+          }
+        },
+        {
+          "description": "D214: `file.range` only with `statusIn`.",
+          "if": {
+            "required": [
+              "file"
+            ],
+            "properties": {
+              "file": {
+                "type": "object",
+                "required": [
+                  "range"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "statusIn"
+            ]
+          }
+        },
+        {
+          "description": "`statusIn` only on a bodiless step.",
+          "if": {
+            "required": [
+              "statusIn"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": false,
+              "bodyFile": false,
+              "schema": false,
+              "capture": false,
+              "location": false
+            }
+          }
+        },
+        {
+          "description": "`bodyValues` only on a schema-only 200 page step.",
+          "if": {
+            "required": [
+              "bodyValues"
+            ]
+          },
+          "then": {
+            "required": [
+              "status",
+              "schema"
+            ],
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "schema": {
+                "const": "page.schema.json"
+              },
+              "body": false,
+              "bodyFile": false
+            }
+          }
+        },
+        {
+          "description": "`pageTitle` only on a schema-only 200 page step.",
+          "if": {
+            "required": [
+              "pageTitle"
+            ]
+          },
+          "then": {
+            "required": [
+              "status",
+              "schema"
+            ],
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "schema": {
+                "const": "page.schema.json"
+              },
+              "body": false,
+              "bodyFile": false
+            }
+          }
+        },
+        {
+          "description": "`document` only on a bodiless 200 step.",
+          "if": {
+            "required": [
+              "document"
+            ]
+          },
+          "then": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "body": false,
+              "bodyFile": false,
+              "schema": false
+            }
+          }
+        },
+        {
+          "description": "`temporaryLocation` only on a bodiless `302` without `location`.",
+          "if": {
+            "required": [
+              "temporaryLocation"
+            ]
+          },
+          "then": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "const": 302
+              },
+              "location": false,
+              "body": false,
+              "bodyFile": false,
+              "schema": false,
+              "file": false
+            }
+          }
+        }
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "required": [
+            "statusIn"
+          ]
+        }
+      ]
+    },
+    "effects": {
+      "title": "CaseEffects",
+      "type": "object",
+      "properties": {
+        "audit": {
+          "description": "Complete list of audit entries written during the case, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/auditEntry"
+          }
+        },
+        "db": {
+          "description": "Row state after the last step, by table. Rows are matched by `id`; only the listed columns are compared. A column that `input.json` declares as a `repeater` (D142) holds JSON text and is compared as parsed JSON.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "integer",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "sms": {
+          "description": "D111: complete ordered list of the one-time codes the backend's sender fake recorded during the case (D109 item 5): the E.164 number and the purpose, never the code. `check:cases` predicts it for phone cases from the code requests, the actor's number and `auth.codes`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "purpose"
+            ],
+            "properties": {
+              "number": {
+                "type": "string",
+                "pattern": "^\\+[1-9][0-9]{6,14}$",
+                "description": "E.164 number the fake SMS sender recorded."
+              },
+              "purpose": {
+                "enum": [
+                  "sign-in",
+                  "sign-up",
+                  "reset"
+                ],
+                "description": "Why the code was sent: `sign-in`, `sign-up` or `reset` (D111)."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "mail": {
+          "description": "D158: complete ordered list of the mails the backend's mail fake recorded during the case: the step that sent each one, the address, the purpose and the name of its link. After every step the runner compares the mails recorded during it with the entries naming that step, in order, and stores each mail's link under `capture` (made a `localHref`: path and query) for later steps. The runner fails a mail whose link is not on the application's own origin (also under a forged `X-Forwarded-Host`); and, at the end, any answer body or `Location` that carries a captured link, except the answer to the step whose `url` is that link, and any answer that carries a token captured from a link page, except that link page's own answer. `check:cases` predicts the list in cases that declare `auth.register.linkMinutes`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "step",
+              "to",
+              "purpose",
+              "capture"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Id of the request step during which the mail was recorded."
+              },
+              "to": {
+                "description": "The address the mail was sent to.",
+                "type": "string",
+                "minLength": 3
+              },
+              "purpose": {
+                "enum": [
+                  "sign-up",
+                  "reset"
+                ],
+                "description": "`sign-up`: the link that finishes a sign-up of a new email (D107); `reset`: a password reset link (D106)."
+              },
+              "capture": {
+                "description": "Name under which the runner stores the mail's link, a `localHref` that a later step uses as its whole `url` (`{{name}}`). Every captured name is declared in `vars`; its fallback is a link never issued.",
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9]*$"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
