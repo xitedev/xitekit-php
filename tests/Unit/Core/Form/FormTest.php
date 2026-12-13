@@ -516,9 +516,57 @@ describe('review fixes', function (): void {
         'other member' => [['uuid' => 1], false],
         'object of items' => [['a' => ['id' => 1]], false],
         'list on a single file' => [[['id' => 1]], false],
-        'token sent back' => [['token' => str_repeat('a', 22)], false],
+        'malformed token' => [['token' => 'short'], false],
+        'single item on a list' => [['id' => 1], true],
+        'token twice' => [[['token' => 'tmp.example.upload-0001'], ['token' => 'tmp.example.upload-0001']], true],
         'twice' => [[['id' => 1], ['id' => 1]], true],
     ]);
+
+    it('refuses upload items outside the token and id rules (D69)', function (string $type, mixed $value): void {
+        $field = $type === 'gallery' ? Field::mediaGallery('doc', 'docs')->existing([Media::of(1, '/m/1')]) : Field::file('doc')->multiple()->existing([Media::of(1, '/m/1')]);
+        expect(fn () => plainForm()->field($field)->value('doc', $value)->toArray())->toThrow(InvalidPayload::class, 'D69');
+    })->with([
+        'token of 21' => ['file', [['token' => str_repeat('a', 21)]]],
+        'token of 257' => ['file', [['token' => str_repeat('a', 257)]]],
+        'token with a newline' => ['file', [['token' => str_repeat('a', 22)."\n"]]],
+        'token with a slash' => ['file', [['token' => str_repeat('a', 21).'/']]],
+        'number token' => ['file', [['token' => 12345]]],
+        'id and token' => ['file', [['id' => 1, 'token' => str_repeat('a', 22)]]],
+        'null item' => ['file', [null]],
+        'same id as text' => ['file', [['id' => 1], ['id' => '1']]],
+        'bare item on a gallery' => ['gallery', ['id' => 1]],
+        'over 1000' => ['file', array_map(static fn (int $i): array => ['token' => sprintf('tmp.example.upload-%04d', $i)], range(1, 1001))],
+    ]);
+
+    it('takes a gallery of kept media and tokens, and 1000 items without maxFiles (D69)', function (): void {
+        $gallery = Field::mediaGallery('doc', 'docs')->existing([Media::of(1, '/m/1')]);
+        expect(formWire(plainForm()->field($gallery)->value('doc', [['id' => 1], ['token' => 'tmp.example.upload-0001']]))->values->doc)->toHaveCount(2);
+        $many = array_map(static fn (int $i): array => ['token' => sprintf('tmp.example.upload-%04d', $i)], range(1, 1000));
+        expect(plainForm()->field(Field::file('doc')->multiple())->value('doc', $many)->toArray()['values'])->not->toBeNull();
+    });
+
+    it('still refuses secret-looking names around upload values', function (): void {
+        $token = ['token' => 'tmp.example.upload-0001'];
+        expect(fn () => plainForm()->field(Field::file('upload_token'))->value('upload_token', $token)->toArray())->toThrow(InvalidPayload::class)
+            ->and(fn () => plainForm()->field(Field::text('doc'))->value('doc', $token)->toArray())->toThrow(InvalidPayload::class);
+    });
+
+    it('redacts kept upload tokens in dumps (D69 item 5)', function (): void {
+        $form = plainForm()->field(Field::file('doc')->multiple())->value('doc', [['token' => 'tmp.example.upload-0001']]);
+        expect(print_r($form, true))->not->toContain('tmp.example.upload-0001');
+    });
+
+    it('caps upload values at maxFiles (D69)', function (): void {
+        $field = Field::file('doc')->multiple()->maxFiles(1)->existing([Media::of(1, '/m/1'), Media::of(2, '/m/2')]);
+        expect(fn () => plainForm()->field($field)->value('doc', [['id' => 1], ['id' => 2]])->toArray())->toThrow(InvalidPayload::class, 'more items');
+    });
+
+    it('keeps upload tokens on the 303 of a failed submit (D69 item 9)', function (): void {
+        $field = Field::file('doc')->multiple()->existing([Media::of(1, '/m/1')]);
+        $wire = formWire(plainForm()->field($field)->value('doc', [['id' => 1], ['token' => 'tmp.example.upload-0001']]));
+        expect($wire->values->doc[1]->token)->toBe('tmp.example.upload-0001')
+            ->and(formWire(plainForm()->field(Field::file('doc'))->value('doc', ['token' => 'tmp.example.upload-0002']))->values->doc->token)->toBe('tmp.example.upload-0002');
+    });
 
     it('sends kept media', function (): void {
         $field = Field::file('doc')->multiple()->existing([Media::of(1, '/m/1'), Media::of('b', '/m/b')]);

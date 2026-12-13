@@ -41,3 +41,14 @@ README.
 - Core IV part 1 (XIT-534): chart data (`Core\Chart`, D78, D108, D228): `ChartData`
   (categories, time axes, parts, waterfall, scatter, gauge), `TimeAxis` buckets, `ValueFormat`,
   `ChartWidgetResponse` checked against the widget's kind and axis.
+- Core IV part 2 (XIT-534): dashboards (`Core\Dashboard`): `Dashboard` with page commands
+  (D100), stat widgets with number, money and typed values (D19, D55, D64), lazy stats (D56,
+  D110), table widgets with opt-in features (D72, D112), chart widgets (D78), list and progress
+  widgets (D119); the lazy answers `StatContent`, `TableWidgetResponse`, `ListWidgetResponse`
+  and `ProgressReading`; gated widgets, list rows and table columns are left out. `Core\Badge`.
+- Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
+  `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
+  at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
+  values skip the nested secret-name walk. `Lint` carries the new `check:schema` rules: D114
+  phone values inside groups and repeaters, D69 upload values, and the MCP presets
+  `auth.consent` and `profile.mcp` (D241, D242) with `mcpResponse`.

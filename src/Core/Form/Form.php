@@ -524,8 +524,29 @@ final class Form implements JsonSerializable
                 $values[$name] = '[redacted]';
             }
         }
+        // D69 item 5: an upload token kept on a failed submit is never logged.
+        foreach ($this->fields as $field) {
+            if ($field->isUpload() && array_key_exists($field->name, $values)) {
+                $values[$field->name] = self::redactTokens($values[$field->name]);
+            }
+        }
 
         return ['id' => $this->id, 'endpoint' => $this->endpoint, 'mode' => $this->mode, 'model' => $this->model, 'values' => $values, 'fields' => $this->fields];
+    }
+
+    private static function redactTokens(mixed $value): mixed
+    {
+        if (is_array($value) && array_is_list($value)) {
+            return array_map(self::redactTokens(...), $value);
+        }
+        $members = $value instanceof stdClass ? get_object_vars($value) : $value;
+        if (is_array($members) && array_key_exists('token', $members)) {
+            $members['token'] = '[redacted]';
+
+            return $value instanceof stdClass ? (object) $members : $members;
+        }
+
+        return $value;
     }
 
     private function ownProblem(): ?string
@@ -550,7 +571,7 @@ final class Form implements JsonSerializable
             if (! property_exists($values, $field->name)) {
                 continue;
             }
-            $upload = $field->isUpload() ? self::uploadValueProblem($field, $value) : null;
+            $upload = $field->isUpload() ? Upload::valueProblem($field, $value) : null;
             if ($upload !== null) {
                 return "the value of upload field `{$field->name}` {$upload} (D69)";
             }
@@ -677,6 +698,11 @@ final class Form implements JsonSerializable
             if (SecretName::looks($name)) {
                 return SecretName::refused('value', $name);
             }
+            if ($owner !== null && $owner->isUpload()) {
+                // D69: an upload value is checked whole by its own rule; an upload `{token}` is
+                // no credential (item 5).
+                continue;
+            }
             $path = $owner !== null && $owner->isNested() ? self::nestedSecretOf($owner, $value) : self::nestedSecret($value);
             if ($path !== null) {
                 return SecretName::refused('value', "{$name}.{$path}");
@@ -788,51 +814,6 @@ final class Form implements JsonSerializable
     private static function isEmpty(mixed $value): bool
     {
         return $value === null || $value === '' || $value === [] || ($value instanceof stdClass && get_object_vars($value) === []);
-    }
-
-    /**
-     * D69: null, one item or (for a multiple field) a list of items; an item is exactly `{id}`
-     * of one of the field's `existing` media. Upload tokens are single-use and only travel from
-     * the client, so a form never sends one back.
-     */
-    private static function uploadValueProblem(Field $field, mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-        $list = is_array($value);
-        if ($list && ! ($field->flag('multiple') || $field->type === FieldType::MediaGallery)) {
-            return 'is a list, but the field takes one file';
-        }
-        $items = $list ? $value : [$value];
-        if (count($items) > 1000) {
-            return 'has more than 1000 items';
-        }
-        $existing = array_map(static fn (Media $media): string => (string) $media->id, $field->existingMedia());
-        $seen = [];
-        foreach ($items as $item) {
-            $members = $item instanceof stdClass ? get_object_vars($item) : null;
-            if ($members === null || count($members) !== 1) {
-                return 'holds an item that is not exactly `{id}` or `{token}`';
-            }
-            $id = $members['id'] ?? null;
-            if (array_key_exists('id', $members)) {
-                if (! (is_int($id) || is_string($id)) || ! in_array((string) $id, $existing, true)) {
-                    return 'names an id outside `existing`';
-                }
-                $text = 'id:'.$id;
-            } elseif (array_key_exists('token', $members)) {
-                return 'holds an upload token; a form sends kept media `{id}` only, never a token back';
-            } else {
-                return 'holds an item that is not exactly `{id}` or `{token}`';
-            }
-            if (isset($seen[$text])) {
-                return 'lists an item twice';
-            }
-            $seen[$text] = true;
-        }
-
-        return null;
     }
 
     private function decodedValues(): stdClass

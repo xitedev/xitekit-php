@@ -20,6 +20,7 @@ use Xite\Xitekit\Core\Form\ValidateResponse;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Phone;
 use Xite\Xitekit\Core\SelectOption;
 use Xite\Xitekit\Core\ValidationError;
@@ -216,6 +217,52 @@ describe('resolve', function (): void {
         $answer = ResolveRequest::of(['kind' => 'a'], 'kind')->answer($form, [ResolveDependent::of('phone')->patch(Phone::nonGeographic('+80012345678'))]);
         expect($answer->values)->toBe(['phone' => null]);
     });
+
+    it('leaves out upload patches other than kept media or upload tokens (D69)', function (mixed $patch, bool $kept): void {
+        $form = Form::make('docs', '/docs')
+            ->field(Field::select('kind', [SelectOption::of('a', 'A')]))
+            ->field(Field::file('doc')->multiple()->existing([Media::of(1, '/m/1')])->dependsOn(['kind']));
+        $answer = ResolveRequest::of(['kind' => 'a'], 'kind')->answer($form, [ResolveDependent::of('doc')->patch($patch)]);
+        expect(array_key_exists('doc', $answer->values))->toBe($kept);
+        expect(Spec::errors('form', 'resolveResponse', rqWire($answer)))->toBe([]);
+    })->with([
+        'kept media' => [[['id' => 1]], true],
+        'kept token' => [[['token' => 'tmp.example.upload-0001']], true],
+        'outside existing' => [[['id' => 9]], false],
+        'single item on a list' => [['id' => 1], false],
+        'malformed token' => [[['token' => 'x']], false],
+    ]);
+
+    it('sends a stray phone inside a group or repeater patch as null (D114)', function (): void {
+        $form = Form::make('contact', '/contacts')
+            ->field(Field::select('kind', [SelectOption::of('a', 'A')]))
+            ->field(Field::group('office', [Field::phone('tel'), Field::text('room')]))
+            ->field(Field::repeater('people', [Field::phone('tel')]));
+        $stray = Phone::nonGeographic('+80012345678');
+        $answer = ResolveResponse::forForm($form, ['office', 'people'], [
+            'office' => ['tel' => $stray, 'room' => '12'],
+            'people' => [['tel' => $stray], ['tel' => null]],
+        ]);
+        $wire = rqWire($answer);
+        expect($wire->values->office->tel)->toBeNull()
+            ->and($wire->values->office->room)->toBe('12')
+            ->and($wire->values->people[0]->tel)->toBeNull()
+            ->and(Spec::errors('form', 'resolveResponse', $wire))->toBe([])
+            ->and(Field::group('office', [Field::phone('tel')])->strayNonGeographic(['tel' => $stray]))->toBeTrue()
+            ->and(Field::repeater('people', [Field::group('g', [Field::phone('tel')])])->strayNonGeographic([['g' => ['tel' => $stray]]]))->toBeTrue()
+            ->and(Field::group('office', [Field::phone('tel')->nonGeographic()])->strayNonGeographic(['tel' => $stray]))->toBeFalse();
+    });
+
+    it('keeps a token and leaves out a list on a single file patch (D69)', function (mixed $patch, bool $kept): void {
+        $form = Form::make('docs', '/docs')
+            ->field(Field::select('kind', [SelectOption::of('a', 'A')]))
+            ->field(Field::file('doc')->existing([Media::of(1, '/m/1')])->dependsOn(['kind']));
+        $answer = ResolveRequest::of(['kind' => 'a'], 'kind')->answer($form, [ResolveDependent::of('doc')->patch($patch)]);
+        expect(array_key_exists('doc', $answer->values))->toBe($kept);
+    })->with([
+        'token' => [['token' => 'tmp.example.upload-0001'], true],
+        'list' => [[['id' => 1]], false],
+    ]);
 
     it('checks the spec fixtures of the answer', function (): void {
         expect(Spec::errors('form', 'resolveResponse', rqWire(ResolveResponse::empty())))->toBe([]);

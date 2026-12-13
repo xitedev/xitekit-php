@@ -8,6 +8,8 @@ use JsonSerializable;
 use stdClass;
 use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\InvalidPayload;
+use Xite\Xitekit\Core\Json\CanonicalJson;
+use Xite\Xitekit\Core\Lint\Lint;
 
 /**
  * The answer of a resolve call (`form.schema.json#/$defs/resolveResponse`): the changed fields as
@@ -45,6 +47,10 @@ final readonly class ResolveResponse implements JsonSerializable
                 continue;
             }
             $visible = Nested::visibleValue($field, $field->sendablePhoneValue($value));
+            // D69 item 7: an upload patch other than kept media or upload tokens is left out.
+            if ($visible !== null && $field->isUpload() && Upload::valueProblem($field, self::decoded($visible[0])) !== null) {
+                continue;
+            }
             if ($visible !== null) {
                 $sent[(string) $name] = $visible[0];
             }
@@ -57,12 +63,26 @@ final readonly class ResolveResponse implements JsonSerializable
     public function problem(): ?string
     {
         foreach ($this->fields as $field) {
+            if (array_key_exists($field->name, $this->values) && $field->isUpload()) {
+                $upload = Upload::valueProblem($field, self::decoded($this->values[$field->name]));
+                if ($upload !== null) {
+                    return "resolve patch of upload field `{$field->name}` {$upload} (D69)";
+                }
+            }
+        }
+        foreach ($this->fields as $field) {
             if (array_key_exists($field->name, $this->values) && $field->strayNonGeographic($this->values[$field->name])) {
                 return "resolve patch of phone input `{$field->name}` carries a non-geographic value without `nonGeographic` (D114)";
             }
         }
 
         return null;
+    }
+
+    /** `$value` as the client reads it (objects as `stdClass`). */
+    private static function decoded(mixed $value): mixed
+    {
+        return CanonicalJson::decode(CanonicalJson::encode($value));
     }
 
     /**
@@ -76,11 +96,16 @@ final readonly class ResolveResponse implements JsonSerializable
         if ($problem !== null) {
             throw new InvalidPayload($problem);
         }
-
-        return [
+        $payload = [
             'fields' => array_map(static fn (Field $field): array => $field->wire(), $this->fields),
             'values' => (object) $this->values,
         ];
+        $lint = Lint::problems('form#/$defs/resolveResponse', self::decoded($payload));
+        if ($lint !== []) {
+            throw new InvalidPayload("resolve answer: {$lint[0]}");
+        }
+
+        return $payload;
     }
 
     /** @return array{fields: list<array<string, mixed>>, values: stdClass} */

@@ -6,6 +6,7 @@ namespace Xite\Xitekit\Core\Form;
 
 use stdClass;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\ValidationError;
 
@@ -28,6 +29,61 @@ final class Upload
     public const string FILE_REQUIRED_MESSAGE = 'Add a file.';
 
     private function __construct() {}
+
+    /**
+     * Why the value a form or resolve patch sends for upload `$field` breaks D69 items 6, 7 and
+     * 9, if it does: `null` or one item for a single file; `null` or a list (never one bare
+     * item) of at most `maxFiles` and 1000 items for a `multiple` file or a gallery; each item
+     * exactly `{id}` of one of the field's `existing` media or `{token}` of the token shape (a
+     * server may keep the uploads on the 303 of a failed submit, item 9); no item twice.
+     *
+     * @internal
+     */
+    public static function valueProblem(Field $field, mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $list = $field->flag('multiple') || $field->type === FieldType::MediaGallery;
+        if (is_array($value) !== $list) {
+            return $list ? 'is one item, but the field takes a list' : 'is a list, but the field takes one file';
+        }
+        $items = $list ? $value : [$value];
+        $most = $field->get('maxFiles');
+        $most = is_int($most) ? min($most, self::MAX_FILE_ITEMS) : self::MAX_FILE_ITEMS;
+        if (count($items) > $most) {
+            return 'has more items than the field takes';
+        }
+        $existing = array_map(static fn (Media $media): string => (string) $media->id, $field->existingMedia());
+        $seen = [];
+        foreach ($items as $item) {
+            $members = $item instanceof stdClass ? get_object_vars($item) : null;
+            if ($members === null || count($members) !== 1) {
+                return 'holds an item that is not exactly `{id}` or `{token}`';
+            }
+            if (array_key_exists('id', $members)) {
+                $id = $members['id'];
+                if (! (is_int($id) || is_string($id)) || ! in_array((string) $id, $existing, true)) {
+                    return 'names an id outside `existing`';
+                }
+                $identity = "id:{$id}";
+            } elseif (array_key_exists('token', $members)) {
+                $token = $members['token'];
+                if (! is_string($token) || ! self::isToken($token)) {
+                    return 'holds a malformed upload token';
+                }
+                $identity = "token:{$token}";
+            } else {
+                return 'holds an item that is not exactly `{id}` or `{token}`';
+            }
+            if (isset($seen[$identity])) {
+                return 'lists an item twice';
+            }
+            $seen[$identity] = true;
+        }
+
+        return null;
+    }
 
     /** An upload token: 22 to 256 characters of `[A-Za-z0-9._~-]`. */
     public static function isToken(string $token): bool

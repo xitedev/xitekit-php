@@ -1167,12 +1167,29 @@ final class Field
      */
     public function sendablePhoneValue(mixed $value): mixed
     {
+        if ($this->isNested()) {
+            return $this->mapRows($value, static fn (self $child, mixed $inner): mixed => $child->sendablePhoneValue($inner));
+        }
+
         return $this->strayNonGeographic($value) ? null : $value;
     }
 
-    /** D114: a non-geographic phone value in a field that does not accept one. */
+    /**
+     * D114: a non-geographic phone value in a field that does not accept one; on a group or
+     * repeater, such a child value at any depth (keys that name no child are left to D121).
+     */
     public function strayNonGeographic(mixed $value): bool
     {
+        if ($this->isNested()) {
+            $stray = false;
+            $this->mapRows($value, static function (self $child, mixed $inner) use (&$stray): mixed {
+                $stray = $stray || $child->strayNonGeographic($inner);
+
+                return $inner;
+            });
+
+            return $stray;
+        }
         if ($this->type !== FieldType::Phone || $this->acceptsNonGeographic()) {
             return false;
         }
@@ -1190,6 +1207,38 @@ final class Field
         };
 
         return is_array($value) && array_is_list($value) && $value !== [] ? array_any($value, $stray) : $stray($value);
+    }
+
+    /**
+     * `$value` of this group or repeater with each child value passed through `$map`; rows keep
+     * their shape (array or `stdClass`), and anything that is no row is returned as it is.
+     *
+     * @param  \Closure(self, mixed): mixed  $map
+     */
+    private function mapRows(mixed $value, \Closure $map): mixed
+    {
+        $row = function (mixed $row) use ($map): mixed {
+            $object = $row instanceof \stdClass;
+            $members = $object ? get_object_vars($row) : $row;
+            if (! is_array($members) || ($members !== [] && array_is_list($members))) {
+                return $row;
+            }
+            foreach ($members as $name => $inner) {
+                foreach ($this->children() as $child) {
+                    if ($child->name === (string) $name) {
+                        $members[$name] = $map($child, $inner);
+                        break;
+                    }
+                }
+            }
+
+            return $object ? (object) $members : $members;
+        };
+        if ($this->type === FieldType::Group) {
+            return $row($value);
+        }
+
+        return is_array($value) && array_is_list($value) ? array_map($row, $value) : $value;
     }
 
     /**
