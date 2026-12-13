@@ -284,12 +284,13 @@ final readonly class CaseDashboard
     /**
      * The table a table widget answers: the case table's plain columns (no `see`, not
      * sensitive) under the widget's own id and endpoint (D17), sortable rows when the widget
-     * enables `reorder`, as declared for the resource whoever asks (D93).
+     * enables `reorder`, as declared for the resource whoever asks (D93). `$endpoint` is the
+     * widget's endpoint with its placeholders filled (a detail page's widget).
      */
-    private function widgetTable(stdClass $widget): Table
+    public function widgetTable(stdClass $widget, ?string $endpoint = null): Table
     {
         $spec = $this->case->input->table;
-        $table = Table::make((string) ($widget->tableId ?? $widget->id))->endpoint((string) $widget->endpoint)->title((string) $spec->title);
+        $table = Table::make((string) ($widget->tableId ?? $widget->id))->endpoint($endpoint ?? (string) $widget->endpoint)->title((string) $spec->title);
         foreach ($spec->columns as $column) {
             if (isset($column->see) || isset($column->sensitive)) {
                 continue;

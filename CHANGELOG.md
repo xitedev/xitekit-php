@@ -256,6 +256,10 @@ README.
   `older` links once a parent handle or a sign-in has made one). The case runner pairs `sameAs` steps in detail cases (D175):
   same status, same bytes and same cookie names as their twin. detail-activity passes, with
   its fault controls.
+- Detail pages part b3 (XIT-538): the workbench answers `POST {widget.endpoint}/reorder` of a
+  detail page's table widget (D92 item 2, D144) through `Calls::reorder()` with the record
+  reached first and the rows limited to that record inside the scope; detail-widget-reorder
+  passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

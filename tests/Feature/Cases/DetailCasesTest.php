@@ -19,7 +19,7 @@ function detailCase(string $name): string
 
 it('passes the detail case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, detailCase($name)))->toBe([]);
-})->with(['detail-activity', 'detail-blocks', 'detail-sections']);
+})->with(['detail-activity', 'detail-blocks', 'detail-sections', 'detail-widget-reorder']);
 
 it('catches a detail fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), detailCase($name))))->toContain($problem);
@@ -47,6 +47,12 @@ it('catches a detail fault', function (string $control, string $name, string $pr
     'an unseen block refused with a body' => ['refusal-with-body', 'detail-activity', 'admin: notes-unseen: a refusal is not bare: body'],
     'every block for every actor' => ['every-block', 'detail-activity', 'admin: notes-unseen: status 200, expected 404'],
     'activity outside the scope' => ['unscoped', 'detail-activity', 'manager: out-of-scope: status 200, expected 404'],
+    'widget rows of any record' => ['rows-any-record', 'detail-widget-reorder', 'manager: other-record-row: status 204, expected 404'],
+    'widget rows outside the scope' => ['unscoped', 'detail-widget-reorder', 'manager: foreign-team-row: status 204, expected 404'],
+    'a widget reorder without the record check' => ['record-unchecked', 'detail-widget-reorder', 'manager: record-outside: status 204, expected 404'],
+    'moves among other records\' rows' => ['moves-across-records', 'detail-widget-reorder', 'manager: effects: items row 14: position 21, expected 14'],
+    'a widget reorder checking the ability first' => ['ability-first', 'detail-widget-reorder', 'readonly: other-record-row: status 403, expected 404'],
+    'a widget reorder without its see' => ['no-see', 'detail-widget-reorder', 'outsider: order-own: status 204, expected 403'],
 ]);
 
 it('requires bare refusals of a detail page with a page ability (D157)', function (): void {
