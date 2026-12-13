@@ -827,8 +827,18 @@ final readonly class CaseForms
             })->call($query);
         }
         $label = (string) $source->label;
-        $options = ModelOptions::scoped(fn () => $this->rows($actor))->value((string) $this->case->input->resource->key)->label($label)->order((string) $this->case->input->resource->key);
-        if ($this->control !== 'options-search-ignored') {
+        $term = trim($checked->search ?? '');
+        $unchecked = $this->control === 'options-engine-unchecked' && ($source->engine ?? false) === true && $term !== '';
+        $options = ModelOptions::scoped(fn () => $this->rows($actor, ! $unchecked))
+            ->value((string) $this->case->input->resource->key)->label($label)->order((string) $this->case->input->resource->key);
+        if (($source->engine ?? false) === true) {
+            // D152: the engine proposes keys for the label only, inside the actor's scope
+            // attributes; the source keeps those whose current row is in the scope, labelled
+            // from the row. No or a blank term is the SQL list.
+            if ($term !== '') {
+                $options->engineHits($this->app->engine()->query($actor, $term, ModelOptions::MAX_ENGINE_HITS, $this->control === 'options-engine-any-field' ? null : $label));
+            }
+        } elseif ($this->control !== 'options-search-ignored') {
             $options->search($this->control === 'options-search-any-column' ? [$label, 'internal_code'] : [$label]);
         }
         if ($this->control !== 'options-dependency-ignored') {

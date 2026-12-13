@@ -128,3 +128,21 @@ it('labels typed stored values once, skipping rows without a typed value', funct
         ->toBe([[4, 'Part 4'], [35, 'Line break'], [31, '100% steel_pin']])
         ->and(ModelOptions::scoped(fn () => DB::table('parts'))->value('name', false)->label('name')->selected(['Part 1', '', "a\x00"]))->toHaveCount(1);
 });
+
+it('answers engine candidates whose current row is in the scope only', function (): void {
+    // 3 is out of the scope, 99 deleted, 4 matched a stale document: only rows in scope stay,
+    // labelled and ordered from the rows.
+    $engine = fn (array $hits): ModelOptions => ($this->parts)()->engineHits($hits);
+    expect(optionValues($engine([4, 3, 99, 2])->answer(OptionsRequest::parse('search=whatever'))->items))->toBe([2, 4])
+        ->and($engine([4])->answer(OptionsRequest::parse('search=whatever'))->items[0]->label)->toBe('Part 4')
+        ->and(optionValues($engine([])->answer(OptionsRequest::parse('search=part'))->items))->toBe([])
+        // No term is the SQL list; a term under minSearch answers nothing.
+        ->and(optionValues($engine([2])->answer(OptionsRequest::parse('limit=3'))->items))->toBe([2, 4, 6])
+        ->and(optionValues($engine([2])->minSearch(3)->answer(OptionsRequest::parse('search=pa'))->items))->toBe([]);
+});
+
+it('refuses engine hits of the wrong type or past the cap', function (): void {
+    expect(($this->parts)()->engineHits(['2'])->problem())->toContain('engine hit')
+        ->and(($this->parts)()->engineHits(range(1, ModelOptions::MAX_ENGINE_HITS + 1))->problem())->toContain('more than 1000')
+        ->and(($this->parts)()->engineHits(range(1, ModelOptions::MAX_ENGINE_HITS))->problem())->toBeNull();
+});

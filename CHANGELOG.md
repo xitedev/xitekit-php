@@ -277,6 +277,15 @@ README.
   refused read of an actor answers the same bytes (D104), answers carry fresh request ids
   (D159), and the expected effects list exactly the inbox table. notifications-scope passes,
   with its fault controls.
+- Search engine part e (XIT-538): `Laravel\EngineSearch` runs the two-phase engine search of
+  D124 and D140: `term()` (a server error on a table without an engine search), `rank()` asks
+  the engine (filtered by the actor's scope) for candidates with a growing window up to 10000,
+  re-checks them through the application's SQL in chunks of 500 and keeps at most 1000 in rank
+  order (`Laravel\RankedKeys`: `keys()`, `total()`, `page()`, `inRankOrder()`).
+  `ModelOptions::engineHits()` backs a picker's search with engine candidates, kept only when
+  their current row is in the source's scope and labelled from the row (D152). The workbench
+  searches through an in-memory engine indexed from the seed plus stale documents.
+  search-engine-scope passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

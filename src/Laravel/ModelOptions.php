@@ -61,6 +61,9 @@ final class ModelOptions
     /** The longest label, in characters; longer ones are cut. */
     public const int MAX_TEXT = 255;
 
+    /** The most engine candidates {@see engineHits()} takes for one term (D152). */
+    public const int MAX_ENGINE_HITS = 1000;
+
     private const array DRIVERS = ['sqlite', 'pgsql', 'mysql', 'mariadb'];
 
     private const string IDENTIFIER = '/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/D';
@@ -89,6 +92,9 @@ final class ModelOptions
 
     /** @var list<string> */
     private array $notSecret = [];
+
+    /** @var list<mixed>|null the engine's candidates for the term (D152) */
+    private ?array $engineHits = null;
 
     /** @param Closure(): (EloquentBuilder<covariant Model>|QueryBuilder) $base */
     private function __construct(private readonly Closure $base) {}
@@ -123,6 +129,34 @@ final class ModelOptions
     public function search(array $columns): self
     {
         $this->search = $columns;
+
+        return $this;
+    }
+
+    /**
+     * Back the search with a search engine (D152): `$keys` are the engine's candidates for this
+     * request's term (build the source per request, never reuse it for another term). A
+     * non-empty term of at least {@see minSearch()} characters matches exactly those keys whose
+     * current row is inside this source's scope, dependencies and exclusions, labelled from the
+     * row, never from the engine document, in this source's order (the engine's relevance is not
+     * kept); {@see search()} columns do not apply. Without a term, or with an empty one, the
+     * options are the SQL ones; a `key` is reached through the scope before (D94). Ask the engine
+     * for the label column only, filtered by the actor's scope attributes, and pass every
+     * candidate (at most {@see MAX_ENGINE_HITS}, each of the value column's type, or the source
+     * is a {@see problem()}): a stale, deleted or out-of-scope one drops out here.
+     *
+     * @param  iterable<mixed>  $keys
+     */
+    public function engineHits(iterable $keys): self
+    {
+        $this->engineHits = [];
+        foreach ($keys as $key) {
+            $this->engineHits[] = $key;
+            // One past the cap is enough for problem() to refuse the source.
+            if (count($this->engineHits) > self::MAX_ENGINE_HITS) {
+                break;
+            }
+        }
 
         return $this;
     }
@@ -220,6 +254,16 @@ final class ModelOptions
             $name = str_contains($column, '.') ? substr($column, (int) strrpos($column, '.') + 1) : $column;
             if (SecretName::looks($name) && ! in_array($column, $this->notSecret, true)) {
                 return "model options: column `{$column}` looks secret; it must not be a label, search or order column (`notSecret('{$column}')` if it is not one)";
+            }
+        }
+        if ($this->engineHits !== null) {
+            if (count($this->engineHits) > self::MAX_ENGINE_HITS) {
+                return 'model options: '.count($this->engineHits).' engine hits, more than '.self::MAX_ENGINE_HITS;
+            }
+            foreach ($this->engineHits as $hit) {
+                if ($this->typed([$hit]) === []) {
+                    return 'model options: an engine hit is not of the value column\'s type';
+                }
             }
         }
         if (count($this->typed($this->exclude)) !== count($this->exclude)) {
@@ -341,11 +385,15 @@ final class ModelOptions
             $rows->whereNotIn($this->value, $this->exclude);
         }
         $term = $query->search ?? '';
-        if ($term === '' || $this->search === []) {
+        if ($term === '' || ($this->search === [] && $this->engineHits === null)) {
             return $rows;
         }
         if (Text::length($term) < $this->minSearch) {
             return null;
+        }
+        if ($this->engineHits !== null) {
+            // D152: the engine's candidates, re-checked by this scoped query.
+            return $rows->whereIn($this->value, $this->typed($this->engineHits));
         }
         $tokens = preg_split('/[\s\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]+/u', $term, -1, PREG_SPLIT_NO_EMPTY);
         if (! is_array($tokens)) {
