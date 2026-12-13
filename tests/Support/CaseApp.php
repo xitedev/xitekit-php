@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use LogicException;
 use stdClass;
 use Workbench\App\Models\User;
 use Xite\Xitekit\Core\Auth\AuthForms;
@@ -51,6 +52,8 @@ final class CaseApp implements ResourceBackend
     public const string CONNECTION = 'xkcase';
 
     private ?ResourceCase $case = null;
+
+    private ?CaseEngine $engine = null;
 
     /** @var array<string, CaseActor> D153: the profile each changed actor (by id) now has */
     private array $access = [];
@@ -93,6 +96,10 @@ final class CaseApp implements ResourceBackend
             DB::connection(self::CONNECTION)->unprepared($seed);
         }
         $this->case = $case;
+        // The index is built from the seed, before any step writes.
+        $engine = ($case->input->table->search->driver ?? null) === 'engine'
+            || array_any($case->input->form->fields ?? [], static fn (stdClass $field): bool => ($field->source->engine ?? false) === true);
+        $this->engine = $engine ? new CaseEngine($case, $this->control) : null;
         $this->audit = [];
         $this->access = [];
         $this->users($case);
@@ -148,6 +155,9 @@ final class CaseApp implements ResourceBackend
         }
         if ($subject === 'table') {
             (new CaseTables($this, $case, $this->control))->register();
+            if (isset($case->input->form)) {
+                (new CaseForms($this, $case, $this->control))->register();
+            }
         }
         if (isset($case->input->signOut)) {
             $this->signOut($case->input->signOut);
@@ -264,6 +274,12 @@ final class CaseApp implements ResourceBackend
             $actor->nameInCase, $actor->id, $actor->email, $actor->name, $actor->password,
             $profile->roles, $profile->abilities, $profile->attributes, $actor->raw,
         );
+    }
+
+    /** The case's search engine (an `engine` table search). */
+    public function engine(): CaseEngine
+    {
+        return $this->engine ?? throw new LogicException('the case table has no engine search');
     }
 
     /** D153: the workbench reads access per request, so a change writes this store only. */

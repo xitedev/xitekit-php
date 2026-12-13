@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy']);
+})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope']);
 
 it('catches a table fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), tableCase($name))))->toContain($problem);
@@ -53,4 +53,11 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'a run poll of another actor or session' => ['runs-unbound', 'action-per-row-policy', 'manager: run-poll-peer: status 200, expected 404'],
     'a run channel of another actor or session' => ['channels-unbound', 'action-per-row-policy', 'manager: run-channel-peer: status 200, expected 403'],
     'a reveal outside the scope' => ['unscoped', 'reveal-audit', 'manager: foreign-row: status 200, expected 404'],
+    'an engine query without the scope' => ['engine-unscoped', 'search-engine-scope', 'manager: options-epsilon: body'],
+    'an engine indexing gated and sensitive fields' => ['engine-indexes-all', 'search-engine-scope', 'manager: see-only: body'],
+    'engine candidates without the SQL re-check' => ['engine-trusted', 'search-engine-scope', 'manager: stale-scope: leak: the body leaks `Delta Part`'],
+    'cells from the index' => ['engine-cells', 'search-engine-scope', 'manager: stale-value: leak: the body leaks `Beta Gizmo`'],
+    'a total counted before the re-check' => ['engine-counts-early', 'search-engine-scope', 'manager: deleted: body'],
+    'engine options without the re-check' => ['options-engine-unchecked', 'search-engine-scope', 'manager: options-part: leak: the body leaks `Delta Part`'],
+    'an engine picker matching beyond its label' => ['options-engine-any-field', 'search-engine-scope', 'manager: options-code: body'],
 ]);

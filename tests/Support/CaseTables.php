@@ -39,6 +39,7 @@ use Xite\Xitekit\Core\Table\RunId;
 use Xite\Xitekit\Core\Table\RunProgress;
 use Xite\Xitekit\Core\Table\RunStarted;
 use Xite\Xitekit\Core\Table\Search;
+use Xite\Xitekit\Core\Table\SearchMode;
 use Xite\Xitekit\Core\Table\SearchNormalizer;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Table;
@@ -49,6 +50,7 @@ use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Client;
+use Xite\Xitekit\Laravel\EngineSearch;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\InvalidTableQuery;
 use Xite\Xitekit\Laravel\Pages;
@@ -142,8 +144,24 @@ final readonly class CaseTables
      */
     private function rows(CaseActor $actor): array
     {
+        return $this->read($this->app->scoped($this->case->input, $actor));
+    }
+
+    /**
+     * Every row of the case table, whatever the scope (the `engine-trusted` control).
+     *
+     * @return list<array<string, int|string|null>>
+     */
+    private function allRows(): array
+    {
+        return $this->read(DB::connection(CaseApp::CONNECTION)->table((string) $this->case->input->resource->table));
+    }
+
+    /** @return list<array<string, int|string|null>> */
+    private function read(Builder $query): array
+    {
         $rows = [];
-        foreach ($this->app->scoped($this->case->input, $actor)->orderBy((string) $this->case->input->resource->key)->get() as $record) {
+        foreach ($query->orderBy((string) $this->case->input->resource->key)->get() as $record) {
             $row = [];
             foreach ((array) $record as $name => $value) {
                 $row[(string) $name] = is_int($value) || is_string($value) ? $value : null;
@@ -209,7 +227,8 @@ final readonly class CaseTables
                 if (($column->filterable ?? false) === true) {
                     $built->filterable();
                 }
-                if (($column->searchable ?? false) === true) {
+                // On an engine table only the engine fields are searchable (D124 item 4).
+                if (($column->searchable ?? false) === true && ($this->engineFields() === null || in_array($name, $this->engineFields(), true))) {
                     $built->searchable();
                 }
             }
@@ -244,7 +263,10 @@ final readonly class CaseTables
         }
         $search = $spec->search ?? null;
         if ($search instanceof stdClass && ($search->enabled ?? false) === true) {
-            $built = Search::fields(...$open($search->fields ?? []));
+            $built = Search::fields(...$open($this->engineFields() ?? $search->fields ?? []));
+            if ($this->engineFields() !== null) {
+                $built->engine()->mode(SearchMode::Hybrid);
+            }
             if (isset($search->allowlist)) {
                 $built->allowlist(...$open($search->allowlist));
             }
@@ -290,6 +312,26 @@ final readonly class CaseTables
     }
 
     /**
+     * The engine fields of an engine table (D124 item 4, D140): the declared search fields
+     * that are columns without `see` or `sensitive`, whoever asks; null for an SQL search.
+     *
+     * @return list<string>|null
+     */
+    private function engineFields(): ?array
+    {
+        $search = $this->spec()->search ?? null;
+        if (! $search instanceof stdClass || ($search->driver ?? null) !== 'engine') {
+            return null;
+        }
+
+        return array_values(array_filter(array_map(strval(...), $search->fields ?? []), function (string $field): bool {
+            $column = $this->column($field);
+
+            return $column !== null && ! isset($column->see) && ! isset($column->sensitive);
+        }));
+    }
+
+    /**
      * A select filter with the values of `$column` over the actor's rows, in their first order.
      *
      * @param  list<array<string, int|string|null>>  $rows
@@ -325,7 +367,35 @@ final readonly class CaseTables
             }
             $query = $error->filters->query;
         }
-        $listed = array_values(array_filter($all, fn (array $row): bool => $this->matches($table, $query, $row)));
+        // D124, D140: an engine only proposes keys, filtered by the actor's scope on the engine
+        // side; `$all` is this request's read with the full scope, so a candidate outside it is
+        // dropped, and the cells and `meta.total` come from it, never from the index.
+        $ranked = null;
+        $candidates = 0;
+        $key = (string) $this->case->input->resource->key;
+        if ($this->engineFields() !== null) {
+            $term = EngineSearch::term($table, $query);
+            if ($term !== null) {
+                $engine = $this->app->engine();
+                // The re-check: the scope (`$all`) and the applied filters.
+                $reached = array_map(static fn (array $row): string => (string) $row[$key], array_filter($all, fn (array $row): bool => $this->matches($table, $query, $row, true)));
+                $trusted = $this->control === 'engine-trusted';
+                $candidates = count($engine->query($actor, $term, EngineSearch::MAX_CAP));
+                $ranked = EngineSearch::rank(
+                    static fn (int $limit): array => $engine->query($actor, $term, $limit),
+                    static fn (array $keys): array => array_values(array_filter($keys, static fn (int|string $candidate): bool => $trusted || in_array((string) $candidate, $reached, true))),
+                );
+                if ($trusted) {
+                    $all = $this->allRows();
+                } elseif ($this->control === 'engine-cells') {
+                    $all = array_map(static fn (array $row): array => [...$row, ...$engine->textOf((int) $row[$key])], $all);
+                }
+            }
+        }
+        $listed = array_values(array_filter($all, fn (array $row): bool => ($ranked === null || $ranked->has((int) $row[$key])) && $this->matches($table, $query, $row, $this->engineFields() !== null)));
+        if ($ranked !== null && $query->rankOrder($table)) {
+            $listed = $ranked->inRankOrder($listed, static fn (array $row): int => (int) $row[$key]);
+        }
         foreach (array_reverse($query->sort) as $sort) {
             $source = ($column = $this->column($sort->key)) === null ? $sort->key : self::source($column);
             usort($listed, static fn (array $a, array $b): int => ($sort->descending ? -1 : 1) * self::compare($a[$source] ?? null, $b[$source] ?? null));
@@ -333,7 +403,7 @@ final readonly class CaseTables
         if ($this->control === 'sorts-masked') {
             $listed = $this->sortedPastQuery($request, $actor, $listed);
         }
-        $total = count($listed);
+        $total = $this->control === 'engine-counts-early' && $ranked !== null ? $candidates : count($listed);
         $buttons = $table->rowButtonKeys();
         $rows = [];
         foreach (array_slice($listed, $query->offset(), $query->perPage) as $record) {
@@ -465,7 +535,7 @@ final readonly class CaseTables
      *
      * @param  array<string, int|string|null>  $row
      */
-    private function matches(Table $table, TableQuery $query, array $row): bool
+    private function matches(Table $table, TableQuery $query, array $row, bool $engine = false): bool
     {
         foreach ($query->filters as $name => $input) {
             $filter = array_find($this->spec()->filters ?? [], static fn (stdClass $filter): bool => $filter->name === $name)
@@ -490,7 +560,8 @@ final readonly class CaseTables
             : $table->searchKeys();
         $normalize = (array) ($this->spec()->search->normalize ?? []);
         $digits = static fn (string $field): bool => ($normalize[$field] ?? null) === 'digits';
-        $term = trim($query->search->term);
+        // An engine table never searches its term in SQL, a term below `minLength` included.
+        $term = $engine ? '' : trim($query->search->term);
         if ($term !== '' && ! array_any($searched, fn (string $field): bool => $this->contains($row, $field, $term, $digits($field)))) {
             return false;
         }
