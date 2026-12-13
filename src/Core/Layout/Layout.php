@@ -126,6 +126,21 @@ final class Layout implements JsonSerializable
         return $this;
     }
 
+    /**
+     * A copy without `brand.version` (D89: shown only to a signed-in actor on an app page).
+     *
+     * @internal
+     */
+    public function withoutBrandVersion(): self
+    {
+        $layout = clone $this;
+        if ($layout->brand !== null) {
+            unset($layout->brand['version']);
+        }
+
+        return $layout;
+    }
+
     public function topbarItem(TopbarItem ...$items): self
     {
         if ($items === []) {

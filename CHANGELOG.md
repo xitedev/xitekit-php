@@ -56,6 +56,15 @@ README.
   dividers (D30; gated entries and empty groups left out, `activate()`/`activatePrefix()`),
   `UserMenu` (D86), `Layout` with brand, version (D89) and topbar, `forAuth()`/`withKind()`,
   `PageChrome` with breadcrumbs, back and a tab bar of 2 to 12 visible tabs (D85), `LayoutSlot`.
+- Core IV part 4b (XIT-534): document head (`Head`, D125) with `DocumentTitle` (the title chain
+  of the renderer, checked on the spec's title vectors); `SharedProps` (`xk`) that sends the user
+  menu, palette and brand version only to a signed-in actor on an app page and refuses
+  `robots: index` off guest pages, with `SharedUser`, `DatetimeSettings` (D88) and i18n
+  override checks; the command palette (`Core\Palette`, D79, D148): settings, request reader,
+  results, modules and answers; notifications (`Core\Notifications`): toasts, settings with
+  private channel names (D82, D137), the inbox page with menu badges limited to the actor's
+  menu (D75) and the page reader (D156); error page props (`Core\ErrorPage\ErrorProps`, D127)
+  with generic texts; `ClientAction`.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
