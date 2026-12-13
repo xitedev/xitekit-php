@@ -69,5 +69,5 @@ it('pairs `sameAs` steps only in detail cases', function (): void {
     $dir = editedCase('page-form-errors', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
         $request->steps[1]->sameAs = $request->steps[0]->id;
     }));
-    expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class, 'detail cases only');
+    expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class, 'detail and notifications cases only');
 });
