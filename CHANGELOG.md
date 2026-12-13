@@ -161,6 +161,12 @@ README.
   value). The case runner checks `effects.db` and `effects.audit` (D104, D139):
   `ResourceBackend::tableRows()` and `auditEntries()`. `access/reveal-audit`, `relation-counts`
   and `include-scope` pass on the workbench, with fault controls for each.
+- Resources and scoping part c1 (XIT-536): bulk runs (§8.3.1): `Core\Table\RunRequest` (drops
+  `keys`, `filter` and other extra keys), `RunId` (with its D82 channel), `RunProgress`,
+  `RunStarted`, `Table::bulkAction()`; `Laravel\Calls::run()` (header `400`, unknown action
+  `404`, body `400`) and `Calls::runId()`. The workbench moves rows in the actor's scope and runs
+  over the stored selection only: `access/reorder-invalid`, `reorder-policy` and
+  `locked-selection` pass.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

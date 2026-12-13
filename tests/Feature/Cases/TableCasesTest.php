@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope']);
+})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection']);
 
 it('catches a table fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), tableCase($name))))->toContain($problem);
@@ -44,5 +44,9 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'an included column without its see' => ['no-see', 'include-scope', 'manager: include: leak: the body leaks `AC-00`'],
     'an included sensitive column in clear' => ['unmasked', 'include-scope', 'manager: include: leak: the body leaks `+380501234567`'],
     'an Inertia visit reading include=' => ['visit-reads-include', 'include-scope', 'manager: inertia: body'],
+    'a reorder without the right' => ['reorders-without-right', 'reorder-policy', 'readonly: down-own: status 204, expected 403'],
+    'a reorder past the scope' => ['reorders-unscoped', 'reorder-policy', 'manager: effects: items row 3'],
+    'a run without the right' => ['runs-without-right', 'locked-selection', 'readonly: run-forged: status 200, expected 403'],
+    'a run over keys the body names' => ['runs-sent-keys', 'locked-selection', 'admin: effects: items row 3'],
     'a reveal outside the scope' => ['unscoped', 'reveal-audit', 'manager: foreign-row: status 200, expected 404'],
 ]);

@@ -647,6 +647,31 @@ final class Table implements JsonSerializable
     }
 
     /**
+     * The bulk action `$key` whose gate passes, the target of `POST {endpoint}/actions/{key}`:
+     * null for an unknown key or a gated one the actor fails (a `404`). The Laravel `Calls::run()`
+     * takes the table as declared, so an actor without the action's ability gets the handler's
+     * `403`.
+     *
+     * @throws UnresolvedPermission
+     */
+    public function bulkAction(string $key): ?Command
+    {
+        foreach ($this->actions ?? [] as $command) {
+            if ($command->key === $key && $command->gate()->check()) {
+                return $command;
+            }
+        }
+
+        return null;
+    }
+
+    /** Whether the table declares any bulk action, whoever asks (run polls answer `404` without one). */
+    public function hasBulkActions(): bool
+    {
+        return ($this->actions ?? []) !== [];
+    }
+
+    /**
      * The column `$name` when the actor may ask to reveal it: sent, masked and `revealable`
      * (a stack child included). Any other name has no reveal target (`404`); the reveal right
      * itself is still the handler's check (`403`).

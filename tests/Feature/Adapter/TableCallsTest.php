@@ -14,6 +14,7 @@ use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Table\AuditEntry;
 use Xite\Xitekit\Core\Table\Column;
+use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\Table\Filter;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Table;
@@ -172,4 +173,25 @@ it('reads a reveal call in the spec order and audits before the value goes out',
     }
     expect($refused)->toBe([]);
     expect($audit)->toBe([['action' => 'reveal', 'actor' => 7, 'resource' => 'notes', 'key' => 1, 'column' => 'code', 'at' => '2026-12-04T12:00:00Z']]);
+});
+
+it('reads a bulk run and a run poll in the spec order', function (): void {
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::bulk('archive', 'Archive'))->authorize([]);
+    $plain = Table::make('notes')->column(Column::text('title'))->authorize([]);
+    Route::post('/_xk/table/notes/actions/{key}', function (Request $request, string $key) use ($table) {
+        [$action, $run] = Calls::run($request, $table, $key);
+
+        return ['action' => $action->key, 'fields' => $run->fields];
+    });
+    Route::get('/_xk/table/notes/actions/runs/{run}', fn (Request $request, string $run) => ['id' => Calls::runId($request, $table, $run)->value]);
+    Route::get('/_xk/table/plain/actions/runs/{run}', fn (Request $request, string $run) => Calls::runId($request, $plain, $run)->value);
+    $this->postJson('/_xk/table/notes/actions/archive', ['fields' => ['a' => 1], 'keys' => [3]], $this->json)->assertOk()->assertExactJson(['action' => 'archive', 'fields' => ['a' => 1]]);
+    $this->postJson('/_xk/table/notes/actions/purge', ['fields' => []], $this->json)->assertNotFound();
+    $this->postJson('/_xk/table/notes/actions/archive', ['keys' => [3]], $this->json)->assertStatus(400)->assertExactJson(['message' => 'The run request is invalid.']);
+    $this->postJson('/_xk/table/notes/actions/archive', ['fields' => new stdClass], ['Accept' => 'application/json'])->assertStatus(400)->assertExactJson(['message' => 'Bad Request']);
+    $this->postJson('/_xk/table/notes/actions/purge', ['fields' => new stdClass], ['Accept' => 'application/json'])->assertStatus(400);
+    $this->getJson('/_xk/table/notes/actions/runs/run-1', $this->json)->assertOk()->assertExactJson(['id' => 'run-1']);
+    $this->getJson('/_xk/table/notes/actions/runs/'.str_repeat('a', 65), $this->json)->assertNotFound();
+    $this->getJson('/_xk/table/plain/actions/runs/run-1', $this->json)->assertNotFound();
+    $this->getJson('/_xk/table/notes/actions/runs/run-1')->assertStatus(400);
 });

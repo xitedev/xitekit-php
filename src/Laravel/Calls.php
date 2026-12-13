@@ -12,8 +12,11 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Access\Reached;
 use Xite\Xitekit\Core\Access\Scope;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\Table\ReorderRequest;
 use Xite\Xitekit\Core\Table\RevealRequest;
+use Xite\Xitekit\Core\Table\RunId;
+use Xite\Xitekit\Core\Table\RunRequest;
 use Xite\Xitekit\Core\Table\SelectionRequest;
 use Xite\Xitekit\Core\Table\Table;
 
@@ -105,6 +108,45 @@ final class Calls
         }
 
         return Reveal::of($reveal, Records::reach($scope, $reveal->key));
+    }
+
+    /**
+     * The body of `POST {endpoint}/actions/{key}` (§8.3.1), in this order: the header (`400`), a
+     * bulk action `$key` the table does not offer (`404`), the body (`400`; `keys`, `filter` and
+     * other extra keys are dropped). Then check the action's ability (`403`) and its `fields`
+     * (`422`), and run over the selection stored for this table and actor, never rows the body
+     * names, each through the actor's scope and the per-row policy (a refused row counts as
+     * failed). Pass the table as declared: an actor without the ability gets the `403`.
+     *
+     * @return array{Command, RunRequest}
+     */
+    public static function run(Request $request, Table $table, string $key): array
+    {
+        self::requireHeader($request);
+        $action = $table->bulkAction($key) ?? throw new NotFoundHttpException;
+        try {
+            $run = RunRequest::fromJson(self::body($request, 'The run request is invalid.'));
+        } catch (InvalidArgumentException) {
+            throw new BadRequestHttpException('The run request is invalid.');
+        }
+
+        return [$action, $run];
+    }
+
+    /**
+     * The run id of `GET {endpoint}/actions/runs/{runId}`: the header (`400`), then `404` for a
+     * table without bulk actions or an id that is not a run id. Then look the run up for this
+     * table, actor and login session (`404` for anyone else's, alike with an unknown one) and
+     * answer its `RunProgress` with `no-store`.
+     */
+    public static function runId(Request $request, Table $table, string $runId): RunId
+    {
+        self::requireHeader($request);
+        if (! $table->hasBulkActions()) {
+            throw new NotFoundHttpException;
+        }
+
+        return RunId::tryFrom($runId) ?? throw new NotFoundHttpException;
     }
 
     private static function requireHeader(Request $request): void
