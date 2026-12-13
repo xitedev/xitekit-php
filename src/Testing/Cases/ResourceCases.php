@@ -30,7 +30,7 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
@@ -270,6 +270,10 @@ final class ResourceCases
         // D157: refusals of a detail case with a page ability are bare.
         [, $pageAbility] = Pointer::get($case->input, '/detail/ability');
         $bareRefusals = ($case->case->subject ?? null) === 'detail' && is_string($pageAbility);
+        // D175: the steps of `sameAs` pairs, their wire answers and their cookie names.
+        $paired = self::pairedSteps($case);
+        /** @var array<string, array{Wire, list<string>}> $pairWires */
+        $pairWires = [];
         /** @var array<string, list<array{string, Wire}>> $notFound */
         $notFound = [];
         foreach ($case->steps as $index => $declared) {
@@ -388,6 +392,28 @@ final class ResourceCases
                     }
                 }
             }
+            // D175: a detail pair answers like its twin: status, headers, cookie names, body.
+            if (in_array($id, $paired, true)) {
+                if (($want->status ?? null) !== 404) {
+                    $problems[] = "{$id}: a detail pair step expects a 404 (D175)";
+                }
+                $mine = [Wire::of($answer), Cookies::twinNames($answer->header('Set-Cookie'), Carbon::now()->getTimestamp())];
+                if (is_string($step->sameAs ?? null)) {
+                    $twin = $step->sameAs;
+                    if (! isset($pairWires[$twin])) {
+                        $problems[] = "{$id}: its twin {$twin} was not answered";
+                    } else {
+                        $difference = $mine[0]->difference($pairWires[$twin][0]);
+                        if ($difference !== null) {
+                            $problems[] = "{$id}: answers unlike its twin {$twin}: {$difference}";
+                        }
+                        if ($mine[1] !== $pairWires[$twin][1]) {
+                            $problems[] = sprintf('%s: sets cookies %s, unlike its twin %s (%s)', $id, JsonValue::show($mine[1]), $twin, JsonValue::show($pairWires[$twin][1]));
+                        }
+                    }
+                }
+                $pairWires[$id] = $mine;
+            }
             // D157: in a detail case with a page ability, a refusal of the page or an activity
             // call is bare: no body, no type, `Cache-Control: no-store`.
             if ($bareRefusals && in_array($want->status ?? null, [403, 404], true)) {
@@ -413,6 +439,9 @@ final class ResourceCases
             }
         }
         $compared = [];
+        foreach ($pairWires as $pairId => [$wire]) {
+            $compared[] = [$pairId, $wire];
+        }
         foreach ($notFound as $group) {
             array_push($compared, ...$group);
         }
@@ -428,6 +457,70 @@ final class ResourceCases
         }
 
         return $problems;
+    }
+
+    /**
+     * D175: the ids of the steps of `sameAs` pairs, after checking each pair: only in `detail`
+     * cases (notifications pairs come with their runner), on a `GET` of an unknown activity
+     * block whose twin is an earlier `GET` of another block of the same record with the same
+     * query and headers (with `X-Xitekit: 1`), neither with `at`, `restart` or `as`, the unknown
+     * call without `becomes`, the twin no twin itself and twinned once.
+     *
+     * @return list<string>
+     */
+    private static function pairedSteps(ResourceCase $case): array
+    {
+        $paired = [];
+        foreach ($case->steps as $at => $step) {
+            if (! property_exists($step, 'sameAs')) {
+                continue;
+            }
+            $id = is_string($step->id ?? null) ? $step->id : '?';
+            if (($case->case->subject ?? null) !== 'detail') {
+                throw new MalformedCase("{$case->id}: {$id}: this runner pairs `sameAs` steps in detail cases only");
+            }
+            $twinId = $step->sameAs;
+            if (! is_string($twinId)) {
+                throw new MalformedCase("{$case->id}: {$id}: sameAs names no earlier step");
+            }
+            $twin = array_find(array_slice($case->steps, 0, $at), static fn (stdClass $earlier): bool => ($earlier->id ?? null) === $twinId);
+            if (! $twin instanceof stdClass) {
+                throw new MalformedCase("{$case->id}: {$id}: sameAs names no earlier step");
+            }
+            if (property_exists($twin, 'sameAs') || in_array($twinId, $paired, true)) {
+                throw new MalformedCase("{$case->id}: {$id}: sameAs names a twin, or one that already has a twin");
+            }
+            $split = static function (stdClass $step): array {
+                $url = is_string($step->url ?? null) ? $step->url : '';
+                $cut = strcspn($url, '?#');
+                $path = substr($url, 0, $cut);
+                $slash = strrpos($path, '/');
+
+                return $slash === false ? ['', '', substr($url, $cut)] : [substr($path, 0, $slash), substr($path, $slash + 1), substr($url, $cut)];
+            };
+            [$parent, $block, $query] = $split($step);
+            [$twinParent, $twinBlock, $twinQuery] = $split($twin);
+            $activity = str_starts_with($parent, '/_xk/detail/') && str_ends_with($parent, '/activity') && substr_count(substr($parent, strlen('/_xk/detail/')), '/') === 2;
+            $headers = static fn (stdClass $step): mixed => isset($step->headers) ? JsonValue::copy($step->headers) : null;
+            if (($step->method ?? 'GET') !== 'GET' || ($twin->method ?? 'GET') !== 'GET' || ! $activity || $parent !== $twinParent
+                || $block === '' || $twinBlock === '' || $block === $twinBlock || $query !== $twinQuery
+                || ! JsonValue::equal($headers($step), $headers($twin)) || ! ($step->headers ?? null) instanceof stdClass || ($step->headers->{'X-Xitekit'} ?? null) !== '1') {
+                throw new MalformedCase("{$case->id}: {$id}: sameAs in a detail case pairs calls of two blocks of one record with one query");
+            }
+            foreach ([[$step, ['at', 'restart', 'as', 'becomes']], [$twin, ['at', 'restart', 'as']]] as [$pair, $keys]) {
+                foreach ($keys as $key) {
+                    if (property_exists($pair, $key)) {
+                        throw new MalformedCase(sprintf('%s: %s: a pair step with `%s`', $case->id, is_string($pair->id ?? null) ? $pair->id : '?', $key));
+                    }
+                }
+            }
+            if (! is_string($step->id ?? null)) {
+                throw new MalformedCase("{$case->id}: a pair step without an id");
+            }
+            array_push($paired, $twinId, $step->id);
+        }
+
+        return $paired;
     }
 
     /**
