@@ -1,0 +1,156 @@
+{
+  "steps": [
+    {
+      "id": "related",
+      "status": 403
+    },
+    {
+      "id": "internal",
+      "status": 403
+    },
+    {
+      "id": "unknown",
+      "status": 403
+    },
+    {
+      "id": "replacement",
+      "status": 403
+    },
+    {
+      "id": "search-hit",
+      "status": 403
+    },
+    {
+      "id": "search-scope",
+      "status": 403
+    },
+    {
+      "id": "search-miss",
+      "status": 403
+    },
+    {
+      "id": "search-blank",
+      "status": 403
+    },
+    {
+      "id": "search-cleaned",
+      "status": 403
+    },
+    {
+      "id": "search-hidden",
+      "status": 403
+    },
+    {
+      "id": "key-ok",
+      "status": 403
+    },
+    {
+      "id": "key-self",
+      "status": 403
+    },
+    {
+      "id": "key-search",
+      "status": 403
+    },
+    {
+      "id": "key-search-scope",
+      "status": 403
+    },
+    {
+      "id": "key-unknown",
+      "status": 404
+    },
+    {
+      "id": "key-padded",
+      "status": 404
+    },
+    {
+      "id": "key-junk",
+      "status": 404
+    },
+    {
+      "id": "key-dots",
+      "status": 404
+    },
+    {
+      "id": "key-repeated",
+      "status": 404
+    },
+    {
+      "id": "key-bracket",
+      "status": 404
+    },
+    {
+      "id": "key-scope",
+      "status": 404
+    },
+    {
+      "id": "dep-hit",
+      "status": 403
+    },
+    {
+      "id": "dep-missing",
+      "status": 403
+    },
+    {
+      "id": "dep-blank",
+      "status": 403
+    },
+    {
+      "id": "dep-invalid",
+      "status": 403
+    },
+    {
+      "id": "dep-ignored",
+      "status": 403
+    },
+    {
+      "id": "dep-scope",
+      "status": 403
+    },
+    {
+      "id": "dep-readonly",
+      "status": 403
+    },
+    {
+      "id": "dep-hidden",
+      "status": 403
+    },
+    {
+      "id": "dep-hidden-blank",
+      "status": 403
+    },
+    {
+      "id": "dep-scope-only",
+      "status": 403
+    },
+    {
+      "id": "dep-hidden-key",
+      "status": 403
+    },
+    {
+      "id": "dep-hidden-key-stored",
+      "status": 403
+    },
+    {
+      "id": "dep-readonly-missing",
+      "status": 403
+    },
+    {
+      "id": "dep-ignored-hidden",
+      "status": 403
+    },
+    {
+      "id": "values-no-filter",
+      "status": 403
+    },
+    {
+      "id": "key-hidden-field",
+      "status": 403
+    },
+    {
+      "id": "key-unknown-field",
+      "status": 403
+    }
+  ]
+}

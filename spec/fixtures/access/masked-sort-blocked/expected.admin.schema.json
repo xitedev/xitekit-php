@@ -1,0 +1,98 @@
+{
+  "$v": 1,
+  "actions": [],
+  "buttons": {
+    "global": [],
+    "row": [
+      {
+        "key": "archive",
+        "kind": "action",
+        "scope": "row",
+        "title": "Archive"
+      }
+    ]
+  },
+  "columns": [
+    {
+      "format": "id",
+      "name": "id",
+      "sortable": true,
+      "title": "ID",
+      "type": "text"
+    },
+    {
+      "name": "name",
+      "sortable": true,
+      "title": "Name",
+      "type": "text"
+    },
+    {
+      "filterable": true,
+      "format": "phone",
+      "name": "phone",
+      "searchable": true,
+      "sortable": true,
+      "title": "Phone",
+      "type": "text"
+    },
+    {
+      "format": "enum",
+      "name": "status",
+      "title": "Status",
+      "type": "text"
+    },
+    {
+      "filterable": true,
+      "format": "enum",
+      "name": "tier",
+      "sortable": true,
+      "title": "Tier",
+      "type": "text"
+    }
+  ],
+  "endpoint": "/_xk/table/items",
+  "filters": [
+    {
+      "name": "phone",
+      "strategy": "exact",
+      "title": "Phone",
+      "type": "text"
+    },
+    {
+      "name": "tier",
+      "strategy": "exact",
+      "title": "Tier",
+      "type": "text"
+    }
+  ],
+  "id": "items",
+  "kind": "table",
+  "pagination": {
+    "perPage": 25
+  },
+  "search": {
+    "allowlist": [
+      "name",
+      "phone"
+    ],
+    "enabled": true,
+    "fields": [
+      "name",
+      "phone"
+    ],
+    "normalize": {
+      "phone": "digits"
+    }
+  },
+  "selectable": false,
+  "sort": {
+    "allowed": [
+      "id",
+      "name",
+      "phone",
+      "tier"
+    ],
+    "default": "id"
+  },
+  "title": "Items"
+}

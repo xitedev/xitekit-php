@@ -1,14 +1,81 @@
 {
-  "name": "xitedev/xitekit",
-  "description": "PHP backend for xitekit: table/form builder for Laravel + Inertia.",
-  "type": "library",
-  "license": "MIT",
-  "require": {
-    "php": "^8.5"
-  },
-  "autoload": {
-    "psr-4": {
-      "Xite\\Xitekit\\": "src/"
-    }
-  }
+    "name": "xitedev/xitekit",
+    "description": "Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over Inertia, conforming to xitekit-spec.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "xitekit",
+        "laravel",
+        "inertia",
+        "admin",
+        "server-driven-ui"
+    ],
+    "homepage": "https://github.com/xitedev/xitekit-php",
+    "support": {
+        "issues": "https://github.com/xitedev/xitekit-php/issues",
+        "source": "https://github.com/xitedev/xitekit-php",
+        "security": "https://github.com/xitedev/xitekit-php/security/policy"
+    },
+    "require": {
+        "php": "^8.5",
+        "ext-intl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "laravel/framework": "^13.0",
+        "inertiajs/inertia-laravel": "^3.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.16",
+        "laravel/pint": "^1.32",
+        "opis/json-schema": "^2.6",
+        "orchestra/testbench": "^11.4",
+        "pestphp/pest": "^5.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Xite\\Xitekit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Xite\\Xitekit\\Tests\\": "tests/",
+            "Workbench\\App\\": "workbench/app/",
+            "Workbench\\Database\\Factories\\": "workbench/database/factories/",
+            "Workbench\\Database\\Seeders\\": "workbench/database/seeders/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Xite\\Xitekit\\Laravel\\XitekitServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "lint": "pint --test",
+        "fix": "pint",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "check": "bash scripts/check-all.sh",
+        "post-autoload-dump": [
+            "@clear",
+            "@prepare"
+        ],
+        "clear": "@php vendor/bin/testbench package:purge-skeleton --ansi",
+        "prepare": "@php vendor/bin/testbench package:discover --ansi",
+        "build": "@php vendor/bin/testbench workbench:build --ansi",
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@build",
+            "@php vendor/bin/testbench serve --ansi"
+        ]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
 }

@@ -1,0 +1,1054 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/form.schema.json",
+  "title": "Form",
+  "description": "Form schema (§4, §8.6, §8.15). `model` is optional: without it the form creates or submits a standalone payload (auth, profile, filters). Auth and profile pages are ordinary `kind: \"form\"` forms with an optional `preset` (`auth.*`, `profile.*`); there is no separate auth kind. Values for fields the schema does not contain are ignored on fill and save (allowlist, §6a.6).",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "#/$defs/body"
+    },
+    {
+      "if": {
+        "required": [
+          "preset"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/presetRules"
+      }
+    },
+    {
+      "description": "`links` only on `auth.*` preset forms.",
+      "if": {
+        "required": [
+          "links"
+        ]
+      },
+      "then": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "type": "string",
+            "pattern": "^auth\\."
+          }
+        }
+      }
+    },
+    {
+      "description": "D215: `providers` only on an `auth.login` preset form.",
+      "if": {
+        "required": [
+          "providers"
+        ]
+      },
+      "then": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "const": "auth.login"
+          }
+        }
+      }
+    },
+    {
+      "description": "D215: `social` only on, and always on, a `profile.social` preset form, whose endpoint is under `/_xk/profile/` and which re-authenticates with a current-password input or a `code` field.",
+      "if": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "const": "profile.social"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "social"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "pattern": "^/_xk/profile/[a-z0-9-]+(/[a-z0-9-]+)*$"
+          },
+          "fields": {
+            "type": "array",
+            "contains": {
+              "type": "object",
+              "anyOf": [
+                {
+                  "required": [
+                    "inputType",
+                    "autocomplete"
+                  ],
+                  "properties": {
+                    "inputType": {
+                      "const": "password"
+                    },
+                    "autocomplete": {
+                      "const": "current-password"
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "code"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "social"
+          ]
+        }
+      }
+    },
+    {
+      "description": "D76: `twoFactor` only on, and always on, a `profile.twofactor` preset form, whose endpoint is under `/_xk/profile/` and which re-authenticates with a current-password input or a `code` field; a current-password input while two-factor is disabled (no code exists yet).",
+      "if": {
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "preset": {
+            "const": "profile.twofactor"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "twoFactor"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "pattern": "^/_xk/profile/[a-z0-9-]+(/[a-z0-9-]+)*$"
+          },
+          "fields": {
+            "type": "array",
+            "contains": {
+              "type": "object",
+              "anyOf": [
+                {
+                  "required": [
+                    "inputType",
+                    "autocomplete"
+                  ],
+                  "properties": {
+                    "inputType": {
+                      "const": "password"
+                    },
+                    "autocomplete": {
+                      "const": "current-password"
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "code"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            }
+          }
+        },
+        "if": {
+          "required": [
+            "twoFactor"
+          ],
+          "properties": {
+            "twoFactor": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "const": "disabled"
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "fields": {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "inputType",
+                  "autocomplete"
+                ],
+                "properties": {
+                  "inputType": {
+                    "const": "password"
+                  },
+                  "autocomplete": {
+                    "const": "current-password"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "twoFactor"
+          ]
+        }
+      }
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "form"
+    },
+    "preset": {
+      "$ref": "#/$defs/preset"
+    },
+    "links": {
+      "$ref": "#/$defs/authLinks"
+    },
+    "twoFactor": {
+      "$ref": "#/$defs/twoFactorState"
+    },
+    "providers": {
+      "$ref": "#/$defs/authProviders"
+    },
+    "social": {
+      "$ref": "#/$defs/socialState"
+    }
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "body": {
+      "title": "FormBody",
+      "description": "Keys shared by every form, with or without a preset.",
+      "type": "object",
+      "required": [
+        "$v",
+        "kind",
+        "id",
+        "mode",
+        "endpoint",
+        "fields",
+        "values"
+      ],
+      "properties": {
+        "$v": {
+          "$ref": "common.schema.json#/$defs/schemaVersion"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "mode": {
+          "enum": [
+            "modal",
+            "page"
+          ]
+        },
+        "title": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "description": {
+          "$ref": "common.schema.json#/$defs/inlineText"
+        },
+        "endpoint": {
+          "$ref": "common.schema.json#/$defs/endpoint"
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "modal": {
+          "$ref": "common.schema.json#/$defs/modalOptions"
+        },
+        "page": {
+          "$ref": "#/$defs/page"
+        },
+        "values": {
+          "description": "Initial values keyed by field name. Masked fields carry the mask string. Complex types are structured JSON (money, phone, translatable). A password input (`type: \"text\"`, `inputType: \"password\"`, and the `<name>_confirmation` input of a field with `confirmation: true`) is never pre-filled: its value is absent, `\"\"` or null, also when the form is shown again after a failed submit (docs/decisions.md, D20; `check:schema`). Other values may carry the submitted input there; there is no separate old-input bag.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        },
+        "fields": {
+          "description": "Input names MUST be unique within a form: no two fields share a `name`, and a `text` field with `confirmation: true` also owns `<name>_confirmation`, which no other field may use (docs/decisions.md, D28). Values, errors and re-sent input are keyed by name. JSON Schema cannot express this across items; it is a backend and renderer requirement. A renderer that receives a form whose input names repeat renders no input and nothing that can submit (fail closed, D51).",
+          "type": "array",
+          "items": {
+            "$ref": "field.schema.json"
+          }
+        },
+        "rulesClient": {
+          "description": "D84: UX hints per field; the server is the source of truth. Vocabulary (also for a field's own `rules`): `required`, `min:<n>`, `max:<n>`, `between:<n>,<m>` (`n`, `m` safe integers or canonical decimals, `n <= m`; a length in code points for a text input, the value for a number input, the item count for a list value), `email`, `url`, `integer`, `numeric`, with the grammar and the meaning of an empty value in D84. Only `required` may block a submit; other rules only show messages. A renderer ignores an unknown rule, a rule with a malformed parameter and a name that is no visible input of the form (rules of a field hidden by `displayIf` or `visible: false` never apply). A server sends only rules its own validation enforces for that input (never stricter), and never a rule that reveals data (no `in:`, `regex:`, `unique`, `exists`).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z_]+(:.+)?$"
+            }
+          }
+        },
+        "submit": {
+          "$ref": "#/$defs/submit"
+        },
+        "can": {
+          "$ref": "common.schema.json#/$defs/can"
+        },
+        "locked": {
+          "$ref": "common.schema.json#/$defs/lockedState"
+        },
+        "i18n": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "steps": {
+          "description": "D123: wizard steps, in order. Each step lists top-level field names; together they name every top-level field exactly once. The renderer keeps all values in memory (no server state), checks a step before moving on (client rules, D84, and the live `validate` call of D70 per field when it uses live validation) and saves all values with one submit; after a 422 it opens the first step with an error. Not on `auth.*` and `profile.*` presets.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        }
+      }
+    },
+    "preset": {
+      "title": "FormPreset",
+      "description": "Server-side preset for auth and profile pages (§8.6). It only names the default fields, titles and buttons the server started from; the server may add or replace fields. The wire stays `kind: \"form\"`. `auth.twofactor` is the sign-in challenge and `profile.twofactor` the two-factor settings of the signed-in actor (D76). `auth.otp` is the one-time-code step of a phone flow: sign-in by code, finishing a phone sign-up (D109). `profile.social` lists the actor's sign-in providers and links or unlinks them (D215).",
+      "enum": [
+        "auth.login",
+        "auth.register",
+        "auth.forgot",
+        "auth.reset",
+        "auth.verify",
+        "auth.otp",
+        "auth.twofactor",
+        "profile.edit",
+        "profile.password",
+        "profile.twofactor",
+        "profile.social"
+      ]
+    },
+    "presetRules": {
+      "title": "FormPresetRules",
+      "description": "Rules for a form with a `preset`: a page without a model, posting to `/_xk/auth/*` or `/_xk/profile/*`. A failed submit by an Inertia visit answers 303 See Other back to the form page, and the next visit carries the errors in `props.errors` (D20); a JSON client gets 422 (`validation-error.schema.json`). Success is a redirect (`auth.schema.json#/$defs/response`), except on `profile.twofactor`, whose actions are plain-JSON calls answered by `auth.schema.json#/$defs/twoFactorResponse` (D76), and on `profile.social`, answered by `auth.schema.json#/$defs/socialResponse` (D215). Every `password` or `email` text input declares `autocomplete`. No field is required by any preset except the re-authentication field of `profile.twofactor` (D76) and `profile.social` (D215): an `auth.login` without the `remember` checkbox conforms (D31). A rate-limited submit answers like a failed one: 303 with the message under `email` on `auth.*` presets (`phone` on a phone form, `code` on a code page, D109) for an Inertia visit, 429 with `Retry-After` and `{message}` for a JSON client (D26, D27). An `auth.*` form identifies the account by `email` or by `phone` (a `type: \"phone\"` field, D109), never both on `auth.login`, `auth.forgot` or a phone sign-up (an email sign-up may carry a contact phone); a phone sign-up has no password input and a number form no `one-time-code` input; a code page (`auth.otp`, or an `auth.reset` with a `one-time-code` input) carries neither identifier and has a `code` text input with `autocomplete: \"one-time-code\"`; one-time codes (every `one-time-code` input on `auth.*` and `profile.*` forms, and `code` on `auth.otp`) are never echoed. A field the server adds that no dictionary row labels (docs/dashboard.md, \"Field labels\") MUST carry `label` (D29).",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "page"
+        },
+        "model": false,
+        "endpoint": {
+          "type": "string",
+          "pattern": "^/_xk/(auth|profile)(/[a-z0-9-]+)*$"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "if": {
+              "required": [
+                "type",
+                "inputType"
+              ],
+              "properties": {
+                "type": {
+                  "const": "text"
+                },
+                "inputType": {
+                  "enum": [
+                    "password",
+                    "email"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "autocomplete"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "authLinks": {
+      "title": "AuthLinks",
+      "description": "Secondary links of an `auth.*` preset page: `forgot` (\"Forgot password?\", label `auth.login.forgot_link`) and `register` (\"Create an account\", label `auth.login.register_link`). A link that is absent MUST NOT be rendered: that is how a backend switches off registration or password reset. The client never builds these URLs itself. Each is a `navHref` (D21): a same-origin `localHref` or an absolute `https://` URL (an external identity provider); navigation only, never a submit target. Only on `auth.*` presets.",
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "forgot": {
+          "$ref": "common.schema.json#/$defs/navHref"
+        },
+        "register": {
+          "$ref": "common.schema.json#/$defs/navHref"
+        }
+      },
+      "additionalProperties": false
+    },
+    "model": {
+      "title": "FormModel",
+      "description": "The model being edited. The update target is exactly `endpoint + \"/\" + encodeURIComponent(String(model.key))` (D25): `endpoint` never ends with `/` and is never `/`, the client inserts exactly one `/` and never strips, adds or normalizes slashes, and the computed URL MUST match `common.schema.json#/$defs/localHref` (`check:schema` checks it).",
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "label": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "updatedAt": {
+          "description": "Optimistic-lock token returned on save; a mismatch is 409. With `version` present, `version` is the lock (D67).",
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "version": {
+          "$ref": "#/$defs/lockVersion"
+        }
+      },
+      "additionalProperties": false
+    },
+    "page": {
+      "title": "FormPage",
+      "type": "object",
+      "properties": {
+        "redirectAfterSave": {
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "breadcrumbs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/breadcrumb"
+          }
+        },
+        "back": {
+          "description": "Explicit back link of the page: a same-origin `localHref` (D68; was a display link, D46). `null` hides it.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "href"
+              ],
+              "properties": {
+                "href": {
+                  "$ref": "common.schema.json#/$defs/localHref"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confirmDirtyLeave": {
+          "description": "D73: ask before leaving the page while the form (or a modal stacked on it) is dirty: an in-app visit with `ui.state.unsaved_changes`, an unload with the browser's own prompt. Default `true` for a page form (`profile.*` presets included); ignored on an `auth.*` preset, which is never guarded. `false` turns the guard off.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "submit": {
+      "title": "FormSubmit",
+      "type": "object",
+      "properties": {
+        "label": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "method": {
+          "enum": [
+            "post",
+            "put"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "saveRequest": {
+      "title": "FormSaveRequest",
+      "description": "`POST {endpoint}` (create) or `PUT {endpoint}/{key}` (update). The update target is exactly `endpoint + \"/\" + encodeURIComponent(String(model.key))` (D25): the client inserts exactly one `/` and never strips, adds or normalizes slashes, and the computed URL MUST match `common.schema.json#/$defs/localHref`. Unknown, hidden (`visible: false`), readonly and masked values are ignored by the server. A modal or drawer form, and any JSON client, gets 422 with `validation-error.schema.json` on a failed save; a page-mode form submitted by an Inertia visit gets 303 back to its page and the errors in the next visit (D20). `locked`, when the form carried it, is returned unchanged; a token the server cannot resolve fails the save like a failed save (422, or the 303 of D20), never a 409 (D66).",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "locked": {
+          "$ref": "common.schema.json#/$defs/lockedState"
+        },
+        "version": {
+          "$ref": "#/$defs/lockVersion"
+        }
+      },
+      "additionalProperties": false
+    },
+    "saveResponse": {
+      "title": "FormSaveResponse",
+      "description": "JSON answer of a successful save: always with `status` (`created` or `updated`, as the route declares), also for a page form without a preset submitted by a JSON client whose handler only redirects; a bare `{redirect}` is only the answer of the `auth.*` and `profile.*` presets (`auth.schema.json#/$defs/response`, D22, D46). An Inertia visit gets a 303 instead (D20).",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "created",
+            "updated",
+            "submitted"
+          ]
+        },
+        "message": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "model": {
+          "type": "object",
+          "required": [
+            "key",
+            "label"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "common.schema.json#/$defs/key"
+            },
+            "label": {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            "updatedAt": {
+              "$ref": "common.schema.json#/$defs/instant"
+            },
+            "version": {
+              "$ref": "#/$defs/lockVersion"
+            }
+          },
+          "additionalProperties": false
+        },
+        "redirect": {
+          "$ref": "common.schema.json#/$defs/localHref"
+        },
+        "secret": {
+          "title": "CreatedSecret",
+          "description": "D74: a secret created by this save and shown once (an API key, a signing secret). Only in the JSON answer of a modal, drawer or other plain-JSON save, with `Cache-Control: no-store`; never in Inertia props, `xk.notify`, a flash, a redirect, a toast or a log, and never sent again. The renderer shows it once in a dialog with a copy control and `ui.secret.notice`, keeps it only in memory and drops it when the dialog closes (docs/security.md §5).",
+          "type": "object",
+          "required": [
+            "label",
+            "value"
+          ],
+          "properties": {
+            "label": {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "conflictResponse": {
+      "title": "FormConflictResponse",
+      "description": "409: the lock did not match the stored model. `version`, when the model has one, else `updatedAt`, is the current lock token (D67). The response never carries the current values: they would have to pass the same visibility and masking as the form (§6a.6), or a 409 would bypass them. A client reloads the form instead of retrying with this lock.",
+      "type": "object",
+      "required": [
+        "conflict"
+      ],
+      "properties": {
+        "conflict": {
+          "const": true
+        },
+        "message": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "updatedAt": {
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "version": {
+          "$ref": "#/$defs/lockVersion"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resolveRequest": {
+      "title": "FormResolveRequest",
+      "description": "`POST {endpoint}/resolve` (exactly `endpoint + \"/resolve\"`, D25) after a field with dependents changed. `key` (D94): the form's `model.key` when the form edits a stored record, absent otherwise; the server loads the record through the actor's scope and resolves with the load's field rules (order, refusals and the rules without `key` in D70 and D94). Send it only to peers on 0.6.0-alpha.16 or later.",
+      "type": "object",
+      "required": [
+        "values",
+        "changed"
+      ],
+      "properties": {
+        "values": {
+          "type": "object"
+        },
+        "changed": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resolveResponse": {
+      "title": "FormResolveResponse",
+      "description": "Only fields that changed, as full field specs, and value patches (dependent fields cleared).",
+      "type": "object",
+      "required": [
+        "fields",
+        "values"
+      ],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "field.schema.json"
+          }
+        },
+        "values": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "validateRequest": {
+      "title": "FormValidateRequest",
+      "description": "`POST {endpoint}/validate` (exactly `endpoint + \"/validate\"`, D25) for live validation of one field. `key` (D70): the form's `model.key` when the form edits a stored record, absent otherwise; the server loads the record through the actor's scope and validates only what that record's save would write (order, refusals and the rules without `key` in D70). Send it only to peers on 0.6.0-alpha.2 or later.",
+      "type": "object",
+      "required": [
+        "values",
+        "field"
+      ],
+      "properties": {
+        "values": {
+          "type": "object"
+        },
+        "field": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        }
+      },
+      "additionalProperties": false
+    },
+    "validateResponse": {
+      "title": "FormValidateResponse",
+      "description": "Live validation result; an empty object means the field is valid.",
+      "type": "object",
+      "required": [
+        "errors"
+      ],
+      "properties": {
+        "errors": {
+          "anyOf": [
+            {
+              "$ref": "validation-error.schema.json#/$defs/errors"
+            },
+            {
+              "type": "object",
+              "maxProperties": 0
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "generateRequest": {
+      "title": "FormGenerateRequest",
+      "description": "D81: `POST {endpoint}/generate/{name}` (exactly `endpoint + \"/generate/\" + encodeURIComponent(name)`, D25) for a field with `generator`. `values`: the current form values without password inputs and their `_confirmation` twins, masked values, `sensitive` fields, hidden inputs and values held by a D66 `locked` state. `key` (D70): the form's `model.key` when it edits a stored record; without it the server generates as for a new record. Plain JSON with `X-Xitekit: 1` (D24) and CSRF, plus `X-Xitekit-Parent` in a child form (D73); never an Inertia visit.",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "type": "object"
+        },
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        }
+      },
+      "additionalProperties": false
+    },
+    "generateResponse": {
+      "title": "FormGenerateResponse",
+      "description": "D81: answer of `POST {endpoint}/generate/{name}`: `200` with `Cache-Control: no-store` and the generated `value` (plain text, at most the field's `maxLength`; a renderer drops a longer one). Failures: 400 without `X-Xitekit`, 404 when the field or its generator is unknown to this actor and form or the save would not write the field (D70 item 3) or a child-form handle is unresolvable (D73), 403 without the form's save ability, 422 `validation-error` when the generator needs an input it cannot get (keyed by that input, as a save would key it), 429 with `Retry-After` and `errorBody`, 401/419 session.",
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "loadRequest": {
+      "title": "FormLoadRequest",
+      "description": "Query parameters of the modal load `GET {endpoint}?key=&fill[...]` (D59), as the server decodes them. `key`: the record to edit (a row key, a detail page's `model.key`); absent for a form that creates (a global command, or a `keyless` ref, D95). `fill`: prefill values from `formRef.fill` (D58 encoding), filtered by the server's fill allowlist (§6a.6) and never written to masked or read-only fields. The server loads the record through the actor's scope (404 outside it, 403 without the form's ability) and answers 200 with a bare `form.schema.json` (with `model` when `key` was given), 403/404 with an empty body or `errorBody`, 429 with `Retry-After`. An unknown `key` is 404; an unknown fill name is ignored.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "fill": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lockVersion": {
+      "title": "LockVersion",
+      "description": "Opaque optimistic-lock token chosen by the server (D67): when the loaded model has it, it is the lock instead of `updatedAt`. The client returns it unchanged and never parses it. Content-derived tokens are a keyed MAC under a server-only secret; a per-write counter or random value is recommended.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._~-]+$"
+    },
+    "authProviders": {
+      "title": "AuthProviders",
+      "description": "D215: sign-in through an external identity provider on an `auth.login` page: one button per entry, below the form after a divider (`auth.login.or`), in this order. Ids are unique (`check:schema`). A provider the application has not configured is absent. The renderer draws its built-in brand mark for `google` and `telegram` (inline SVG shipped in the renderer, never a remote image), otherwise `icon` or a generic sign-in mark, and renders `href` as a plain link with a full document load (never an Inertia visit) and `rel=\"nofollow\"`. Sent only to renderers pinned on a release with D215 (the form is closed).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/authProvider"
+      }
+    },
+    "authProvider": {
+      "title": "AuthProvider",
+      "description": "D215: one external identity provider of an `auth.login` page.",
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "href"
+      ],
+      "properties": {
+        "id": {
+          "description": "The provider id: `google` and `telegram` have a built-in brand mark; `github`, `microsoft` and `apple` are reserved for later marks.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "description": "The button text and accessible name, plain text (default wording `auth.login.provider`, \"Continue with {provider}\").",
+          "type": "string",
+          "pattern": "\\S",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "href": {
+          "description": "The application's own start endpoint (for example `/auth/google/redirect`), a same-origin `localHref` without a query or fragment and outside `/_xk/`: never the provider's authorization URL. A `GET` whose only effect is storing the sign-in flow record (D215 item 2).",
+          "$ref": "common.schema.json#/$defs/localHref",
+          "type": "string",
+          "pattern": "^(?!/_xk(/|$))[^?#]*$"
+        },
+        "icon": {
+          "description": "A built-in icon for a provider without a brand mark; ignored for `google` and `telegram`.",
+          "$ref": "common.schema.json#/$defs/icon"
+        }
+      },
+      "additionalProperties": false
+    },
+    "socialState": {
+      "title": "SocialState",
+      "description": "D215: the actor's sign-in providers on a `profile.social` form, and the action the server offers now for each (absent, not hidden: an action the policy forbids, such as `unlink` of the last way to sign in or `link` of Telegram without two-factor, is not listed). Each action is a plain-JSON `POST {endpoint}/link|unlink` with `{values, provider}` (the form's re-authentication and the provider id). Answers: `auth.schema.json#/$defs/socialResponse`, always `Cache-Control: no-store`. The identity's subject at the provider, its tokens and its raw claims are never part of this state (closed objects).",
+      "type": "object",
+      "required": [
+        "providers"
+      ],
+      "properties": {
+        "providers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/socialProvider"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "socialProvider": {
+      "title": "SocialProvider",
+      "description": "D215: one provider on a `profile.social` form. `linked` offers at most `unlink` and may show `account` and `linkedAt`; `unlinked` offers at most `link` and shows neither.",
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "status",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "description": "The provider id, as in `authProvider.id`.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "description": "The provider's name, plain text.",
+          "type": "string",
+          "pattern": "\\S",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "enum": [
+            "linked",
+            "unlinked"
+          ]
+        },
+        "account": {
+          "description": "Display text of the linked identity only, as the server chose it (a masked email, a name or `@username`): never the subject id at the provider, a URL or a token (`check:schema` refuses digits only, `://` and a dotted token).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "linkedAt": {
+          "description": "When the identity was linked.",
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": {
+            "enum": [
+              "link",
+              "unlink"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "unlinked"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "const": "link"
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "account"
+              ]
+            },
+            {
+              "required": [
+                "linkedAt"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "const": "unlink"
+            }
+          }
+        }
+      }
+    },
+    "twoFactorState": {
+      "title": "TwoFactorState",
+      "description": "D76: the actor's two-factor state on a `profile.twofactor` form, and the actions the server offers now (absent, not hidden: an action the policy forbids, such as `disable` for an actor who must use two-factor, is not listed). `disabled` offers only `enable`; `enabled` offers `disable` and `regenerate`, either or both or neither. Each action is a plain-JSON `POST {endpoint}/enable|disable|recovery-codes` with the form's `{values}` (re-authentication); `enable` is followed by `POST {endpoint}/confirm` with `{values: {code}}`. Answers: `auth.schema.json#/$defs/twoFactorResponse`, always `Cache-Control: no-store`. The TOTP secret, a pending setup and recovery codes are never part of this state.",
+      "type": "object",
+      "required": [
+        "status",
+        "actions"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "disabled",
+            "enabled"
+          ]
+        },
+        "actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 2,
+          "items": {
+            "enum": [
+              "enable",
+              "disable",
+              "regenerate"
+            ]
+          }
+        },
+        "recoveryCodesLeft": {
+          "description": "Unused recovery codes, only when `enabled`. A renderer MAY warn when it is low (`auth.profile.twofactor.recovery_low` at 3 or fewer).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "disabled"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "const": "enable"
+            }
+          }
+        },
+        "not": {
+          "required": [
+            "recoveryCodesLeft"
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "disable",
+                "regenerate"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "step": {
+      "title": "FormStep",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          ]
+        },
+        "description": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/$defs/plainText"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

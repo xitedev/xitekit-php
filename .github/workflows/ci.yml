@@ -1,44 +1,57 @@
 name: CI
 
+# Runs on the project's self-hosted runners (docs/ci.md), only when a maintainer starts it
+# (Actions → CI → Run workflow): pushes and pull requests trigger nothing, so no fork code ever
+# reaches the runner. `scripts/check-all.sh` (the same commands) is what every change runs
+# locally. No secrets, read-only token, actions pinned by full commit SHA, the container image
+# pinned by digest, a timeout on every job.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
-    name: empty-pass
-    runs-on: ubuntu-latest
+  check:
+    name: check-all (PHP 8.5)
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: php:8.5-cli@sha256:e33c9c494e41d56e18c4e9609b98dbdeac68682916cd7d2917582492a6e15618
+    timeout-minutes: 40
     steps:
-      - name: Empty pass
-        run: echo "ok"
-
-  license-check:
-    name: license-check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify MIT LICENSE
-        run: |
-          set -euo pipefail
-          test -f LICENSE
-          grep -q "MIT License" LICENSE
-          grep -q "Copyright (c) 2026 xitedev" LICENSE
-
-  gitleaks:
-    name: gitleaks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      # Before checkout: without git in the image, checkout downloads a tarball with no history.
+      - name: git
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - name: Run gitleaks
+      - name: System libraries and PHP extensions
         run: |
           set -euo pipefail
-          VER=8.28.0
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VER}/gitleaks_${VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
-          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          /tmp/gitleaks detect --source . --verbose --redact --exit-code 1
+          apt-get update
+          apt-get install -y --no-install-recommends unzip ripgrep libicu-dev libzip-dev libpq-dev
+          docker-php-ext-install -j"$(nproc)" intl zip bcmath pdo_pgsql pdo_mysql
+      - name: Composer
+        run: |
+          set -euo pipefail
+          base=https://getcomposer.org/download/2.8.12
+          php -r "copy('$base/composer.phar', '/tmp/composer.phar'); copy('$base/composer.phar.sha256sum', '/tmp/composer.phar.sha256sum');"
+          (cd /tmp && sha256sum -c composer.phar.sha256sum)
+          install -m 0755 /tmp/composer.phar /usr/local/bin/composer
+          composer install --no-interaction --no-progress
+      - name: gitleaks 8.28.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
+      - name: check-all
+        run: |
+          # The job container is thrown away after the run, so its global git config is too.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/check-all.sh

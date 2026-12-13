@@ -1,0 +1,391 @@
+{
+  "steps": [
+    {
+      "file": {
+        "kind": "png"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "media-png",
+      "status": 200
+    },
+    {
+      "file": {
+        "kind": "svg-script"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Disposition": "attachment; filename=\"logo.svg\"",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/svg+xml",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "media-svg",
+      "status": 200
+    },
+    {
+      "file": {
+        "kind": "html"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Disposition": "attachment; filename=\"notes.html\"",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "text/html",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "media-html",
+      "status": 200
+    },
+    {
+      "file": {
+        "kind": "text"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Disposition": "attachment; filename=\"readme.txt\"",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "text/plain",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "media-text",
+      "status": 200
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "media-other-team",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "media-unknown",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "head-png",
+      "status": 200
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "head-other-team",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "head-unknown",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-unknown",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 7,
+          "start": 0
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-png",
+      "statusIn": [
+        200,
+        206
+      ]
+    },
+    {
+      "file": {
+        "kind": "svg-script",
+        "range": {
+          "end": 19,
+          "start": 10
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Disposition": "attachment; filename=\"logo.svg\"",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/svg+xml",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-svg",
+      "statusIn": [
+        200,
+        206
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 1009,
+          "start": 1000
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-past-png",
+      "statusIn": [
+        200,
+        416
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-past-other-team",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-past-unknown",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 1000,
+          "start": 60
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-tail-png",
+      "statusIn": [
+        200,
+        206
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-tail-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 0,
+          "start": 9
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-reversed-png",
+      "statusIn": [
+        200,
+        416
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-reversed-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 69,
+          "start": 60
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-suffix-png",
+      "statusIn": [
+        200,
+        206
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-suffix-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png",
+        "range": {
+          "end": 69,
+          "start": 60
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-open-png",
+      "statusIn": [
+        200,
+        206
+      ]
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-open-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Range": null,
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-multi-png",
+      "status": 200
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-multi-other-team",
+      "status": 404
+    },
+    {
+      "file": {
+        "kind": "png"
+      },
+      "headers": {
+        "Access-Control-Allow-Origin": null,
+        "Cache-Control": "no-store",
+        "Content-Range": null,
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Type": "image/png",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "ETag": null,
+        "Last-Modified": null,
+        "X-Content-Type-Options": "nosniff"
+      },
+      "id": "range-if-range-png",
+      "status": 200
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-if-range-other-team",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "anonymous-png",
+      "status": 404
+    },
+    {
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Range": null
+      },
+      "id": "range-anonymous",
+      "status": 404
+    }
+  ]
+}

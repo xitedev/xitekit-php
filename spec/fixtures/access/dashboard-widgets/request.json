@@ -1,0 +1,277 @@
+{
+  "steps": [
+    {
+      "id": "page",
+      "method": "GET",
+      "url": "/dashboard"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "widget",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/recent-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "widget-query",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/recent-items?page=2&sort=name"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "widget-unknown",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/unknown"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "widget-no-header",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/recent-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "stat",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/open-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "stat-refresh",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/open-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "stat-no-header",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/open-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "chart",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-status"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "chart-refresh",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-status"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "chart-no-header",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-status"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "coded",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/coded-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "coded-no-header",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/coded-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "currency",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-currency"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "currency-no-header",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-currency"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "invite-form",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form/10"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "invite-form-other-team",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form/20"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "invite-form-unknown-team",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form/99"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "invite-form-other-team-no-header",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form/20"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "invite-form-ownerless",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form"
+    },
+    {
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "invite-form-no-header",
+      "method": "GET",
+      "url": "/_xk/form/admin.invitations.form/10"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "unknown-form",
+      "method": "GET",
+      "url": "/_xk/form/admin.unknown.form"
+    },
+    {
+      "body": {
+        "keys": [
+          2,
+          1
+        ],
+        "op": "order"
+      },
+      "id": "widget-reorder-absent",
+      "method": "POST",
+      "url": "/_xk/table/admin.dashboard.recent-items/reorder"
+    },
+    {
+      "becomes": "moved",
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "chart-moved",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-status"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "stat-moved",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/open-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "coded-moved",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/coded-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "currency-moved",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-currency"
+    },
+    {
+      "becomes": "blind",
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "chart-blind",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-status"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "stat-blind",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/open-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "coded-blind",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/coded-items"
+    },
+    {
+      "headers": {
+        "Accept": "application/json",
+        "X-Xitekit": "1"
+      },
+      "id": "currency-blind",
+      "method": "GET",
+      "url": "/_xk/dashboard/admin.dashboard/widgets/items-by-currency"
+    }
+  ]
+}

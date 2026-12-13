@@ -1,10 +1,16 @@
 /vendor
 composer.lock
+/.phpunit.cache
 .phpunit.result.cache
+/.phpstan.cache
 .php-cs-fixer.cache
+/workbench/bootstrap/cache/*
+!/workbench/bootstrap/cache/.gitkeep
+/workbench/storage/*
 .DS_Store
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.sqlite

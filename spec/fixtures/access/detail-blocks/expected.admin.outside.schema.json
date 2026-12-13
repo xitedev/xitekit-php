@@ -1,0 +1,246 @@
+{
+  "$v": 1,
+  "blocks": [
+    {
+      "id": "facts",
+      "items": [
+        {
+          "label": "Status",
+          "name": "status",
+          "value": {
+            "v": "draft"
+          }
+        },
+        {
+          "label": "Phone",
+          "name": "phone",
+          "value": {
+            "v": "+12025550188"
+          }
+        },
+        {
+          "label": "Internal code",
+          "name": "internal_code",
+          "value": {
+            "v": "AC-003"
+          }
+        },
+        {
+          "label": "Contact",
+          "name": "contact",
+          "value": {
+            "format": "phone",
+            "formatted": "+1 202 555 0188",
+            "v": {
+              "country": "US",
+              "number": "+12025550188"
+            }
+          }
+        }
+      ],
+      "title": "Facts",
+      "type": "fields"
+    },
+    {
+      "id": "costs",
+      "items": [
+        {
+          "label": "Cost",
+          "name": "cost_amount",
+          "value": {
+            "v": "5.25"
+          }
+        },
+        {
+          "label": "Price",
+          "name": "cost",
+          "value": {
+            "format": "money",
+            "formatted": "$5.25",
+            "v": {
+              "amount": "5.25",
+              "currency": "USD"
+            }
+          }
+        }
+      ],
+      "title": "Costs",
+      "type": "fields"
+    },
+    {
+      "id": "timeline",
+      "items": [
+        {
+          "label": "Updated",
+          "name": "updated",
+          "value": {
+            "format": "datetime",
+            "v": "2026-12-01T09:00:00Z"
+          }
+        },
+        {
+          "label": "Due",
+          "name": "due",
+          "value": {
+            "format": "date",
+            "v": "2026-12-20"
+          }
+        },
+        {
+          "label": "Weight",
+          "name": "weight",
+          "value": {
+            "format": "number",
+            "v": "3.5"
+          }
+        }
+      ],
+      "title": "Timeline",
+      "type": "fields"
+    },
+    {
+      "id": "details",
+      "items": [
+        {
+          "label": "Share",
+          "name": "share",
+          "value": {
+            "format": "percent",
+            "v": "0.25"
+          }
+        },
+        {
+          "label": "Opens",
+          "name": "opens",
+          "value": {
+            "format": "time",
+            "v": "07:05"
+          }
+        },
+        {
+          "label": "Active",
+          "name": "active",
+          "value": {
+            "format": "boolean",
+            "v": true
+          }
+        },
+        {
+          "label": "Email",
+          "name": "contact_email",
+          "value": {
+            "format": "email",
+            "v": "gamma@example.com"
+          }
+        },
+        {
+          "label": "Reference",
+          "name": "ref",
+          "value": {
+            "format": "uuid",
+            "v": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+          }
+        },
+        {
+          "label": "Serial",
+          "name": "serial",
+          "value": {
+            "format": "id",
+            "v": 3000
+          }
+        },
+        {
+          "label": "Kind",
+          "name": "kind",
+          "value": {
+            "format": "enum",
+            "text": "Kit",
+            "v": "kit"
+          }
+        },
+        {
+          "label": "Tier",
+          "name": "tier",
+          "value": {
+            "format": "enum",
+            "text": "Gold",
+            "v": 3
+          }
+        }
+      ],
+      "title": "Details",
+      "type": "fields"
+    },
+    {
+      "id": "audit",
+      "items": [
+        {
+          "label": "Name",
+          "name": "name",
+          "value": {
+            "v": "Gamma Tool"
+          }
+        }
+      ],
+      "title": "Audit",
+      "type": "fields"
+    },
+    {
+      "id": "files",
+      "items": [
+        {
+          "id": 2,
+          "mime": "image/png",
+          "name": "gamma.png",
+          "url": "/media/2"
+        }
+      ],
+      "title": "Files",
+      "type": "media"
+    },
+    {
+      "component": "ItemCard",
+      "id": "card",
+      "props": {
+        "code": "AC-003",
+        "name": "Gamma Tool",
+        "phone": "+12025550188"
+      },
+      "title": "Card",
+      "type": "component"
+    }
+  ],
+  "endpoint": "/_xk/items/3",
+  "id": "admin.items.show",
+  "kind": "detail",
+  "meta": [
+    {
+      "label": "Opened",
+      "name": "opened",
+      "value": {
+        "format": "datetime",
+        "v": "2026-12-01T09:00:00Z"
+      }
+    },
+    {
+      "label": "List price",
+      "name": "price",
+      "value": {
+        "format": "money",
+        "formatted": "$5.25",
+        "v": {
+          "amount": "5.25",
+          "currency": "USD"
+        }
+      }
+    }
+  ],
+  "model": {
+    "key": 3
+  },
+  "status": {
+    "color": "warning",
+    "text": "draft"
+  },
+  "title": "Gamma Tool"
+}

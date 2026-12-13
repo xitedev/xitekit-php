@@ -1,0 +1,195 @@
+{
+  "steps": [
+    {
+      "id": "list",
+      "method": "GET",
+      "url": "/items?sort=id"
+    },
+    {
+      "body": {
+        "rowKey": 2
+      },
+      "id": "publish-published",
+      "method": "POST",
+      "url": "/_xk/table/items/buttons/publish"
+    },
+    {
+      "body": {
+        "rowKey": 3
+      },
+      "id": "publish-foreign",
+      "method": "POST",
+      "url": "/_xk/table/items/buttons/publish"
+    },
+    {
+      "body": {
+        "op": "all"
+      },
+      "id": "select-all",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "body": {
+        "background": false,
+        "fields": {}
+      },
+      "id": "run",
+      "method": "POST",
+      "url": "/_xk/table/items/actions/publish-selected"
+    },
+    {
+      "id": "run-poll",
+      "method": "GET",
+      "url": "/_xk/table/items/actions/runs/{{run}}"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.run.{{run}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "id": "run-poll-unknown",
+      "method": "GET",
+      "url": "/_xk/table/items/actions/runs/never-issued-run-0000000000000000"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.run.never-issued-run-0000000000000000",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-unknown",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "as": "peer",
+      "body": {
+        "op": "all"
+      },
+      "id": "peer-select-all",
+      "method": "POST",
+      "url": "/_xk/table/items/selection"
+    },
+    {
+      "as": "peer",
+      "body": {
+        "background": false,
+        "fields": {}
+      },
+      "id": "peer-run",
+      "method": "POST",
+      "url": "/_xk/table/items/actions/publish-selected"
+    },
+    {
+      "id": "run-poll-peer",
+      "method": "GET",
+      "url": "/_xk/table/items/actions/runs/{{peerRun}}"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.run.{{peerRun}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-peer",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "as": "peer",
+      "body": {
+        "channel_name": "private-xk.run.{{peerRun}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "peer-channel-own",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "id": "run-poll-new-session",
+      "method": "GET",
+      "restart": true,
+      "url": "/_xk/table/items/actions/runs/{{run}}"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.run.{{run}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-new-session",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.nope",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-other-name",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "body": {
+        "channel_name": "presence-xk.run.{{run}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-presence",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "body": {
+        "channel_name": "xk.run.{{run}}",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-public",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    },
+    {
+      "body": {
+        "channel_name": "private-xk.run.{{run}}.x",
+        "socket_id": "1234.5678"
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "id": "run-channel-suffix",
+      "method": "POST",
+      "url": "/broadcasting/auth"
+    }
+  ],
+  "vars": {
+    "peerRun": "never-issued-run-0000000000000000",
+    "run": "never-issued-run-0000000000000000"
+  }
+}

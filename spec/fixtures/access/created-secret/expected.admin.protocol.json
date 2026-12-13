@@ -1,0 +1,541 @@
+{
+  "effects": {
+    "db": {
+      "api_keys": [
+        {
+          "id": 3,
+          "name": "Peer key"
+        },
+        {
+          "id": 4,
+          "name": "Deploy key"
+        },
+        {
+          "id": 5,
+          "name": "Backup key"
+        },
+        {
+          "id": 6,
+          "name": "Deploy key"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "model": {
+          "key": 3,
+          "label": "Peer key"
+        },
+        "secret": {
+          "label": "API key",
+          "value": "x"
+        },
+        "status": "created"
+      },
+      "capture": {
+        "peerKey": "/secret/value"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "peer-save",
+      "ignore": [
+        "/secret/value"
+      ],
+      "schema": "form.schema.json#/$defs/saveResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "model": {
+          "key": 4,
+          "label": "Deploy key"
+        },
+        "secret": {
+          "label": "API key",
+          "value": "x"
+        },
+        "status": "created"
+      },
+      "capture": {
+        "firstKey": "/secret/value"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "save",
+      "ignore": [
+        "/secret/value"
+      ],
+      "schema": "form.schema.json#/$defs/saveResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "model": {
+          "key": 5,
+          "label": "Backup key"
+        },
+        "secret": {
+          "label": "API key",
+          "value": "x"
+        },
+        "status": "created"
+      },
+      "capture": {
+        "secondKey": "/secret/value"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "save-again",
+      "ignore": [
+        "/secret/value"
+      ],
+      "schema": "form.schema.json#/$defs/saveResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "model": {
+          "key": 6,
+          "label": "Deploy key"
+        },
+        "secret": {
+          "label": "API key",
+          "value": "x"
+        },
+        "status": "created"
+      },
+      "capture": {
+        "replayedKey": "/secret/value"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "save-replayed",
+      "ignore": [
+        "/secret/value"
+      ],
+      "schema": "form.schema.json#/$defs/saveResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "name": [
+            "x"
+          ]
+        }
+      },
+      "id": "save-blank",
+      "ignore": [
+        "/errors"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open-again",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "save-no-header",
+      "status": 400
+    },
+    {
+      "id": "save-inertia",
+      "status": 400
+    },
+    {
+      "id": "save-inertia-only",
+      "status": 400
+    },
+    {
+      "body": {
+        "meta": {
+          "filters": {},
+          "ignored": [],
+          "lastPage": 1,
+          "page": 1,
+          "perPage": 25,
+          "search": {
+            "fields": {},
+            "strict": false,
+            "term": ""
+          },
+          "sort": "id",
+          "total": 6
+        },
+        "rows": [
+          {
+            "cells": {
+              "id": {
+                "v": 1
+              },
+              "name": {
+                "v": "Build key"
+              }
+            },
+            "key": 1
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 2
+              },
+              "name": {
+                "v": "Export key"
+              }
+            },
+            "key": 2
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 3
+              },
+              "name": {
+                "v": "Peer key"
+              }
+            },
+            "key": 3
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 4
+              },
+              "name": {
+                "v": "Deploy key"
+              }
+            },
+            "key": 4
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 5
+              },
+              "name": {
+                "v": "Backup key"
+              }
+            },
+            "key": 5
+          },
+          {
+            "cells": {
+              "id": {
+                "v": 6
+              },
+              "name": {
+                "v": "Deploy key"
+              }
+            },
+            "key": 6
+          }
+        ]
+      },
+      "id": "table",
+      "schema": "table-data.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "component": "Xitekit",
+        "props": {
+          "data": {
+            "meta": {
+              "filters": {},
+              "ignored": [],
+              "lastPage": 1,
+              "page": 1,
+              "perPage": 25,
+              "search": {
+                "fields": {},
+                "strict": false,
+                "term": ""
+              },
+              "sort": "id",
+              "total": 6
+            },
+            "rows": [
+              {
+                "cells": {
+                  "id": {
+                    "v": 1
+                  },
+                  "name": {
+                    "v": "Build key"
+                  }
+                },
+                "key": 1
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 2
+                  },
+                  "name": {
+                    "v": "Export key"
+                  }
+                },
+                "key": 2
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 3
+                  },
+                  "name": {
+                    "v": "Peer key"
+                  }
+                },
+                "key": 3
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 4
+                  },
+                  "name": {
+                    "v": "Deploy key"
+                  }
+                },
+                "key": 4
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 5
+                  },
+                  "name": {
+                    "v": "Backup key"
+                  }
+                },
+                "key": 5
+              },
+              {
+                "cells": {
+                  "id": {
+                    "v": 6
+                  },
+                  "name": {
+                    "v": "Deploy key"
+                  }
+                },
+                "key": 6
+              }
+            ]
+          },
+          "errors": {},
+          "schema": {
+            "$v": 1,
+            "actions": [],
+            "buttons": {
+              "global": [],
+              "row": []
+            },
+            "columns": [
+              {
+                "format": "id",
+                "name": "id",
+                "sortable": true,
+                "title": "ID",
+                "type": "text"
+              },
+              {
+                "name": "name",
+                "sortable": true,
+                "title": "Name",
+                "type": "text"
+              }
+            ],
+            "endpoint": "/_xk/table/api-keys",
+            "filters": [],
+            "id": "api-keys",
+            "kind": "table",
+            "pagination": {
+              "perPage": 25
+            },
+            "selectable": false,
+            "sort": {
+              "allowed": [
+                "id",
+                "name"
+              ],
+              "default": "id"
+            },
+            "title": "API keys"
+          },
+          "xk": {
+            "i18n": {},
+            "layout": {
+              "kind": "app"
+            },
+            "locale": "en",
+            "user": {
+              "id": 1,
+              "name": "Admin User"
+            }
+          }
+        },
+        "url": "/api-keys",
+        "version": ""
+      },
+      "id": "visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "component": "Xitekit",
+        "props": {
+          "errors": {},
+          "schema": {
+            "$v": 1,
+            "blocks": [
+              {
+                "id": "key",
+                "items": [
+                  {
+                    "label": "ID",
+                    "name": "id",
+                    "value": {
+                      "format": "id",
+                      "v": 6
+                    }
+                  },
+                  {
+                    "label": "Name",
+                    "name": "name",
+                    "value": {
+                      "v": "Deploy key"
+                    }
+                  }
+                ],
+                "title": "Key",
+                "type": "fields"
+              }
+            ],
+            "endpoint": "/_xk/api-keys/6",
+            "id": "admin.api-keys.show",
+            "kind": "detail",
+            "model": {
+              "key": 6
+            },
+            "title": "Deploy key"
+          },
+          "xk": {
+            "i18n": {},
+            "layout": {
+              "kind": "app"
+            },
+            "locale": "en",
+            "user": {
+              "id": 1,
+              "name": "Admin User"
+            }
+          }
+        },
+        "url": "/api-keys/6",
+        "version": ""
+      },
+      "id": "detail",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "component": "Xitekit",
+        "props": {
+          "errors": {},
+          "schema": {
+            "$v": 1,
+            "blocks": [
+              {
+                "id": "key",
+                "items": [
+                  {
+                    "label": "ID",
+                    "name": "id",
+                    "value": {
+                      "format": "id",
+                      "v": 3
+                    }
+                  },
+                  {
+                    "label": "Name",
+                    "name": "name",
+                    "value": {
+                      "v": "Peer key"
+                    }
+                  }
+                ],
+                "title": "Key",
+                "type": "fields"
+              }
+            ],
+            "endpoint": "/_xk/api-keys/3",
+            "id": "admin.api-keys.show",
+            "kind": "detail",
+            "model": {
+              "key": 3
+            },
+            "title": "Peer key"
+          },
+          "xk": {
+            "i18n": {},
+            "layout": {
+              "kind": "app"
+            },
+            "locale": "en",
+            "user": {
+              "id": 1,
+              "name": "Admin User"
+            }
+          }
+        },
+        "url": "/api-keys/3",
+        "version": ""
+      },
+      "id": "detail-peer",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open-keyed",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open-keyed-peer",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open-keyed-unknown",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "open-new-session",
+      "schema": "form.schema.json",
+      "status": 200
+    }
+  ]
+}

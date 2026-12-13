@@ -1,0 +1,17 @@
+laravel: '@testbench'
+
+providers:
+  - Xite\Xitekit\Laravel\XitekitServiceProvider
+
+workbench:
+  start: '/'
+  install: true
+  discovers:
+    web: false
+    api: false
+    commands: false
+    components: false
+    views: false
+  build: []
+  assets: []
+  sync: []

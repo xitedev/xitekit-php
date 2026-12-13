@@ -1,0 +1,375 @@
+{
+  "effects": {
+    "db": {
+      "users": [
+        {
+          "email": "member@example.com",
+          "id": 3,
+          "name": "Member User"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "document": true,
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "login-document",
+      "status": 200
+    },
+    {
+      "id": "reset-known-inertia",
+      "location": "/reset-password",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/email"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "reset-known-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "reset-unknown-inertia",
+      "location": "/reset-password",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/email"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "reset-unknown-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "This password reset link is invalid or has expired."
+          ]
+        }
+      },
+      "id": "reset-known",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "This password reset link is invalid or has expired."
+          ]
+        }
+      },
+      "id": "reset-unknown",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "id": "login-known-inertia",
+      "location": "/login",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/email"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "login-known-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "login-unknown-inertia",
+      "location": "/login",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/email"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "login-unknown-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-known",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-unknown",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "id": "forgot-known-inertia",
+      "location": "/forgot-password",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/xk/notify/0"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "forgot-known-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "forgot-unknown-inertia",
+      "location": "/forgot-password",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/xk/notify/0"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "forgot-unknown-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "forgot-no-csrf",
+      "status": 419
+    },
+    {
+      "id": "forgot-wrong-csrf",
+      "status": 419
+    },
+    {
+      "body": {
+        "message": "If an account exists for this email, we have sent a password reset link.",
+        "redirect": "/forgot-password"
+      },
+      "id": "forgot-known",
+      "schema": "auth.schema.json#/$defs/response",
+      "status": 200
+    },
+    {
+      "body": {
+        "message": "If an account exists for this email, we have sent a password reset link.",
+        "redirect": "/forgot-password"
+      },
+      "id": "forgot-unknown",
+      "schema": "auth.schema.json#/$defs/response",
+      "status": 200
+    },
+    {
+      "id": "register-known-inertia",
+      "location": "/login",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/xk/notify/0"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "register-known-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "register-unknown-inertia",
+      "location": "/login",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/xk/notify/0"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "register-unknown-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "message": "Check your email to finish creating your account.",
+        "redirect": "/login"
+      },
+      "id": "register-known",
+      "schema": "auth.schema.json#/$defs/response",
+      "status": 200
+    },
+    {
+      "body": {
+        "message": "Check your email to finish creating your account.",
+        "redirect": "/login"
+      },
+      "id": "register-unknown",
+      "schema": "auth.schema.json#/$defs/response",
+      "status": 200
+    },
+    {
+      "id": "register-mismatch-known-inertia",
+      "location": "/register",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/password"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "register-mismatch-known-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "register-mismatch-unknown-inertia",
+      "location": "/register",
+      "status": 303
+    },
+    {
+      "has": [
+        "/props/errors/password"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "register-mismatch-unknown-inertia-visit",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "password": [
+            "New password confirmation does not match."
+          ]
+        }
+      },
+      "id": "register-mismatch-known",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "password": [
+            "New password confirmation does not match."
+          ]
+        }
+      },
+      "id": "register-mismatch-unknown",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "id": "home-after-register",
+      "location": "/login",
+      "status": 302
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-attempted-password",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-signup-password",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-new-account-inertia-signup",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "email": [
+            "These credentials do not match our records."
+          ]
+        }
+      },
+      "id": "login-new-account",
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "redirect": "/dashboard"
+      },
+      "id": "login-own-password",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "bodyValues": {
+        "/clearHistory": true,
+        "/encryptHistory": true
+      },
+      "id": "home-after-login",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "home-old-jar",
+      "location": "/login",
+      "status": 302
+    }
+  ]
+}

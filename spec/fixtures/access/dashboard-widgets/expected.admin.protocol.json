@@ -1,0 +1,565 @@
+{
+  "steps": [
+    {
+      "bodyFile": "expected.admin.schema.json",
+      "id": "page",
+      "schema": "dashboard.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "data": {
+          "meta": {
+            "filters": {},
+            "ignored": [],
+            "lastPage": 2,
+            "page": 1,
+            "perPage": 5,
+            "search": {
+              "fields": {},
+              "strict": false,
+              "term": ""
+            },
+            "sort": "-id",
+            "total": 7
+          },
+          "rows": [
+            {
+              "cells": {
+                "id": {
+                  "v": 7
+                },
+                "name": {
+                  "v": "Theta Rig"
+                }
+              },
+              "key": 7
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 6
+                },
+                "name": {
+                  "v": "Zeta Set"
+                }
+              },
+              "key": 6
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 5
+                },
+                "name": {
+                  "v": "Epsilon Kit"
+                }
+              },
+              "key": 5
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 4
+                },
+                "name": {
+                  "v": "Delta Part"
+                }
+              },
+              "key": 4
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 3
+                },
+                "name": {
+                  "v": "Gamma Tool"
+                }
+              },
+              "key": 3
+            }
+          ]
+        },
+        "table": {
+          "$v": 1,
+          "actions": [],
+          "buttons": {
+            "global": [],
+            "row": []
+          },
+          "columns": [
+            {
+              "format": "id",
+              "name": "id",
+              "sortable": true,
+              "title": "ID",
+              "type": "text"
+            },
+            {
+              "name": "name",
+              "sortable": true,
+              "title": "Name",
+              "type": "text"
+            }
+          ],
+          "endpoint": "/_xk/table/admin.dashboard.recent-items",
+          "filters": [],
+          "id": "admin.dashboard.recent-items",
+          "kind": "table",
+          "pagination": {
+            "perPage": 5
+          },
+          "selectable": false,
+          "sort": {
+            "allowed": [
+              "id",
+              "name"
+            ],
+            "default": "-id"
+          },
+          "title": "Recent items"
+        }
+      },
+      "id": "widget",
+      "schema": "dashboard.schema.json#/$defs/tableWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "data": {
+          "meta": {
+            "filters": {},
+            "ignored": [
+              {
+                "param": "page",
+                "reason": "disabled",
+                "value": "2"
+              },
+              {
+                "param": "sort",
+                "reason": "disabled",
+                "value": "name"
+              }
+            ],
+            "lastPage": 2,
+            "page": 1,
+            "perPage": 5,
+            "search": {
+              "fields": {},
+              "strict": false,
+              "term": ""
+            },
+            "sort": "-id",
+            "total": 7
+          },
+          "rows": [
+            {
+              "cells": {
+                "id": {
+                  "v": 7
+                },
+                "name": {
+                  "v": "Theta Rig"
+                }
+              },
+              "key": 7
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 6
+                },
+                "name": {
+                  "v": "Zeta Set"
+                }
+              },
+              "key": 6
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 5
+                },
+                "name": {
+                  "v": "Epsilon Kit"
+                }
+              },
+              "key": 5
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 4
+                },
+                "name": {
+                  "v": "Delta Part"
+                }
+              },
+              "key": 4
+            },
+            {
+              "cells": {
+                "id": {
+                  "v": 3
+                },
+                "name": {
+                  "v": "Gamma Tool"
+                }
+              },
+              "key": 3
+            }
+          ]
+        },
+        "table": {
+          "$v": 1,
+          "actions": [],
+          "buttons": {
+            "global": [],
+            "row": []
+          },
+          "columns": [
+            {
+              "format": "id",
+              "name": "id",
+              "sortable": true,
+              "title": "ID",
+              "type": "text"
+            },
+            {
+              "name": "name",
+              "sortable": true,
+              "title": "Name",
+              "type": "text"
+            }
+          ],
+          "endpoint": "/_xk/table/admin.dashboard.recent-items",
+          "filters": [],
+          "id": "admin.dashboard.recent-items",
+          "kind": "table",
+          "pagination": {
+            "perPage": 5
+          },
+          "selectable": false,
+          "sort": {
+            "allowed": [
+              "id",
+              "name"
+            ],
+            "default": "-id"
+          },
+          "title": "Recent items"
+        }
+      },
+      "id": "widget-query",
+      "schema": "dashboard.schema.json#/$defs/tableWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "widget-unknown",
+      "status": 404
+    },
+    {
+      "id": "widget-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "value": 4
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 4
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-refresh",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "stat-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "labels": [
+          "draft",
+          "published",
+          "archived"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              4,
+              1,
+              2
+            ]
+          }
+        ]
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "chart",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "labels": [
+          "draft",
+          "published",
+          "archived"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              4,
+              1,
+              2
+            ]
+          }
+        ]
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "chart-refresh",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "chart-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "value": 3
+      },
+      "id": "coded",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "coded-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "labels": [
+          "USD",
+          "EUR",
+          "JPY"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              4,
+              2,
+              1
+            ]
+          }
+        ]
+      },
+      "id": "currency",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "currency-no-header",
+      "status": 400
+    },
+    {
+      "body": {
+        "$v": 1,
+        "can": {
+          "save": true
+        },
+        "endpoint": "/_xk/form/admin.invitations.form/10",
+        "fields": [
+          {
+            "autocomplete": "email",
+            "inputType": "email",
+            "label": "Email",
+            "name": "email",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "id": "admin.invitations.form",
+        "kind": "form",
+        "mode": "modal",
+        "submit": {
+          "label": "Invite",
+          "method": "post"
+        },
+        "title": "Invite member",
+        "values": {}
+      },
+      "id": "invite-form",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "$v": 1,
+        "can": {
+          "save": true
+        },
+        "endpoint": "/_xk/form/admin.invitations.form/20",
+        "fields": [
+          {
+            "autocomplete": "email",
+            "inputType": "email",
+            "label": "Email",
+            "name": "email",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "id": "admin.invitations.form",
+        "kind": "form",
+        "mode": "modal",
+        "submit": {
+          "label": "Invite",
+          "method": "post"
+        },
+        "title": "Invite member",
+        "values": {}
+      },
+      "id": "invite-form-other-team",
+      "schema": "form.schema.json",
+      "status": 200
+    },
+    {
+      "id": "invite-form-unknown-team",
+      "status": 404
+    },
+    {
+      "id": "invite-form-other-team-no-header",
+      "status": 400
+    },
+    {
+      "id": "invite-form-ownerless",
+      "status": 404
+    },
+    {
+      "id": "invite-form-no-header",
+      "status": 400
+    },
+    {
+      "id": "unknown-form",
+      "status": 404
+    },
+    {
+      "id": "widget-reorder-absent",
+      "status": 404
+    },
+    {
+      "body": {
+        "labels": [
+          "draft",
+          "published",
+          "archived"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              2,
+              0,
+              1
+            ]
+          }
+        ]
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "chart-moved",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 2
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-moved",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "id": "coded-moved",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "body": {
+        "labels": [
+          "USD",
+          "EUR",
+          "JPY"
+        ],
+        "series": [
+          {
+            "key": "items",
+            "label": "Items",
+            "values": [
+              2,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "id": "currency-moved",
+      "schema": "dashboard.schema.json#/$defs/chartWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "chart-blind",
+      "status": 403
+    },
+    {
+      "body": {
+        "value": 1
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "stat-blind",
+      "schema": "dashboard.schema.json#/$defs/statWidgetResponse",
+      "status": 200
+    },
+    {
+      "id": "coded-blind",
+      "status": 403
+    },
+    {
+      "id": "currency-blind",
+      "status": 403
+    }
+  ]
+}

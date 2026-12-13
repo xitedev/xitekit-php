@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/case-request.schema.json",
+  "title": "CaseRequest",
+  "description": "`request.json` of a scenario case: HTTP steps run in order, in one session, for each actor. Bodies are client input and may be deliberately malformed or forged; they are not validated against the protocol schemas.",
+  "type": "object",
+  "required": [
+    "steps"
+  ],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      },
+      "description": "The steps one actor sends, in order. Each actor of the case runs all of them in its own session (D126)."
+    },
+    "vars": {
+      "description": "D126: fallback values of the placeholders `{{name}}` that steps use. A placeholder takes the value the same actor captured earlier (`case-protocol` step `capture`, including the captures of its `as` steps, D151), else this fallback (never for a name an `as` step captured) (a value that was never issued, so a refused step stays testable). Every placeholder a step uses and every captured name is declared here (`check:cases`). Substitution is one pass: inserted text is not scanned again.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-zA-Z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 2048,
+        "pattern": "^[\\x20-\\x7E]*$",
+        "not": {
+          "pattern": "\\{\\{"
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "step": {
+      "title": "CaseRequestStep",
+      "type": "object",
+      "required": [
+        "id",
+        "method",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Step id, unique in the file. The expected protocol file of every actor has a step with the same id at the same position."
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE",
+            "OPTIONS",
+            "HEAD"
+          ],
+          "description": "HTTP method. `OPTIONS` is a preflight: no body, only its `headers`, no cookie and no CSRF token (D126). D164: `HEAD` only on media steps (the media endpoint and signed media URLs), whose answer pins the `GET` headers and no body."
+        },
+        "url": {
+          "description": "Path and query. Brackets in Spatie-style keys are written literally for readability; clients may percent-encode them. D126: may hold placeholders `{{name}}` (`vars`), inserted as `encodeURIComponent(value)`; or be exactly one placeholder, inserted raw, whose value must be a `localHref` outside `/_xk/` (a captured page, media or mail link), else the step fails. Default headers are chosen from the substituted URL.",
+          "type": "string",
+          "pattern": "^(/[^\\s#]*|\\{\\{[a-z][a-zA-Z0-9]*\\}\\})$"
+        },
+        "headers": {
+          "description": "Request headers, by name (compared case-insensitively). Without `headers`, a runner sends the session cookie plus, on a step whose `url` is under `/_xk/` (a plain-JSON call), `Accept: application/json` and `X-Xitekit: 1` (D24); on a page URL a runner MUST send a `GET` of the case's `table.url` as the plain-JSON table data call (`Accept: application/json`, `X-Xitekit: 1`; an in-process runner gives it the plain-JSON class) and a `GET` of any other page URL (`dashboard.url`) as an Inertia visit (`X-Inertia: true`, `X-Inertia-Version`), never as a bare document request (D48). With `headers`, the runner sends exactly these (plus the session cookie, and `X-Inertia-Version` with the backend's current asset version on an Inertia `GET`, D30; for a backend without a versioned build the version is `\"\"`, and an absent header is a match, D53): Inertia visits set `X-Inertia: true` (and never get `X-Xitekit` added), and a step under `/_xk/` that sets headers without `X-Xitekit: 1` tests the rejection and expects 400 (`check:cases` enforces this). A server classifies a request as an Inertia visit (`X-Inertia: true`), else a plain-JSON client (`X-Xitekit: 1`), else a document request (D48); an Inertia visit of the table page sets `X-Inertia: true`. D126: an `OPTIONS` step sends exactly its `headers` (which it must have, with `Origin`) and no cookie and no default header. The runner always adds the body's `Content-Type` (`application/json`, or `multipart/form-data` with its boundary) and the session's CSRF token. Header values may hold placeholders `{{name}}` (`vars`), such as `X-Xitekit-Parent: {{handle}}`; a preflight is an `OPTIONS` step with `Origin` and `Access-Control-Request-Method` headers.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[\\x20-\\x7E]*$"
+          }
+        },
+        "body": {
+          "description": "Request body, sent as JSON. D126: string values may hold placeholders `{{name}}` (`vars`); a string that is exactly one placeholder takes the captured value with its JSON type (a key captured as a number is sent as a number). Not with `multipart`; an `OPTIONS` step has no body."
+        },
+        "at": {
+          "description": "Seconds after the case `clock` at which the step runs; the server clock stands still in between. Never smaller than the previous step's `at`; absent means the previous step's time (0 on the first step). Outside `subject: \"auth\"` only in cases with `media.signed` (D134), `detail.cursorMinutes`, `palette.cursorMinutes` or `idleSession` (D161).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 604800
+        },
+        "as": {
+          "description": "D151: the step is sent by this other actor, not by the actor running the case, in a separate login session of its own: a real server sign-in through the test adapter before its first such step, with its own cookie jar and CSRF token, never restarted (the running actor's `restart` does not touch it), set up afresh with the database for each running actor, at the current case time. It gets the default headers of its URL, or exactly its `headers` plus that session's cookies and CSRF token. It names an actor of `actor.json` that is not in `case.json` `actors`, and is not used in `subject: \"auth\"` cases. Its expected answer is that actor's, the same in every running actor's protocol file (a body file is `expected.<that actor>.…`). Its captures become placeholders of the running actor; once an `as` step captured a name, the runner never sends that name's `vars` fallback (it fails the step instead). The running actor never receives the answer, so its leak scan skips the step and treats the captured values as leak values of its later answers (D126). An `as` step obtains a value (an upload token, a child-form handle, a run id, a signed media URL, an activity or palette cursor) that the running actor then presents, or uses that actor's own value afterwards as the positive control; `check:cases` models it with that actor's abilities and scope. Not with `restart`, `at`, `jarFrom`, `tamper`, `queryFrom`, `anonymous`, `factor` or `sameAs`.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "becomes": {
+          "description": "D153: before this step the runner changes the running actor's access, not its identity. Through the test adapter it gives the actor the roles, abilities and attributes of this other actor of `actor.json` (its id, name, email, locale and password are not used) by the application's own path for such a change (the call an administrator's change of roles, abilities or team makes), writing the user store only: it never touches sessions, signed-URL or handle stores or figure caches, and a cache is dropped only where that path drops it in production; an application's ending of sessions on such a change is switched off for these cases. The running actor keeps its id, login session, cookies and CSRF token. The change lasts for the rest of the run, until a later `becomes` replaces it, and is set up afresh with the database for each running actor. Tests that the server re-checks ability and scope on every request instead of trusting what it decided when it issued a URL, a handle, a page or a figure: lazy stats and charts (D110), signed media URLs (D134), child-form handles (D73 item 7), engine search candidates (D124) and activity cursors (D175). It names an actor of `actor.json` that the case does not run and sends no `as` steps as; not in `subject: \"auth\"` cases, not with `as`, `restart`, `at`, `jarFrom`, `tamper`, `queryFrom`, `anonymous`, `factor` or `sameAs`; only in `access/dashboard-widgets`, `access/signed-media`, `access/signed-media-redirect`, `access/child-handle`, `access/search-engine-scope` and `access/detail-activity` (D175), with only the re-checked calls after it.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "restart": {
+          "description": "Before this step the runner ends the browser session: it drops every cookie without `Expires` or `Max-Age` and keeps the persistent ones (a remember-me or remember-device cookie). Tests that no persistent cookie signs an actor in who never passed the second factor (D76 item 2). D126: outside `subject: \"auth\"` the runner drops every cookie (persistent ones too), leaves the old server session alive (not logged out), and signs the same actor in again through its test adapter, so the next steps run in a new login session of the same actor (tests binding to the login session: upload tokens, handles, cursors). Captured values survive a restart.",
+          "const": true
+        },
+        "jarFrom": {
+          "description": "D162: in a case with `signOut`, the step names the sign-out step of the current login session and is sent with the cookies as they stood just before it (the signed-out session's), discarding the answer's `Set-Cookie`; it must be refused (never `2xx`). D135, `subject: \"auth\"` cases only: the runner sends this step with the cookies as they stood just before the sign-in step named here (the step that signed the actor in, who is still signed in on that session), discards the answer's `Set-Cookie` (neither jar changes) and goes on with the current cookies; it fails the step if that snapshot holds no cookie. A visit of the home page with them must be signed out (the redirect to the login page), which shows the session id changed at sign-in (no session fixation). D173, also in `auth` cases: on a plain-JSON submit of `auth.challenge.endpoint` after the challenge's cap, the step names an earlier submit on it sent while it lived, below the cap, and is sent with the cookies as they stood just before that submit (a replayed client-side session), discarding the answer's `Set-Cookie` as above; it sends a code that would be valid on a live challenge, and the challenge stays dead.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "deviceOf": {
+          "description": "D172, `subject: \"auth\"` cases with `auth.rememberDevice`: this step, a login submit with the running actor's correct password while the actor has two-factor (its own token may be valid or not), is sent with the remember-device cookie issued to the named other actor of `actor.json` (not in `case.json` `actors`) in place of the running actor's for this step only. Just before the step, at the current case time, the runner earns that cookie in a separate cookie jar of the other actor: a JSON `auth.login` with its password, then the challenge with the RFC 6238 code of its `twoFactor.secret` (offset 0) and `remember_device: true`; it fails the step unless that challenge answers 200 with the redirect to `auth.home` and issues the cookie. Then, still before the step, it signs the other actor in once more from a fresh jar holding only that cookie, and fails the step unless its correct password alone skips the challenge (200 with the redirect to `auth.home`), so the token works for its owner when presented and the actor binding is the only cause. Neither sign-in of the other actor is a case step: their answers are not compared or scanned, and their cookies never reach the running actor's jar. Only on a login submit, without `sameAs` or `account`.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "account": {
+          "description": "D172, `subject: \"auth\"` email cases with `auth.rememberDevice`: before this step, after its `restart` and before its request, the runner changes the running actor's account through the test adapter by the application's own path for that change, writing the account and token stores as that path does in production: `password` sets the new password `password` as a password change that proved the actor does (the actor's other login sessions may end; remembered devices are revoked); `other-sessions` ends the actor's other login sessions as \"log out other sessions\" does (remembered devices are revoked). The step is a login submit with `restart` in an email case without mail, after a sign-in without remember-me, for an actor with two-factor (so no login session of the case is the one the change keeps), without `deviceOf` or `sameAs`; it uses the new password from then on, which joins the automatic leak values of the case. The runner keeps the remember-device cookie, as D138 item 3 does. `check:cases` counts the revocation only for a token that skipped the challenge from two new browser sessions just before the change and is still inside its lifetime.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "change"
+          ],
+          "properties": {
+            "change": {
+              "description": "`password` (a password change) or `other-sessions` (\"log out other sessions\").",
+              "enum": [
+                "password",
+                "other-sessions"
+              ]
+            },
+            "password": {
+              "description": "The new password, with `change: \"password\"` only.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "const": "password"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "password"
+            ]
+          },
+          "else": {
+            "not": {
+              "type": "object",
+              "required": [
+                "password"
+              ]
+            }
+          }
+        },
+        "tamper": {
+          "description": "D134: the runner alters the substituted signed URL (its grant is in the query) before sending it, working on the raw query text (not percent-decoded; a parameter without `=` has an empty value; parameters are joined with `&`). `values`: the step is sent once per query parameter, with the first character of that parameter's value changed (a digit to the next digit, 9 to 0; a letter to the next letter of the same case, z to a; anything else, or an empty value, to `0`); `truncate`: the last character is dropped; `append`: `&x=1` is added; `repeat`: the step is sent three times per query parameter: with a changed copy of it (changed as for `values`) added at the end, with that copy put before the original, and with an exact copy added at the end. Every request of the step must get the expected answer. One of `tamper`, `queryFrom` and `anonymous` per step, only on a step whose `url` is exactly one placeholder, in a case with `media.signed`.",
+          "enum": [
+            "values",
+            "truncate",
+            "append",
+            "repeat"
+          ]
+        },
+        "queryFrom": {
+          "description": "D134: the runner sends the path of the substituted URL with the query of the placeholder named here (another media's signed URL), so a signature that does not cover the path is caught. Only on a step whose `url` is exactly one placeholder, in a case with `media.signed`.",
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]*$"
+        },
+        "anonymous": {
+          "description": "D134: the runner sends this step without any cookie (a URL that leaked from a log, history or proxy), and the login session stays as it was for the next steps. Only on a step whose `url` is exactly one placeholder, in a case with `media.signed`. D164: also on a media step of a `subject: \"media\"` case, which then answers the same bare `404` as an unknown id. D169: also on exactly one plain-JSON `POST` under `/_xk/` of `access/security-headers`, which answers a bare `401`. An `anonymous` step carries no CSRF token either (a token without a cookie is D225's `csrf`).",
+          "const": true
+        },
+        "factor": {
+          "title": "CaseFactor",
+          "description": "What the second-factor value of the step body is (`values.code`, or `values.recovery_code`), so `check:cases` can verify it against the actor's `twoFactor` and the step time: `totp` with `offset` is the RFC 6238 code (HMAC-SHA1, 6 digits, 30-second steps) of the step `floor(time / 30) + offset`; `recovery` is the actor's recovery code at `index`; `wrong` is a code that is none of these. Runners send the body as written and ignore this key, except a `totp` with `uri` (D155), whose `TOTP` marker they replace with the code of the captured secret.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "offset"
+              ],
+              "properties": {
+                "type": {
+                  "const": "totp",
+                  "description": "`totp`: the body carries the RFC 6238 code of the actor at step `floor(time / 30) + offset`, or, with `uri`, the marker `TOTP` that the runner replaces with the code of a server-generated secret (D155)."
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": -10,
+                  "maximum": 10,
+                  "description": "Offset in 30-second steps from the step time, -10 to 10."
+                },
+                "uri": {
+                  "description": "D155: the name of a value captured from `/setup/otpauthUri` of an earlier `enable` answer (D76 item 3), so the factor is the server-generated secret of that setup, not the actor's `twoFactor`. The step writes the code as the marker `TOTP`; the runner replaces that whole value with the RFC 6238 code of the captured URI's secret (its `algorithm` and `digits`, 30-second steps) at step `floor(time / 30) + offset`, and fails the step if the name was never captured, the URI's `secret` differs from `/setup/secret` of its answer or is not base32, or the URI names a `period` other than 30 or an unknown `algorithm`. `offset` is -1 to 1 with `uri`. `check:cases` models which setup the URI belongs to: the live pending one for `confirm` (its login session, `lifetimeSeconds`, cap), the confirmed one for the challenge (never at the confirm's time step); any other is a wrong code.",
+                  "$ref": "common.schema.json#/$defs/name"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "index"
+              ],
+              "properties": {
+                "type": {
+                  "const": "recovery",
+                  "description": "`recovery`: the body carries the actor's recovery code at `index`."
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 15,
+                  "description": "Zero-based index into the actor's `twoFactor.recoveryCodes`."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "wrong",
+                  "description": "`wrong`: the body carries a code that is neither a valid TOTP code nor a recovery code of the actor."
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "headAs": {
+          "description": "D196, `subject: \"auth\"` cases: this step is a plain Inertia visit (headers exactly `{\"X-Inertia\": \"true\"}`, answered 200) of the two-factor challenge page and names an earlier plain Inertia visit of the login page made as a guest before any submit; both expected steps pin `has: [\"/props/xk/head\"]`. Besides comparing each answer with its expected step, the runner compares the two actual answers' `props.xk.head` with `title` left out: every other key equal. Any difference, or a key on one side only, is a failure: the challenge page's head is the sign-in pages' own, never built for the account.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "sameAs": {
+          "description": "D106, `subject: \"auth\"` cases, (D175) `subject: \"detail\"` cases, where a call of an unknown activity block names an earlier call of a known block of the same record with the same query, both answered `404` (a block that became unseen), compared like D156 twins, and (D156) `subject: \"notifications\"` cases, where a read of an unknown notification id names an earlier read of another actor's id one twin per read, and the runner compares the two actual answers' status, headers as D159 defines (except `Date` and `Set-Cookie`; `X-Request-Id` and `X-Trace-Id` fresh values of one shape; CSP and CSP Report-Only nonces of the same length read as `'nonce'`), `twinCookieNames` of the `Set-Cookie` lines (D174) and body bytes; no limits are lifted. In `auth` cases: this step is the unknown-account twin of the earlier step named here, a `POST` submit of `auth.login`, `auth.forgot`, `auth.register` (D107) or `auth.reset` or the Inertia visit that follows one. A twin submit has the same method, URL and headers and a body that differs only in `values.email`; a twin visit opens the same redirect. Outside a device pair, both run in the same guest session, which the runner keeps (cookies, CSRF token); the test adapter lifts the D26 submit limits for the case (not a per-account resend limit, which must answer like a success), and a run whose limits cannot be lifted fails. Besides comparing each answer with its expected step, the runner compares the two actual answers with each other after replacing, in the unknown twin's answer, every string exactly equal to its email (for a visit, the email of the submit before it) by the known email, case-sensitively: for submits the status, `Location` and whole body; for visits the status, `component`, `url`, `props.errors`, `props.schema`, `props.xk.head` (D174; absent on both sides counts as equal) and `props.xk.notify` without toast `id`s. For submits and visits alike it also compares `twinCookieNames` of the two answers' `Set-Cookie` lines (D174, vectors `fixtures/cookies/twin-names`): each line's name, followed by `; cleared` when the line clears its cookie, sorted, duplicates kept. On pair visits it also checks that `props.errors` is exactly `{email: <catalog text>}` after a login or reset pair and `props.xk.notify` exactly one `success` toast with the `auth.forgot.sent` text after a forgot pair (`auth.register.sent` after an accepted sign-up pair; `{password: <catalog text>}` errors after a refused one). Other headers and the other `Set-Cookie` attributes and values are not compared. Any difference is an account-enumeration failure. D172, a device pair in an `auth` case with `auth.rememberDevice`: a wrong-password `auth.login` submit of the actor's own email sent while a remember-device token is in the jar (valid, or revoked) names an earlier submit with the same method, URL, headers and body sent before any token was issued, in the session the case had then; neither carries `at`, `restart`, `factor`, `deviceOf`, `account` or `jarFrom`. The runner compares the two answers' status, `Location`, whole body unchanged (no email to replace) and `twinCookieNames` of their `Set-Cookie` lines (D174); the limits are lifted as for any `sameAs` in an `auth` case, for the whole case. D187: in a reset pair the known twin may instead name an email with an unfinished sign-up earlier in the case (any non-empty token).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "multipart": {
+          "title": "CaseMultipart",
+          "description": "D126: a `multipart/form-data` body instead of `body`: text `fields` and synthetic file `parts`, in this order. The runner builds each file from `kind` (`docs/fixtures.md`, \"Placeholders, multipart and preflight steps\") and pads it to `size` bytes when given; the part's declared `mime` and `filename` are sent as written (they may lie, to test content sniffing). A part without `mime` has no part `Content-Type`. Text fields are UTF-8.",
+          "type": "object",
+          "required": [
+            "parts"
+          ],
+          "properties": {
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "description": "Text fields by name, sent first as UTF-8 parts, in key order. Values may hold placeholders."
+            },
+            "parts": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "filename",
+                  "kind"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "Form field name of the part."
+                  },
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "^[\\x20-\\x21\\x23-\\x5B\\x5D-\\x7E]*$",
+                    "description": "File name sent in the part's `Content-Disposition` as written; it may lie about the content."
+                  },
+                  "mime": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$",
+                    "description": "Part `Content-Type` sent as written; it may lie about the content. Without it the part has no `Content-Type`."
+                  },
+                  "kind": {
+                    "enum": [
+                      "text",
+                      "png",
+                      "svg-script",
+                      "html"
+                    ],
+                    "description": "The synthetic file whose bytes the part carries (`docs/fixtures.md`, \"Placeholders, multipart and preflight steps\")."
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 104857600,
+                    "description": "Byte length: the synthetic file is cut or padded to this size (`text` repeats its line)."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "description": "File parts (1 to 5), sent after the fields in this order, each built from its synthetic `kind`."
+            }
+          },
+          "additionalProperties": false
+        },
+        "csrf": {
+          "description": "D225: the runner sends this step with the session's cookies but without a valid CSRF token, as a cross-site forgery would: `Sec-Fetch-Site: cross-site`, no `Origin`, and either no token at all (`absent`) or the token `xitekit-wrong-csrf-token` in both `X-XSRF-TOKEN` and `X-CSRF-TOKEN` (`wrong`). The runner takes the answer's cookies as on any step; the server keeps the login session, which the same request with its token proves later. The step has only `id`, `method`, `url`, `body` and `csrf`; signed in, and on the login, it follows a step of the running actor's own session (another guest submit may be the first step: a guest without any cookie is refused alike). The next step that is not a `csrf` step is the same request with its token, served, or (D229, in `access/form-readonly`) refused by the save ability with `403` for an actor who may not save; a forged sign-out (D230) is the exception below. Only on a plain-JSON `POST` under `/_xk/` of `access/security-headers` while signed in, on the `auth.login.endpoint` submit of `access/two-factor-challenge` before the first sign-in and its `auth.challenge.endpoint` submit while the challenge is open, (D226) on the `auth.register.endpoint` and `auth.reset.endpoint` submits of `access/sign-up-link`, and (D227) on the `auth.forgot.endpoint` submit of `access/account-enumeration` and the `auth.forgot.endpoint`, `auth.codeLogin.endpoint`, (D231) `auth.code.endpoint` and (D232) `auth.reset.endpoint` submits of `access/phone-enumeration` (the code submits right after the actor's own code request, the code login's or the forgot submit's; their control sends a wrong code on purpose and is refused with `422`, past the token, which does not prove the pending code was kept); (D229) on the form save `PUT` of `access/form-readonly`, a case signed in throughout; (D230) on the sign-out of `access/security-headers` (a `POST` to exactly `signOut.endpoint` without a body, sent as an Inertia request, while signed in, answered without `Clear-Site-Data`; its control is a later step of the same login session served while its `jarFrom` twin after the real sign-out is refused, and the real sign-out with its token answering `303`); the expected answer is `419` without a body pin (empty or exactly `{message}`).",
+          "enum": [
+            "absent",
+            "wrong"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "description": "D126: `multipart` replaces `body`.",
+          "not": {
+            "type": "object",
+            "required": [
+              "body",
+              "multipart"
+            ]
+          }
+        },
+        {
+          "description": "D126: an `OPTIONS` step has no body and carries `headers` with `Origin`.",
+          "if": {
+            "type": "object",
+            "properties": {
+              "method": {
+                "const": "OPTIONS"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "headers"
+            ],
+            "properties": {
+              "headers": {
+                "type": "object",
+                "minProperties": 1,
+                "not": {
+                  "propertyNames": {
+                    "not": {
+                      "pattern": "^[Oo][Rr][Ii][Gg][Ii][Nn]$"
+                    }
+                  }
+                }
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "body"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "multipart"
+                  ]
+                }
+              ]
+            },
+            "type": "object"
+          }
+        }
+      ]
+    }
+  }
+}

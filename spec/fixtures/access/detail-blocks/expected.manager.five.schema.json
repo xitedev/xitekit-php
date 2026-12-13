@@ -1,0 +1,189 @@
+{
+  "$v": 1,
+  "blocks": [
+    {
+      "id": "facts",
+      "items": [
+        {
+          "label": "Status",
+          "name": "status",
+          "value": {
+            "masked": true,
+            "v": "••••••••"
+          }
+        },
+        {
+          "label": "Phone",
+          "name": "phone",
+          "value": {
+            "v": null
+          }
+        },
+        {
+          "label": "Contact",
+          "name": "contact",
+          "value": {
+            "v": null
+          }
+        }
+      ],
+      "title": "Facts",
+      "type": "fields"
+    },
+    {
+      "id": "costs",
+      "items": [
+        {
+          "label": "Cost",
+          "name": "cost_amount",
+          "value": {
+            "v": "1200"
+          }
+        },
+        {
+          "label": "Price",
+          "name": "cost",
+          "value": {
+            "format": "money",
+            "formatted": "¥1,200",
+            "v": {
+              "amount": "1200",
+              "currency": "JPY"
+            }
+          }
+        }
+      ],
+      "title": "Costs",
+      "type": "fields"
+    },
+    {
+      "id": "timeline",
+      "items": [
+        {
+          "label": "Updated",
+          "name": "updated",
+          "value": {
+            "format": "datetime",
+            "v": "2026-11-20T08:30:00Z"
+          }
+        },
+        {
+          "label": "Due",
+          "name": "due",
+          "value": {
+            "v": null
+          }
+        },
+        {
+          "label": "Weight",
+          "name": "weight",
+          "value": {
+            "format": "number",
+            "v": 12
+          }
+        }
+      ],
+      "title": "Timeline",
+      "type": "fields"
+    },
+    {
+      "id": "details",
+      "items": [
+        {
+          "label": "Share",
+          "name": "share",
+          "value": {
+            "format": "percent",
+            "v": 40
+          }
+        },
+        {
+          "label": "Opens",
+          "name": "opens",
+          "value": {
+            "format": "time",
+            "v": "18:00:15"
+          }
+        },
+        {
+          "label": "Active",
+          "name": "active",
+          "value": {
+            "format": "boolean",
+            "v": false
+          }
+        },
+        {
+          "label": "Email",
+          "name": "contact_email",
+          "value": {
+            "v": null
+          }
+        },
+        {
+          "label": "Reference",
+          "name": "ref",
+          "value": {
+            "v": null
+          }
+        },
+        {
+          "label": "Serial",
+          "name": "serial",
+          "value": {
+            "format": "id",
+            "v": 7
+          }
+        },
+        {
+          "label": "Kind",
+          "name": "kind",
+          "value": {
+            "format": "enum",
+            "text": "Kit",
+            "v": "kit"
+          }
+        },
+        {
+          "label": "Tier",
+          "name": "tier",
+          "value": {
+            "v": null
+          }
+        }
+      ],
+      "title": "Details",
+      "type": "fields"
+    },
+    {
+      "component": "ItemCard",
+      "id": "card",
+      "props": {
+        "name": "Epsilon Kit"
+      },
+      "title": "Card",
+      "type": "component"
+    }
+  ],
+  "endpoint": "/_xk/items/5",
+  "id": "admin.items.show",
+  "kind": "detail",
+  "meta": [
+    {
+      "label": "List price",
+      "name": "price",
+      "value": {
+        "format": "money",
+        "formatted": "¥1,200",
+        "v": {
+          "amount": "1200",
+          "currency": "JPY"
+        }
+      }
+    }
+  ],
+  "model": {
+    "key": 5
+  },
+  "title": "Epsilon Kit"
+}

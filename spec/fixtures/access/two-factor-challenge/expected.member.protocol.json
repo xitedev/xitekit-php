@@ -1,0 +1,224 @@
+{
+  "steps": [
+    {
+      "has": [
+        "/props/xk/head"
+      ],
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "login-page",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "id": "login-no-csrf",
+      "status": 419
+    },
+    {
+      "id": "login-wrong-csrf",
+      "status": 419
+    },
+    {
+      "body": {
+        "redirect": "/two-factor-challenge"
+      },
+      "id": "login",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "id": "home-pending",
+      "location": "/login",
+      "status": 302
+    },
+    {
+      "has": [
+        "/props/xk/head"
+      ],
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "challenge-page",
+      "pageTitle": "Two-factor authentication",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "document": true,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "challenge-document",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "code": [
+            "The code is not valid."
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "code-outside-window",
+      "ignore": [
+        "/errors/code/0"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "id": "code-no-csrf",
+      "status": 419
+    },
+    {
+      "id": "code-wrong-csrf",
+      "status": 419
+    },
+    {
+      "body": {
+        "redirect": "/dashboard"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "code-accepted",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "bodyValues": {
+        "/clearHistory": true,
+        "/encryptHistory": true
+      },
+      "id": "home-signed-in",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "headersLike": {
+        "X-Robots-Tag": "^noindex,\\s*nofollow(,\\s*(noarchive|nosnippet|noimageindex))*$"
+      },
+      "id": "login-signed-in",
+      "statusIn": [
+        200,
+        302,
+        303
+      ]
+    },
+    {
+      "id": "home-old-jar",
+      "location": "/login",
+      "status": 302
+    },
+    {
+      "body": {
+        "redirect": "/two-factor-challenge"
+      },
+      "id": "login-again",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "code": [
+            "The code is not valid."
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "code-replayed",
+      "ignore": [
+        "/errors/code/0"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "errors": {
+          "code": [
+            "The code is not valid."
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "code-before-last-step",
+      "ignore": [
+        "/errors/code/0"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "body": {
+        "redirect": "/dashboard"
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "recovery-accepted",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "bodyValues": {
+        "/clearHistory": true,
+        "/encryptHistory": true
+      },
+      "id": "home-after-recovery",
+      "schema": "page.schema.json",
+      "status": 200
+    },
+    {
+      "body": {
+        "redirect": "/two-factor-challenge"
+      },
+      "id": "login-third",
+      "schema": "auth.schema.json#/$defs/response",
+      "setCookies": "strict",
+      "status": 200
+    },
+    {
+      "body": {
+        "errors": {
+          "recovery_code": [
+            "The code is not valid."
+          ]
+        }
+      },
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "id": "recovery-reused",
+      "ignore": [
+        "/errors/recovery_code/0"
+      ],
+      "schema": "validation-error.schema.json",
+      "status": 422
+    },
+    {
+      "id": "home-after-reuse",
+      "location": "/login",
+      "status": 302
+    }
+  ]
+}

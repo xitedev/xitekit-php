@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xitedev.github.io/xitekit-spec/1.4.0/schema/shared-props.schema.json",
+  "title": "SharedProps",
+  "description": "`props.xk` shared on every Inertia page (§6, §8.4-8.11). Everything here is already filtered for the current actor.",
+  "type": "object",
+  "required": [
+    "locale",
+    "i18n"
+  ],
+  "properties": {
+    "menu": {
+      "$ref": "menu.schema.json"
+    },
+    "userMenu": {
+      "description": "D86: entries of the user dropdown above sign-out; only with a signed-in `user` on `app` layout pages.",
+      "$ref": "menu.schema.json#/$defs/userMenu"
+    },
+    "layout": {
+      "description": "Optional. A server SHOULD send it on every page and MUST send `kind: \"app\"` where the app shell is needed; without it a renderer uses `guest` (`auth` for an `auth.*` preset), never inferring `app` from `user` or `menu` (D65).",
+      "$ref": "layout.schema.json"
+    },
+    "page": {
+      "$ref": "layout.schema.json#/$defs/page"
+    },
+    "head": {
+      "description": "D125: document head metadata of this page (title, description, theme colour, robots). Sent on every page kind; the renderer applies it on the first load and after every full visit.",
+      "$ref": "#/$defs/head"
+    },
+    "notify": {
+      "type": "array",
+      "items": {
+        "$ref": "notifications.schema.json#/$defs/toast"
+      }
+    },
+    "notifications": {
+      "$ref": "notifications.schema.json#/$defs/settings"
+    },
+    "i18n": {
+      "$ref": "i18n.schema.json"
+    },
+    "locale": {
+      "$ref": "common.schema.json#/$defs/locale"
+    },
+    "locales": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "common.schema.json#/$defs/locale"
+          },
+          "label": {
+            "$ref": "common.schema.json#/$defs/plainText"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "user": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/user"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "palette": {
+      "$ref": "#/$defs/paletteSettings"
+    },
+    "datetime": {
+      "description": "D88: how instants are shown: the app's or the actor's time zone and hour cycle.",
+      "$ref": "#/$defs/datetimeSettings"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "user": {
+      "title": "SharedUser",
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/key"
+        },
+        "name": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "avatar": {
+          "$ref": "common.schema.json#/$defs/href"
+        }
+      },
+      "additionalProperties": false
+    },
+    "localeRequest": {
+      "title": "LocaleRequest",
+      "description": "`POST /_xk/locale` → 204 with cookie/session; core middleware applies the stored locale on every request (§8.11).",
+      "type": "object",
+      "required": [
+        "locale"
+      ],
+      "properties": {
+        "locale": {
+          "$ref": "common.schema.json#/$defs/locale"
+        }
+      },
+      "additionalProperties": false
+    },
+    "paletteResult": {
+      "title": "PaletteResult",
+      "description": "One result of the palette search `GET /_xk/palette` (D79), inside a `paletteModule`. `id` is unique within its module. `title` and `subtitle` are plain text built from values the actor sees unmasked; `action.url` is a `localHref` the target page re-authorizes; `action.event` is a named client event the renderer hands to the host (an unhandled event does nothing).",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "action"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "subtitle": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "action": {
+          "$ref": "common.schema.json#/$defs/clientAction"
+        }
+      },
+      "additionalProperties": false
+    },
+    "paletteSettings": {
+      "title": "PaletteSettings",
+      "description": "D79: `xk.palette`, sent on `app` layout pages only. `search: true` turns on the server search `GET /_xk/palette`; without `xk.palette` (or with `search: false`) a renderer never calls it. `minLength` (default 2) is the least number of code points of the trimmed term before the renderer asks.",
+      "type": "object",
+      "required": [
+        "search"
+      ],
+      "properties": {
+        "search": {
+          "type": "boolean"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
+      "additionalProperties": false
+    },
+    "paletteRequest": {
+      "title": "PaletteRequest",
+      "description": "Query of `GET /_xk/palette?q=&module=&cursor=` (D79), as the server decodes it: each value `encodeURIComponent`-encoded, no other parameter (unknown ones are ignored). `q` is the trimmed term, 1 to 200 code points, never shorter than `xk.palette.minLength`. `module` and `cursor` come together: they ask for the next page of one module, with the `cursor` that module returned for the same `q`. Plain JSON with `X-Xitekit: 1` (D24).",
+      "type": "object",
+      "required": [
+        "q"
+      ],
+      "properties": {
+        "q": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "module": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "cursor": {
+          "$ref": "#/$defs/paletteCursor"
+        }
+      },
+      "dependentRequired": {
+        "cursor": [
+          "module"
+        ],
+        "module": [
+          "cursor"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "paletteCursor": {
+      "title": "PaletteCursor",
+      "description": "Opaque continuation token of one palette module (D79). The server re-runs the scoped query for every page; the cursor never widens the scope.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~-]{1,512}$"
+    },
+    "paletteModule": {
+      "title": "PaletteModule",
+      "description": "One group of palette results (D79), for example the matching orders. `id` names the module (unique in the answer, the `module` of a next-page request); `title` is its heading. `items` in the server's order, at most 50. `cursor` (absent or `null` on the last page) asks for more.",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/identifier"
+        },
+        "title": {
+          "$ref": "common.schema.json#/$defs/plainText"
+        },
+        "icon": {
+          "$ref": "common.schema.json#/$defs/icon"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/paletteResult"
+          }
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/paletteCursor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "paletteResponse": {
+      "title": "PaletteResponse",
+      "description": "Answer of `GET /_xk/palette` (D79): `200` with `Cache-Control: no-store`. Modules in display order, at most 20, ids unique, result ids unique within a module (`check:schema`, `paletteProblems`). A next-page request (`module` + `cursor`) is answered with that one module or with `modules: []`. A blank or too short term, an unknown module and an unusable cursor are `{modules: []}`, never a 4xx. Failures: 400 without `X-Xitekit` (D24), 401/419 session, 403 when the actor may not use the palette, 429 with `Retry-After` and `errorBody` (D26).",
+      "type": "object",
+      "required": [
+        "modules"
+      ],
+      "properties": {
+        "modules": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/paletteModule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "datetimeSettings": {
+      "title": "DatetimeSettings",
+      "description": "D88: display settings for dates and times; instants stay UTC on the wire. `timeZone`: an IANA zone (`Europe/Kyiv`, `UTC`) for every instant the renderer shows and for `datetime` inputs (absent: the browser's zone). `hourCycle`: `h23` (24-hour) or `h12` for times formatted without a pattern (absent: the locale's default). `dateStyle`: `short`, `medium` (default) or `long` for dates formatted without a pattern. A CLDR pattern always wins over `hourCycle` and `dateStyle`. Calendar dates and wall times are never converted. The application stores and validates the choice (app default, per-actor override).",
+      "type": "object",
+      "properties": {
+        "timeZone": {
+          "type": "string",
+          "pattern": "^(UTC|[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){1,2})$",
+          "maxLength": 64
+        },
+        "hourCycle": {
+          "enum": [
+            "h23",
+            "h12"
+          ]
+        },
+        "dateStyle": {
+          "enum": [
+            "short",
+            "medium",
+            "long"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "head": {
+      "title": "HeadSettings",
+      "description": "D125: the document head. Absent: the renderer manages no tag and no title on that page (and on a full visit to it removes the tags it manages and restores the default title). The server renders the same title and tags, marked `data-xk-head`, into the initial HTML document; the renderer keeps them in step after every full visit (partial reloads and plain-JSON loads change nothing) and owns only the tags it marks. Texts are plain text without control, line-separator or bidi-override characters: set as `document.title` or an attribute value, never parsed as HTML.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "description": "The page's own title, without the application name (`Price requests`, `Sign in`). Whitespace-only counts as absent. Absent: the last breadcrumb title, the payload's title, then the dictionary title (D125 item 2). Never a masked, sensitive or reveal-only value, and on `auth` pages never the account name or identifier.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+        },
+        "appName": {
+          "description": "The application name as the actor's locale shows it (`Acme`). Whitespace-only counts as absent. Absent: `layout.brand.title`, if any.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+        },
+        "titleTemplate": {
+          "description": "How the page title and the application name combine into the document title: `{title}` exactly once, `{app}` at most once, no other braces. Default `{title} · {app}`. Placeholders are replaced in one pass; substituted text is never rescanned. Without a page title the document title is the application name; without an application name it is the page title (D125 item 2).",
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[^{}\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*(?:\\{title\\}[^{}\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*(?:\\{app\\}[^{}\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*)?|\\{app\\}[^{}\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*\\{title\\}[^{}\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*)$"
+        },
+        "description": {
+          "description": "`<meta name=\"description\">` and, where Open Graph tags are emitted, `og:description`. Absent: the renderer removes the tag.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+        },
+        "themeColor": {
+          "description": "`<meta name=\"theme-color\">`: one colour, or one per colour scheme (`media=\"(prefers-color-scheme: …)\"`).",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            {
+              "type": "object",
+              "required": [
+                "light",
+                "dark"
+              ],
+              "properties": {
+                "light": {
+                  "type": "string",
+                  "pattern": "^#[0-9A-Fa-f]{6}$"
+                },
+                "dark": {
+                  "type": "string",
+                  "pattern": "^#[0-9A-Fa-f]{6}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "robots": {
+          "description": "`noindex` emits `<meta name=\"robots\" content=\"noindex, nofollow\">`; `index` emits none and turns on Open Graph (`<meta property=\"og:title|og:site_name|og:description|og:type\">`). On `app` and `auth` pages (the effective layout kind, D18, D65) the renderer always emits `noindex, nofollow` and no Open Graph, whatever this says or when it is absent. On `guest` pages an absent `robots` leaves robots unmanaged. `index` is valid only with `layout.kind: \"guest\"` (`check:schema`), and servers send it only on pages that are public without a session and whose URL carries no token; a renderer treats `index` on any other page as `noindex`.",
+          "enum": [
+            "noindex",
+            "index"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

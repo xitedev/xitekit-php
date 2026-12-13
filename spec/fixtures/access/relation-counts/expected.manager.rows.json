@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "filters": {},
+    "ignored": [],
+    "lastPage": 1,
+    "page": 1,
+    "perPage": 25,
+    "search": {
+      "fields": {},
+      "strict": false,
+      "term": ""
+    },
+    "sort": "id",
+    "total": 4
+  },
+  "rows": [
+    {
+      "cells": {
+        "id": {
+          "v": 10
+        },
+        "items_count": {
+          "href": "/items?filter%5Bteam%5D=10",
+          "v": 2
+        },
+        "items_list": {
+          "href": "/items?filter%5Bteam%5D%5B%5D=10&filter%5Bstatus%5D=",
+          "items": [
+            {
+              "href": "/items/1",
+              "id": 1,
+              "label": "Alpha Widget"
+            }
+          ],
+          "more": 1
+        },
+        "lead": {
+          "href": "/items/1",
+          "id": 1,
+          "v": "Alpha Widget"
+        },
+        "name": {
+          "v": "Team Ten"
+        }
+      },
+      "key": 10
+    },
+    {
+      "cells": {
+        "id": {
+          "v": 20
+        },
+        "items_count": {
+          "href": "/items?filter%5Bteam%5D=20",
+          "v": 1
+        },
+        "items_list": {
+          "href": "/items?filter%5Bteam%5D%5B%5D=20&filter%5Bstatus%5D=",
+          "items": [
+            {
+              "href": "/items/3",
+              "id": 3,
+              "label": "Gamma Tool"
+            }
+          ]
+        },
+        "name": {
+          "v": "Team Twenty"
+        }
+      },
+      "key": 20
+    },
+    {
+      "cells": {
+        "id": {
+          "v": 30
+        },
+        "items_count": {
+          "href": "/items?filter%5Bteam%5D=30",
+          "v": 0
+        },
+        "items_list": {
+          "href": "/items?filter%5Bteam%5D%5B%5D=30&filter%5Bstatus%5D=",
+          "items": []
+        },
+        "name": {
+          "v": "Team Thirty"
+        }
+      },
+      "key": 30
+    },
+    {
+      "cells": {
+        "id": {
+          "v": 40
+        },
+        "items_count": {
+          "href": "/items?filter%5Bteam%5D=40",
+          "v": 0
+        },
+        "items_list": {
+          "href": "/items?filter%5Bteam%5D%5B%5D=40&filter%5Bstatus%5D=",
+          "items": []
+        },
+        "name": {
+          "v": "Team Forty"
+        }
+      },
+      "key": 40
+    }
+  ]
+}
