@@ -182,6 +182,17 @@ README.
   passes. Toasts of an Inertia command call are refused until the adapter flashes them (PHP-8);
   `Button` has no throttled answer yet (a `ThrottleRequestsException` on a JSON call is the
   `429` of D50).
+- Forms on the server part a (XIT-537): `Core\Form\SaveRequest` (the save body and its lock,
+  D66, D67: `fromJson()` strict, `read()` never failing; `conflicts()`, `valuesForRules()`,
+  `valuesToWrite()` of the fields the save writes only), `Core\Form\ConflictResponse`, and
+  `Laravel\Forms`: the readers of the modal load (D59; a malformed or repeated `key` is `404`,
+  stricter than the reference), live validation (D70, D102), resolve (D94, D103) and generate
+  (D81) that reach a sent key through the scope before anything else, and the answers
+  (`validateAnswer` with exactly the asked field's errors and `no-store`, `conflict` `409` or
+  the page form's `422`, `saveAnswer` with a created secret `no-store` and refused on an Inertia
+  visit). `Form::modal()` without options sends no `modal` member. The workbench builds the
+  modal form cases on them: form-readonly, hidden-not-saved, fill-ignores-masked,
+  form-nested-scope, validate-scope and resolve-scope pass, each with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
