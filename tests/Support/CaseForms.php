@@ -476,7 +476,7 @@ final readonly class CaseForms
      *
      * @param  array<string, mixed>  $values
      */
-    private static function ruleErrors(Field $field, array $values): ValidationError
+    public static function ruleErrors(Field $field, array $values): ValidationError
     {
         $label = $field->labelText();
         $value = $values[$field->name] ?? null;
@@ -743,7 +743,7 @@ final readonly class CaseForms
     }
 
     /** `$text` as a slug: lowercase ASCII letters and digits, every other run one `-`. */
-    private static function slug(string $text): string
+    public static function slug(string $text): string
     {
         return implode('-', preg_split('/[^a-z0-9]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }

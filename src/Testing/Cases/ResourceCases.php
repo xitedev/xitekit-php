@@ -28,7 +28,7 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
@@ -131,7 +131,8 @@ final class ResourceCases
                 throw new MalformedCase("{$case->id}: effects.db.{$table} is not a list");
             }
             $want = [];
-            $columns = [];
+            // Every row has an `id`: an expected empty table still reads it, so a stray row shows.
+            $columns = ['id'];
             foreach ($rows as $row) {
                 if (! $row instanceof stdClass || ! property_exists($row, 'id')) {
                     throw new MalformedCase("{$case->id}: effects.db.{$table}: a row without id");
@@ -287,6 +288,7 @@ final class ResourceCases
                 continue;
             }
             self::submittedSecrets($step->body ?? null, $always);
+            self::submittedSecrets(($step->multipart ?? null) instanceof stdClass ? ($step->multipart->fields ?? null) : null, $always);
             $jarsBefore[$id] = clone $jar;
             $anonymous = ($step->anonymous ?? null) === true;
             $earlier = null;

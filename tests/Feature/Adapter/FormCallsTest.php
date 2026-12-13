@@ -140,3 +140,27 @@ it('reads the query as sent, a key after a `#` included', function (): void {
     expect(fn () => Forms::load($request, BuilderScope::over(fn () => DB::table('notes')->where('team_id', 10))))
         ->toThrow(NotFoundHttpException::class);
 });
+
+it('reaches the owner of an owner-scoped form from the path, header first (D147)', function (): void {
+    Schema::create('teams', function (Blueprint $table): void {
+        $table->id();
+    });
+    DB::table('teams')->insert([['id' => 10], ['id' => 20]]);
+    $owners = BuilderScope::over(fn () => DB::table('teams')->where('id', 10));
+    Route::post('/_xk/form/notes.create/{owner}/generate/{name}', function (Request $request) use ($owners): Response {
+        $owner = Forms::owner($request, 'owner', $owners);
+        Forms::generateCreate($request);
+
+        return response()->json(['owner' => $owner->key->value]);
+    });
+    $post = fn (string $owner, array $body = ['values' => new stdClass], ?array $headers = null): TestResponse => $this->postJson("/_xk/form/notes.create/{$owner}/generate/code", $body, $headers ?? $this->json);
+    expect($post('10')->assertOk()->json('owner'))->toBe(10)
+        ->and($post('20')->getStatusCode())->toBe(404)
+        ->and($post('99')->getStatusCode())->toBe(404)
+        ->and($post('010')->getStatusCode())->toBe(404)
+        ->and($post('1e1')->getStatusCode())->toBe(404)
+        // The header comes before the owner: an actor learns nothing of owners without it.
+        ->and($post('20', headers: ['Accept' => 'application/json'])->getStatusCode())->toBe(400)
+        // A create generation names no record.
+        ->and($post('10', ['values' => new stdClass, 'key' => 1])->getStatusCode())->toBe(404);
+});

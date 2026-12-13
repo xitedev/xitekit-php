@@ -9,8 +9,10 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Session\Store;
 use Inertia\Inertia;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -45,14 +47,14 @@ final class Requests
         if (! in_array($method, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'], true)) {
             throw new MalformedCase("step method {$method}");
         }
-        if (isset($step->multipart)) {
-            throw new MalformedCase('multipart steps are not supported by this runner yet');
+        if (property_exists($step, 'multipart') && property_exists($step, 'body')) {
+            throw new MalformedCase('a step sends `body` or `multipart`, not both');
         }
         /** @var array<string, string> $headers */
         $headers = [];
         $declared = $step->headers ?? null;
         if ($method === 'OPTIONS') {
-            if (isset($step->body)) {
+            if (isset($step->body) || isset($step->multipart)) {
                 throw new MalformedCase('an OPTIONS step sends no body');
             }
             // D126: a preflight sends exactly its headers, without body or cookie.
@@ -79,9 +81,18 @@ final class Requests
             $headers['Accept'] = 'text/html, application/xhtml+xml';
         }
         $content = null;
+        $multipart = null;
         if (property_exists($step, 'body')) {
             $headers['Content-Type'] = 'application/json';
             $content = (string) json_encode($step->body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        } elseif (property_exists($step, 'multipart')) {
+            if ($method !== 'POST') {
+                // PHP parses a multipart body for a POST only: anything else would pass here only.
+                throw new MalformedCase('this runner sends `multipart` on POST steps only');
+            }
+            $multipart = Multipart::of($step->multipart);
+            $headers['Content-Type'] = Multipart::contentType();
+            $content = $multipart->body;
         }
         $headers['Sec-Fetch-Site'] ??= 'same-origin';
         $cookies = $jar;
@@ -100,7 +111,7 @@ final class Requests
             throw new MalformedCase('unknown `csrf` value (D225)');
         }
 
-        return self::handle($method, $origin.$url, $headers, self::cookies($cookies->header()), $content);
+        return self::handle($method, $origin.$url, $headers, self::cookies($cookies->header()), $content, $multipart);
     }
 
     /**
@@ -111,7 +122,7 @@ final class Requests
      * @param  array<string, string>  $headers
      * @param  array<string, string>  $cookieValues
      */
-    public static function handle(string $method, string $uri, array $headers, array $cookieValues, ?string $content): Answer
+    public static function handle(string $method, string $uri, array $headers, array $cookieValues, ?string $content, ?Multipart $multipart = null): Answer
     {
         $app = Container::getInstance();
         $auth = $app->make('auth');
@@ -127,6 +138,35 @@ final class Requests
         Inertia::flushShared();
         $cookies = $app->make('cookie');
         $cookies->flushQueuedCookies();
+        // PHP parses a multipart body only for a real request: hand over what it would read.
+        $files = [];
+        $temporary = [];
+        foreach ($multipart === null ? [] : $multipart->parts as $part) {
+            $path = tempnam(sys_get_temp_dir(), 'xk-case-');
+            if ($path === false || file_put_contents($path, $part['bytes']) === false) {
+                throw new RuntimeException('a multipart part could not be written to a temporary file');
+            }
+            $temporary[] = $path;
+            $files[$part['name']] = new UploadedFile($path, $part['filename'], $part['mime'], UPLOAD_ERR_OK, true);
+        }
+        try {
+            return self::through($uri, $method, $headers, $cookieValues, $content, $multipart, $files);
+        } finally {
+            foreach ($temporary as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @param  array<string, string>  $cookieValues
+     * @param  array<string, UploadedFile>  $files
+     */
+    private static function through(string $uri, string $method, array $headers, array $cookieValues, ?string $content, ?Multipart $multipart, array $files): Answer
+    {
         $server = [];
         foreach ($headers as $name => $value) {
             $key = strtoupper(str_replace('-', '_', $name));
@@ -135,7 +175,7 @@ final class Requests
         if ($content !== null) {
             $server['CONTENT_LENGTH'] = (string) strlen($content);
         }
-        $base = SymfonyRequest::create($uri, $method, [], $cookieValues, [], $server, $content);
+        $base = SymfonyRequest::create($uri, $method, $multipart === null ? [] : $multipart->fields, $cookieValues, $files, $server, $content);
         // `create` adds browser-like defaults; a step sends exactly its own headers.
         foreach (['Accept', 'Accept-Language', 'Accept-Charset', 'User-Agent'] as $default) {
             if (! array_any(array_keys($headers), static fn (string $name): bool => strcasecmp($name, $default) === 0)) {
@@ -144,7 +184,7 @@ final class Requests
             }
         }
         $request = Request::createFromBase($base);
-        $kernel = $app->make(Kernel::class);
+        $kernel = Container::getInstance()->make(Kernel::class);
         $response = $kernel->handle($request);
         $body = self::body($response);
         $kernel->terminate($request, $response);

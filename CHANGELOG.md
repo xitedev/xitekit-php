@@ -204,6 +204,13 @@ README.
   leave (safe integers or short strings), labels scrubbed of control characters; `selected()`
   labels through the scope; `Forms::optionsAnswer()`. Trees and engine hits are not ported yet.
   options-scope and generate-scope pass, with their fault controls.
+- Forms on the server part c1 (XIT-537): owner-scoped forms (D95, D147): `Forms::owner()`
+  reaches the owner a form endpoint names (`/_xk/form/{form}/{owner}`) through the actor's
+  owner scope on every call, after the `X-Xitekit` header (`400`) and before the ability, a
+  malformed id (`010`, `1e1`) `404` like an unknown one; `Forms::generateCreate()` (a sent `key`
+  names nothing). The case runner sends `multipart` steps (`Testing\Cases\Multipart`, the
+  synthetic files of the spec's fixtures doc) and reads every expected `effects.db` table by
+  `id`. owner-form-calls passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

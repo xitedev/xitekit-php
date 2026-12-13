@@ -90,6 +90,8 @@ final class CaseApp implements ResourceBackend
             // clock: under a case clock in the past every cookie would go out already expired.
             'session.expire_on_close' => true,
             'auth.providers.users.model' => User::class,
+            // Tests swap the environment to `local` for CSRF; Inertia DevTools must not record then.
+            'inertia.devtools.enabled' => false,
         ]);
         DB::purge(self::CONNECTION);
         $seed = $case->seed();
@@ -273,8 +275,13 @@ final class CaseApp implements ResourceBackend
             config(['xitekit.idle' => ['minutes' => (int) $idle->minutes, 'login' => (string) $idle->login,
                 'passive_paths' => $this->control === 'widgets-extend' ? [] : $passive]]);
         }
-        $page = function (Request $request) use ($board) {
+        $owners = new CaseOwnerForms($this, $this->case ?? throw new LogicException('no case'), $this->control);
+        $owners->register();
+        $page = function (Request $request) use ($board, $owners) {
             $dashboard = Dashboard::make((string) $board->id)->title((string) $board->title)->grid((int) $board->grid->cols);
+            foreach ($owners->commands() as $command) {
+                $dashboard->button($command);
+            }
             foreach ($board->widgets as $widget) {
                 $built = match ($widget->type) {
                     'stat' => Widget::lazyStat((string) $widget->id, (string) $widget->label, (string) $widget->url),
