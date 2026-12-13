@@ -12,6 +12,7 @@ use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Table\BadgeVariant;
 use Xite\Xitekit\Core\Table\Column;
+use Xite\Xitekit\Core\Table\ColumnType;
 use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\Table\Decoration;
 use Xite\Xitekit\Core\Table\Display;
@@ -104,8 +105,46 @@ it('leaves out a hidden column with its filter, sort and search keys', function 
         ->and(property_exists($wire->sort, 'default'))->toBeFalse()
         ->and($wire->search->relations)->toBe([]);
 
-    $allowed = wire((clone $table)->authorize(['brands.view']));
-    expect($allowed->columns)->toHaveCount(1);
+    $allowed = wire($table->authorize(['brands.view']));
+    expect($allowed->columns)->toHaveCount(2)
+        ->and(wire($table->authorize([]))->columns)->toHaveCount(1);
+});
+
+it('leaves out the keys of a hidden stack child', function (): void {
+    $wire = wire(Table::make('t')
+        ->column(Column::text('name'), Column::stack('s', Column::text('title'), Column::text('salary')->can('x')->filterable()))
+        ->filter(Filter::number('salary'))
+        ->sort('-salary', 'salary', 'name')
+        ->search(Search::fields('name', 'salary')->allowlist('salary'))
+        ->authorize([]));
+
+    expect(property_exists($wire, 'filters'))->toBeFalse()
+        ->and($wire->sort->allowed)->toBe(['name'])
+        ->and(property_exists($wire->sort, 'default'))->toBeFalse()
+        ->and($wire->search->fields)->toBe(['name'])
+        ->and($wire->search->allowlist)->toBe([])
+        ->and($wire->columns[1]->columns)->toHaveCount(1);
+});
+
+it('keeps a gate per table for a shared column', function (): void {
+    $cost = Column::text('cost')->can('cost.view');
+    Table::make('a')->column(Column::text('name'), $cost)->authorize(['cost.view'])->toArray();
+
+    expect(fn () => Table::make('b')->column(Column::text('name'), $cost)->toArray())->toThrow(UnresolvedPermission::class);
+});
+
+it('hides a stack without a visible child also without authorize', function (): void {
+    $wire = wire(Table::make('t')->column(Column::text('a'), Column::stack('s', Column::text('b')->visibleIf(false))));
+
+    expect($wire->columns)->toHaveCount(1);
+});
+
+it('drops a quick filter whose filter of that name is hidden', function (): void {
+    $wire = wire(Table::make('t')
+        ->column(Column::text('st')->decoration(Decoration::quickFilter('st')))
+        ->filter(Filter::select('st')->option('a', 'A')->visibleIf(false), Filter::boolean('st')));
+
+    expect(property_exists($wire->columns[0], 'decorations'))->toBeFalse();
 });
 
 it('keeps a column filterable only while its filter is sent', function (): void {
@@ -162,6 +201,10 @@ it('refuses what breaks a secure default', function (Closure $build, string $mes
     'undeclared search key' => [fn () => Table::make('t')->column(Column::text('name'))->search(Search::fields('name')->allowlist('sku')), 'not in fields'],
     'no visible column' => [fn () => Table::make('t')->column(Column::text('name')->visibleIf(false)), 'no visible column'],
     'duplicate row command' => [fn () => Table::make('t')->column(Column::text('name'))->command(Command::rowAction('go', 'Go'), Command::rowAction('go', 'Again')), 'listed twice'],
+    'stack without children' => [fn () => Table::make('t')->column(Column::text('a'), Column::of(ColumnType::Stack, 's')), 'needs child'],
+    'secret column sort key without sort' => [fn () => Table::make('t')->column(Column::text('a')->sortable('password_hash')), 'looks like a secret'],
+    'masked relation path in search' => [fn () => Table::make('t')->column(Column::relation('owner')->masked(Mask::full()))->search(Search::fields()->relation(SearchRelation::of('owner', 'email'))), 'masked column `owner`'],
+    'masked stack' => [fn () => Table::make('t')->column(Column::stack('s', Column::text('a'))->masked(Mask::full())), 'mask its children'],
     'filter default off the options' => [fn () => Table::make('t')->column(Column::text('name'))->filter(Filter::select('status')->option('a', 'A')->default('b')), 'D36'],
 ]);
 
@@ -199,4 +242,12 @@ it('refuses arguments that break the schema at once', function (Closure $build):
     'per page 501' => [fn () => Pagination::of(501)],
     'range multiple' => [fn () => Filter::dateRange('d')->multiple()],
     'unsafe option' => [fn () => Filter::select('s')->option(2 ** 53, 'big')],
+    'secret fillFrom key' => [fn () => FormRef::to('f')->fillFrom('password', 'name')],
+    'secret prop behind JsonSerializable' => [fn () => Column::component('c', 'Chart')->props(['cfg' => new class implements JsonSerializable
+    {
+        public function jsonSerialize(): array
+        {
+            return ['api_key' => 'sk_live'];
+        }
+    }])],
 ]);

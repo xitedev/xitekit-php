@@ -7,6 +7,9 @@ namespace Xite\Xitekit\Core\Access;
 /**
  * Visibility of one entry, never serialized. The spec has no hidden flag for columns, commands
  * or menu entries: an entry the actor may not use is absent from the JSON.
+ *
+ * `authorize()` resolves the required permissions for one actor; calling it again for another
+ * actor resolves them anew, so a reused builder never keeps the last actor's answer.
  */
 final class Gate
 {
@@ -15,7 +18,9 @@ final class Gate
     /** @var list<string> */
     private array $required = [];
 
-    /** Some actor may not see the entry: a `can()` or `visibleIf()` was declared. */
+    /** Whether the actor of the last `authorize()` holds every required permission. */
+    private ?bool $allowed = null;
+
     private bool $conditional = false;
 
     public function visibleIf(bool $visible): void
@@ -27,46 +32,43 @@ final class Gate
     public function require(string $permission): void
     {
         $this->required[] = $permission;
-        $this->conditional = true;
+        $this->allowed = null;
     }
 
+    /** Some actor may not see the entry: a `can()` or `visibleIf()` was declared. */
     public function isConditional(): bool
     {
-        return $this->conditional;
-    }
-
-    public function markConditional(): void
-    {
-        $this->conditional = true;
+        return $this->conditional || $this->required !== [];
     }
 
     public function authorize(Permissions $permissions): void
     {
+        $allowed = true;
         foreach ($this->required as $permission) {
-            $this->hidden = $this->hidden || ! $permissions->allows($permission);
+            $allowed = $allowed && $permissions->allows($permission);
         }
-        $this->required = [];
+        $this->allowed = $allowed;
     }
 
     /**
      * Whether the entry is sent.
      *
-     * @throws UnresolvedPermission while a permission is unresolved on a visible entry
+     * @throws UnresolvedPermission while a permission is unresolved on an entry not hidden
      */
     public function check(): bool
     {
         if ($this->hidden) {
             return false;
         }
-        if ($this->required !== []) {
+        if ($this->required !== [] && $this->allowed === null) {
             throw new UnresolvedPermission($this->required[0]);
         }
 
-        return true;
+        return $this->allowed ?? true;
     }
 
     public function isVisible(): bool
     {
-        return ! $this->hidden && $this->required === [];
+        return ! $this->hidden && ($this->required === [] || $this->allowed === true);
     }
 }

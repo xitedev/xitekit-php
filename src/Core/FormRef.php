@@ -63,7 +63,11 @@ final class FormRef
     /** D73: send the opening form's current value of field `$source` as `fill[$child]`. */
     public function fillFrom(string $child, string $source): self
     {
-        $this->fillFrom[Check::name($child, 'fillFrom key')] = Check::name($source, 'fillFrom source');
+        Check::name($child, 'fillFrom key');
+        if (SecretName::looks($child)) {
+            throw new InvalidArgumentException(SecretName::refused('form fillFrom key', $child));
+        }
+        $this->fillFrom[$child] = Check::name($source, 'fillFrom source');
 
         return $this;
     }

@@ -14,6 +14,9 @@ final class TableSent
     /** @var array<string, true> cell names of the visible columns, stack children included */
     public array $cells = [];
 
+    /** Top-level columns sent. */
+    public int $columns = 0;
+
     /** @var array<string, true> cell names of the visible masked columns */
     public array $masked = [];
 

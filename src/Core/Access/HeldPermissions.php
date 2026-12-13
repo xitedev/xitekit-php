@@ -12,13 +12,13 @@ final readonly class HeldPermissions implements Permissions
     /** @param Closure(string): bool $allows */
     private function __construct(private Closure $allows) {}
 
-    /** @param Permissions|callable(string): bool|iterable<string> $permissions */
-    public static function of(Permissions|callable|iterable $permissions): Permissions
+    /** @param Permissions|Closure(string): bool|iterable<string> $permissions */
+    public static function of(Permissions|Closure|iterable $permissions): Permissions
     {
         if ($permissions instanceof Permissions) {
             return $permissions;
         }
-        if (is_callable($permissions)) {
+        if ($permissions instanceof Closure) {
             return new self(static fn (string $code): bool => $permissions($code) === true);
         }
         $held = [];

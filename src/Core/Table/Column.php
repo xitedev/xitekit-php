@@ -8,9 +8,11 @@ use InvalidArgumentException;
 use stdClass;
 use Xite\Xitekit\Core\Access\Gated;
 use Xite\Xitekit\Core\Access\Permissions;
+use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\InvalidPayload;
+use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Target;
@@ -444,12 +446,14 @@ final class Column
      */
     public function props(array $props): self
     {
+        // The encoder expands JsonSerializable objects: scan what goes on the wire.
+        $props = CanonicalJson::decode(CanonicalJson::encode((object) $props));
         $secret = self::nestedSecret($props);
         if ($secret !== null) {
             throw new InvalidArgumentException(SecretName::refused('component prop', $secret));
         }
 
-        return $this->option([ColumnType::Component], 'props', (object) $props);
+        return $this->option([ColumnType::Component], 'props', $props);
     }
 
     public function isMasked(): bool
@@ -542,7 +546,7 @@ final class Column
         }
         $cells = [];
         foreach ($this->columns as $child) {
-            if ($child->isVisible()) {
+            if ($child->isShown()) {
                 array_push($cells, ...$child->cellColumns());
             }
         }
@@ -550,20 +554,74 @@ final class Column
         return $cells;
     }
 
-    /** Resolve `can()` gates here and on stack children; a stack without visible children hides. */
+    /** Resolve `can()` gates here and on stack children. */
     public function authorize(Permissions $permissions): void
     {
         $this->gate()->authorize($permissions);
+        foreach ($this->columns ?? [] as $child) {
+            $child->authorize($permissions);
+        }
+    }
+
+    /**
+     * Whether the column is sent: its gate lets it through and, for a stack, a child is sent
+     * (`columns` has minItems 1, so a stack without a visible child is hidden whole).
+     *
+     * @throws UnresolvedPermission
+     */
+    public function isSent(): bool
+    {
+        if (! $this->gate()->check()) {
+            return false;
+        }
         if ($this->columns === null) {
-            return;
+            return true;
         }
         $any = false;
         foreach ($this->columns as $child) {
-            $child->authorize($permissions);
-            $any = $any || $child->isVisible();
+            $any = $child->isSent() || $any;
         }
-        if (! $any) {
-            $this->gate()->visibleIf(false);
+
+        return $any;
+    }
+
+    /** `isVisible()` that also hides a stack without a visible child; never throws. */
+    public function isShown(): bool
+    {
+        if (! $this->isVisible()) {
+            return false;
+        }
+        if ($this->columns === null) {
+            return true;
+        }
+        foreach ($this->columns as $child) {
+            if ($child->isShown()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The query keys of this column and its descendants, split by whether the actor is sent
+     * the column that names them.
+     *
+     * @param  array<string, true>  $visible
+     * @param  array<string, true>  $hidden
+     */
+    public function collectKeys(array &$visible, array &$hidden, bool $shown = true): void
+    {
+        $shown = $shown && $this->isShown();
+        foreach ($this->keys() as $key) {
+            if ($shown) {
+                $visible[$key] = true;
+            } else {
+                $hidden[$key] = true;
+            }
+        }
+        foreach ($this->columns ?? [] as $child) {
+            $child->collectKeys($visible, $hidden, $shown);
         }
     }
 
@@ -576,6 +634,12 @@ final class Column
         }
         if ($this->type === ColumnType::Component && ! isset($this->own['component'])) {
             return 'a component column needs `component`';
+        }
+        if ($this->type === ColumnType::Stack && $this->columns === null) {
+            return 'a stack needs child `columns`';
+        }
+        if ($this->columns !== null && $this->isMasked()) {
+            return "stack `{$name}` is not masked itself; mask its children";
         }
         if (! $this->isMasked()) {
             return null;
@@ -626,7 +690,7 @@ final class Column
         if ($this->columns !== null) {
             $children = [];
             foreach ($this->columns as $child) {
-                if ($child->gate()->check()) {
+                if ($child->isSent()) {
                     $children[] = $child->toWire($sentColumns, $filters, $quickFilters);
                 }
             }

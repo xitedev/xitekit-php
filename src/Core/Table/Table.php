@@ -99,9 +99,12 @@ final class Table implements JsonSerializable
         return $this;
     }
 
+    /** Adds copies: a column placed in two tables keeps a gate per table. */
     public function column(Column ...$columns): self
     {
-        array_push($this->columns, ...$columns);
+        foreach ($columns as $column) {
+            $this->columns[] = clone $column;
+        }
 
         return $this;
     }
@@ -109,14 +112,16 @@ final class Table implements JsonSerializable
     public function filter(Filter ...$filters): self
     {
         $this->filters ??= [];
-        array_push($this->filters, ...$filters);
+        foreach ($filters as $filter) {
+            $this->filters[] = clone $filter;
+        }
 
         return $this;
     }
 
     public function search(Search $search): self
     {
-        $this->search = $search;
+        $this->search = clone $search;
 
         return $this;
     }
@@ -170,6 +175,7 @@ final class Table implements JsonSerializable
     public function command(Command ...$commands): self
     {
         foreach ($commands as $command) {
+            $command = clone $command;
             match ($command->scope) {
                 CommandScope::Global => $this->globalButtons[] = $command,
                 CommandScope::Row => $this->rowButtons[] = $command,
@@ -195,7 +201,7 @@ final class Table implements JsonSerializable
     public function include(TableInclude|string ...$includes): self
     {
         foreach ($includes as $include) {
-            $this->includes[] = is_string($include) ? TableInclude::of($include) : $include;
+            $this->includes[] = is_string($include) ? TableInclude::of($include) : clone $include;
         }
 
         return $this;
@@ -222,9 +228,11 @@ final class Table implements JsonSerializable
     /**
      * Resolve every `can()` gate of the columns, filters, includes and commands for this actor.
      *
-     * @param  Permissions|callable(string): bool|iterable<string>  $permissions
+     * Call it again for another actor: each call resolves every gate anew.
+     *
+     * @param  Permissions|\Closure(string): bool|iterable<string>  $permissions
      */
-    public function authorize(Permissions|callable|iterable $permissions): self
+    public function authorize(Permissions|\Closure|iterable $permissions): self
     {
         $permissions = HeldPermissions::of($permissions);
         foreach ($this->columns as $column) {
@@ -320,7 +328,7 @@ final class Table implements JsonSerializable
         $pending = array_reverse($this->columns);
         while ($pending !== []) {
             $column = array_pop($pending);
-            if (! $column->isVisible()) {
+            if (! $column->isShown()) {
                 continue;
             }
             $relation = $column->relationName();
@@ -385,14 +393,14 @@ final class Table implements JsonSerializable
         $hidden = [];
         $masked = [];
         foreach ($this->columns as $column) {
-            foreach ($column->keys() as $key) {
-                if ($column->isVisible()) {
-                    $visible[$key] = true;
-                    if ($column->isMasked()) {
-                        $masked[$key] = true;
+            $column->collectKeys($visible, $hidden);
+            if ($column->isShown()) {
+                foreach ([$column, ...$column->cellColumns()] as $cell) {
+                    if ($cell->isMasked()) {
+                        foreach ($cell->keys() as $key) {
+                            $masked[$key] = true;
+                        }
                     }
-                } else {
-                    $hidden[$key] = true;
                 }
             }
         }
@@ -430,7 +438,8 @@ final class Table implements JsonSerializable
     {
         $sent = $this->sent();
         $this->checkSent($sent);
-        $hides = static fn (string $key): bool => isset($sent->hiddenKeys[$key]);
+        // A key under a hidden relation (`brand.title` of a hidden `brand`) goes with it.
+        $hides = static fn (string $key): bool => isset($sent->hiddenKeys[$key]) || isset($sent->hiddenKeys[explode('.', $key)[0]]);
 
         $sort = null;
         if ($this->sortAllowed !== null) {
@@ -446,6 +455,8 @@ final class Table implements JsonSerializable
             $allowed = array_values(array_filter($this->sortAllowed, static fn (string $key): bool => ! $hides($key)));
             $this->checkSort($sent, $allowed, $default);
             $sort = $default === null ? ['allowed' => $allowed] : ['allowed' => $allowed, 'default' => $default];
+        } else {
+            $this->checkSort($sent, [], null);
         }
         $search = $this->search?->toWire($hides);
         if ($this->search !== null) {
@@ -455,7 +466,7 @@ final class Table implements JsonSerializable
         $quick = $this->quickFilters($sent);
         $columns = [];
         foreach ($this->columns as $column) {
-            if ($column->gate()->check()) {
+            if ($column->isSent()) {
                 $columns[] = $column->toWire($sent->cells, $sent->filters, $quick);
             }
         }
@@ -541,25 +552,18 @@ final class Table implements JsonSerializable
         $visibleKeys = [];
         $hiddenKeys = [];
         foreach ($this->columns as $column) {
-            if ($column->gate()->check()) {
+            // Every gate, stack children included, is checked: an unresolved one throws.
+            if ($column->isSent()) {
+                $sent->columns++;
                 $sent->cells[$column->name] = true;
-                if ($column->isMasked()) {
-                    $sent->masked[$column->name] = true;
-                }
                 foreach ($column->cellColumns() as $cell) {
                     $sent->cells[$cell->name] = true;
                     if ($cell->isMasked()) {
                         $sent->masked[$cell->name] = true;
                     }
                 }
-                foreach ($column->keys() as $key) {
-                    $visibleKeys[$key] = true;
-                }
-            } else {
-                foreach ($column->keys() as $key) {
-                    $hiddenKeys[$key] = true;
-                }
             }
+            $column->collectKeys($visibleKeys, $hiddenKeys);
         }
         $sent->hiddenKeys = array_diff_key($hiddenKeys, $visibleKeys);
         $encode = Href::encodeUriComponent(...);
@@ -590,9 +594,11 @@ final class Table implements JsonSerializable
             $sent->targets[] = 'reorder';
         }
         foreach ($this->columns as $column) {
-            if ($column->isRevealable() && isset($sent->masked[$column->name])) {
-                $sent->targets[] = 'reveal';
-                break;
+            foreach ($column->isShown() ? $column->cellColumns() : [] as $cell) {
+                if ($cell->isRevealable() && isset($sent->masked[$cell->name])) {
+                    $sent->targets[] = 'reveal';
+                    break 2;
+                }
             }
         }
         foreach ($this->includes ?? [] as $include) {
@@ -619,7 +625,7 @@ final class Table implements JsonSerializable
                 $keys[$command->key] = true;
             }
         }
-        if ($sent->cells === []) {
+        if ($sent->columns === 0) {
             throw new InvalidPayload("table `{$id}` has no visible column; columns needs at least one");
         }
         if ($this->includes !== null) {
@@ -681,12 +687,14 @@ final class Table implements JsonSerializable
             $keys[] = ltrim($part, '-');
         }
         foreach ($this->columns as $column) {
-            if (isset($sent->cells[$column->name]) && $column->sortKey() !== null) {
-                $keys[] = $column->sortKey();
+            foreach ($column->isShown() ? [$column, ...$column->cellColumns()] : [] as $one) {
+                if ($one->sortKey() !== null) {
+                    $keys[] = $one->sortKey();
+                }
             }
         }
         foreach ($keys as $key) {
-            if (isset($sent->masked[$key])) {
+            if (isset($sent->masked[$key]) || isset($sent->masked[explode('.', $key)[0]])) {
                 throw new InvalidPayload("table `{$this->id}`: masked column `{$key}` is in sort or search");
             }
             if (SecretName::looks($key) && ! $this->clearedKey($key)) {
@@ -698,8 +706,12 @@ final class Table implements JsonSerializable
     /** @param callable(string): bool $hides */
     private function checkSearch(TableSent $sent, Search $search, callable $hides): void
     {
-        foreach ([...$search->searchedFields(), ...$search->exactFields(), ...$search->allowlisted()] as $key) {
-            if (! $hides($key) && isset($sent->masked[$key])) {
+        $relationKeys = [];
+        foreach ($search->relations() as $relation) {
+            $relationKeys[] = $relation->path;
+        }
+        foreach ([...$search->searchedFields(), ...$search->exactFields(), ...$search->allowlisted(), ...$relationKeys] as $key) {
+            if (! $hides($key) && (isset($sent->masked[$key]) || isset($sent->masked[explode('.', $key)[0]]))) {
                 throw new InvalidPayload("table `{$this->id}`: masked column `{$key}` is in sort or search");
             }
         }
@@ -773,12 +785,14 @@ final class Table implements JsonSerializable
     {
         $byName = [];
         foreach ($this->filters ?? [] as $filter) {
-            $byName[$filter->name] ??= $filter;
+            if (isset($sent->filters[$filter->name]) && $filter->isVisible()) {
+                $byName[$filter->name] ??= $filter;
+            }
         }
         $pairs = [];
         $walk = static function (Column $column) use (&$walk, &$pairs, $sent, $byName): void {
             foreach ($column->children() as $child) {
-                if ($child->isVisible()) {
+                if ($child->isShown()) {
                     $walk($child);
                 }
             }
@@ -793,7 +807,7 @@ final class Table implements JsonSerializable
             }
         };
         foreach ($this->columns as $column) {
-            if ($column->isVisible()) {
+            if ($column->isShown()) {
                 $walk($column);
             }
         }
