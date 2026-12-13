@@ -260,6 +260,13 @@ README.
   detail page's table widget (D92 item 2, D144) through `Calls::reorder()` with the record
   reached first and the rows limited to that record inside the scope; detail-widget-reorder
   passes, with its fault controls.
+- Palette part c (XIT-538): `Laravel\PaletteSearch` reads `GET /_xk/palette` (D79, D105, D148,
+  D161): `400` without `X-Xitekit` or under `X-Inertia`, null (answer `{modules: []}`) for a
+  call outside the contract, while search is off, or with a cursor that does not open; next-page
+  cursors sealed for the actor, login session, module and term with a lifetime
+  (`CursorLifetime`, 60 minutes by default); `answer()` keeps only the asked module on a next
+  page, refuses cursors it did not seal and sends exactly `no-store`. palette-scope passes, with
+  its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
