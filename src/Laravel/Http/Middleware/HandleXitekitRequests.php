@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\Http\Middleware;
 
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Middleware;
+use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Laravel\Pages;
 
 /**
@@ -15,6 +18,10 @@ use Xite\Xitekit\Laravel\Pages;
  * always sent, `{}` without errors, D33), so pages other than `Xitekit` (error pages, an app's
  * own components) get the shared props too. `Xitekit` pages are rendered by
  * {@see Pages::render()}, which sends its own `xk` and `errors`.
+ *
+ * The page `url` must be a same-origin `localHref` (`page.schema.json`), but Inertia copies the
+ * path and query as sent: {@see self::pageUrl()} percent-encodes what encoding can fix, and
+ * {@see RobotsTag} answers `404` for a xitekit page whose `url` is still not a `localHref`.
  */
 final class HandleXitekitRequests extends Middleware
 {
@@ -23,6 +30,28 @@ final class HandleXitekitRequests extends Middleware
         $view = config('xitekit.root_view', 'app');
 
         return is_string($view) && $view !== '' ? $view : 'app';
+    }
+
+    public function urlResolver(): Closure
+    {
+        return static fn (Request $request): string => self::pageUrl($request);
+    }
+
+    /**
+     * Inertia's page `url` (path and query, trailing slash kept) with the bytes `localHref`
+     * refuses but percent-encoding can fix encoded: a raw backslash in the query, `[ ] " { } | ^`
+     * and the backtick, non-ASCII bytes. A `.` or `..` segment, an empty segment or an encoded
+     * `/` or `\` stays as it is, for {@see RobotsTag} to refuse.
+     */
+    public static function pageUrl(Request $request): string
+    {
+        $url = Str::start(Str::after($request->fullUrl(), $request->getSchemeAndHttpHost()), '/');
+        if (str_ends_with(Str::before($request->getRequestUri(), '?'), '/')) {
+            $query = Str::contains($url, '?') ? '?'.Str::after($url, '?') : '';
+            $url = Str::finish(Str::before($url, '?'), '/').$query;
+        }
+
+        return Href::encodeLocal($url);
     }
 
     /** @return array<string, mixed> */

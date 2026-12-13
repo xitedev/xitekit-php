@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
@@ -118,4 +119,24 @@ it('keeps the app\'s shared props for later renders', function (): void {
     Inertia::share('flag', 'kept');
     Pages::render(Page::dashboard(Dashboard::make('home')->authorize([])));
     expect(Inertia::getShared('flag'))->toBe('kept');
+});
+
+it('sends a user back only to a same-origin intended page', function (): void {
+    $request = fn (): Request => tap(Request::create('http://localhost/login'), function ($request): void {
+        $request->setLaravelSession(app('session.store'));
+    });
+    foreach ([
+        'http://localhost/items/7?tab=2' => '/items/7?tab=2',
+        'http://localhost.evil.example.test/x' => '/dashboard',
+        'https://evil.example.test/items' => '/dashboard',
+        'http://localhost//evil.example.test/x' => '/dashboard',
+        'http://localhost' => '/dashboard',
+    ] as $remembered => $target) {
+        $now = $request();
+        $now->session()->put('url.intended', $remembered);
+        expect(Pages::intended($now, '/dashboard'))->toBe($target)
+            ->and($now->session()->has('url.intended'))->toBeFalse();
+    }
+    expect(Pages::intended(Request::create('/login'), '/dashboard'))->toBe('/dashboard')
+        ->and(fn () => Pages::intended($request(), 'https://evil.example.test/'))->toThrow(InvalidArgumentException::class);
 });

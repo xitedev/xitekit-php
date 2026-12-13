@@ -12,13 +12,17 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
+use Xite\Xitekit\Laravel\Http\Middleware\IdleTimeout;
 use Xite\Xitekit\Laravel\Http\Middleware\IgnoreErrorBag;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
+use Xite\Xitekit\Laravel\Http\Middleware\Passive;
 use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
+use Xite\Xitekit\Laravel\Http\Middleware\RobotsTag;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 
@@ -78,12 +82,14 @@ final class XitekitServiceProvider extends ServiceProvider
         // A broken setting fails at start-up, not on the first request.
         SessionBeforeCsrf::guests(Protocol::prefix());
         SessionBeforeCsrf::guards();
+        IdleTimeout::settings();
         $this->app->make(SecurityHeadersPolicy::class);
         $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
             $handler = is_object($handler) ? self::foundationHandler($handler) : null;
             if ($handler !== null) {
                 $handler->renderable(PageFormAnswers::invalid(...));
                 $handler->renderable(PageFormAnswers::throttled(...));
+                $handler->respondUsing(ErrorPages::respond(...));
                 // A save body keeps every input under `values`: never flash it back.
                 $handler->dontFlash(['values', ...self::PASSWORD_VALUES, 'currentPassword', 'currentPassword_confirmation']);
             }
@@ -99,6 +105,7 @@ final class XitekitServiceProvider extends ServiceProvider
                 }
             });
         }
+        Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');
         if ($this->app->runningInConsole()) {
             $this->publishes([
                 __DIR__.'/../../config/xitekit.php' => config_path('xitekit.php'),
@@ -123,12 +130,13 @@ final class XitekitServiceProvider extends ServiceProvider
         // Inside the Inertia middleware, so PageForm checks a redirect before Inertia rewrites it.
         $middleware->prependToPriorityList(FormValues::class, HandleXitekitRequests::class);
         $middleware->trimStrings(except: [...self::PASSWORD_VALUES, ...self::CHANNEL_AUTH_FIELDS]);
-        $middleware->prepend([SecurityHeaders::class, RequireXitekitHeader::class]);
+        $middleware->prepend([SecurityHeaders::class, RobotsTag::class, RequireXitekitHeader::class]);
         $middleware->web(
-            append: [HandleXitekitRequests::class],
+            append: [HandleXitekitRequests::class, IdleTimeout::class],
             prepend: [IgnoreErrorBag::class],
             replace: [PreventRequestForgery::class => SessionBeforeCsrf::class],
         );
+        $middleware->alias(['xitekit.passive' => Passive::class]);
     }
 
     private static function foundationHandler(object $handler): ?Handler
@@ -154,6 +162,9 @@ final class XitekitServiceProvider extends ServiceProvider
         if (($global[0] ?? null) !== SecurityHeaders::class) {
             $problems[] = 'SecurityHeaders is not the first global middleware';
         }
+        if (($global[1] ?? null) !== RobotsTag::class) {
+            $problems[] = 'RobotsTag is not the second global middleware';
+        }
         if (! in_array(RequireXitekitHeader::class, $global, true)) {
             $problems[] = 'RequireXitekitHeader is not global middleware';
         }
@@ -163,6 +174,9 @@ final class XitekitServiceProvider extends ServiceProvider
         }
         if (! in_array(HandleXitekitRequests::class, $web, true)) {
             $problems[] = 'the web group has no HandleXitekitRequests';
+        }
+        if (! in_array(IdleTimeout::class, $web, true)) {
+            $problems[] = 'the web group has no IdleTimeout';
         }
         if (in_array(PreventRequestForgery::class, $web, true)) {
             $problems[] = 'the web group still has PreventRequestForgery';

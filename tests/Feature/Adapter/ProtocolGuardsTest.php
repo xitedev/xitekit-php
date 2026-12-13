@@ -122,9 +122,11 @@ it('lists what an app left out of the middleware', function (): void {
     $kernel->setMiddlewareGroups(['web' => [PreventRequestForgery::class]]);
     expect(XitekitServiceProvider::installProblems($kernel))->toBe([
         'SecurityHeaders is not the first global middleware',
+        'RobotsTag is not the second global middleware',
         'RequireXitekitHeader is not global middleware',
         'the web group has no SessionBeforeCsrf',
         'the web group has no HandleXitekitRequests',
+        'the web group has no IdleTimeout',
         'the web group still has PreventRequestForgery',
     ]);
 });
