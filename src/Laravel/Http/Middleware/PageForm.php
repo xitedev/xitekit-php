@@ -82,6 +82,17 @@ final class PageForm
 
             return $response;
         }
+        // A `201` with a `Location` counts too: Inertia turns any of Symfony's redirects
+        // (`isRedirect()`, `201` included) with a fragment into its own `409` after this runs.
+        if ($response->getStatusCode() === 201 && $response->headers->has('Location')) {
+            $target = $allowed((string) $response->headers->get('Location'));
+            if ($target === null) {
+                return self::refused();
+            }
+            $response->headers->set('Location', $target);
+
+            return $response;
+        }
         if (! in_array($response->getStatusCode(), [301, 302, 303, 307, 308], true)) {
             return $response;
         }

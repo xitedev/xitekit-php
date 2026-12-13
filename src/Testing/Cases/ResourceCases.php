@@ -23,8 +23,14 @@ use stdClass;
  */
 final class ResourceCases
 {
-    /** Step keys the reference runner knows that this one does not send yet. */
-    private const array LATER = ['as', 'becomes', 'tamper', 'deviceOf', 'account', 'sameAs', 'headAs', 'multipart'];
+    /** The step keys this runner sends; a step with any other breaks the case. */
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom'];
+
+    /**
+     * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
+     * cases break instead of passing without them.
+     */
+    private const array LATER_SUBJECTS = ['detail', 'dashboard', 'media', 'notifications'];
 
     private function __construct() {}
 
@@ -38,10 +44,17 @@ final class ResourceCases
     {
         CaseFiles::assertValid($backend, $dir);
         $case = ResourceCase::load($dir);
+        if (in_array($case->case->subject ?? null, self::LATER_SUBJECTS, true)) {
+            throw new MalformedCase("{$case->id}: this runner does not check `{$case->case->subject}` cases yet");
+        }
         $problems = [];
+        $before = Carbon::getTestNow();
         try {
             foreach ($case->running() as $actor) {
                 $expected = $case->expected($actor->nameInCase);
+                if ($case->effects($actor->nameInCase) !== null) {
+                    throw new MalformedCase("{$case->id}: this runner does not check `effects` yet");
+                }
                 $backend->start($case);
                 self::travel($case->clock());
                 $jar = new Jar;
@@ -56,7 +69,8 @@ final class ResourceCases
                 }
             }
         } finally {
-            self::travel(null);
+            Carbon::setTestNow($before);
+            CarbonImmutable::setTestNow($before);
         }
 
         return $problems;
@@ -99,8 +113,8 @@ final class ResourceCases
         foreach ($case->steps as $index => $declared) {
             $id = is_string($declared->id ?? null) ? $declared->id : '?';
             $want = $expected[$index];
-            foreach (self::LATER as $key) {
-                if (property_exists($declared, $key)) {
+            foreach (array_keys(get_object_vars($declared)) as $key) {
+                if (! in_array($key, self::STEP_KEYS, true)) {
                     throw new MalformedCase("{$case->id}: {$id}: this runner does not send `{$key}` steps yet");
                 }
             }
@@ -141,7 +155,8 @@ final class ResourceCases
                 $earlier = $jarsBefore[$from] ?? throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no earlier step");
             }
             $needles = [...$always, ...self::needles($leaks, $id)];
-            $answer = Requests::send($step, $earlier ?? $jar, $tablePage, $backend->origin());
+            // A `jarFrom` step sends the earlier cookies, also when it is `anonymous` too.
+            $answer = Requests::send($step, $earlier ?? $jar, $tablePage, $backend->origin(), $earlier);
             if ($earlier !== null && $answer->status >= 200 && $answer->status < 300) {
                 $problems[] = "{$id}: the signed-out session's cookies were served ({$answer->status})";
             }

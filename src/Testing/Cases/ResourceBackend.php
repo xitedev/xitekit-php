@@ -11,8 +11,10 @@ namespace Xite\Xitekit\Testing\Cases;
 interface ResourceBackend extends CaseChecks
 {
     /**
-     * Make the running application answer `$case`: a fresh database holding `$case->seed()`,
-     * and the case's pages and endpoints.
+     * Make the running application answer `$case` for the next actor, as a freshly started
+     * application would: a fresh database holding `$case->seed()`, empty caches and rate
+     * limiters, no session of an earlier actor reachable, and the case's pages and endpoints.
+     * The runner calls it once per actor.
      */
     public function start(ResourceCase $case): void;
 

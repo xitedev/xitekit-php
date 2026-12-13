@@ -8,6 +8,7 @@ use Illuminate\Container\Container;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Session\Store;
+use Inertia\Inertia;
 use stdClass;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
@@ -23,6 +24,11 @@ final class Requests
     /** D225: the token a `csrf: "wrong"` step sends. */
     public const string WRONG_CSRF_TOKEN = 'xitekit-wrong-csrf-token';
 
+    /** The locale and default guard of the first request, restored before each one. */
+    private static ?string $locale = null;
+
+    private static ?string $guard = null;
+
     private function __construct() {}
 
     /**
@@ -32,7 +38,7 @@ final class Requests
      * request claims `Sec-Fetch-Site: same-origin` but a forged one (`csrf`) and a cookieless
      * one (`anonymous`), which claim a cross-site sender and carry no token or a wrong one.
      */
-    public static function send(stdClass $step, Jar $jar, ?string $tablePage, string $origin): Answer
+    public static function send(stdClass $step, Jar $jar, ?string $tablePage, string $origin, ?Jar $anonymousJar = null): Answer
     {
         $url = is_string($step->url ?? null) ? $step->url : throw new MalformedCase('a step without `url`');
         $method = is_string($step->method ?? null) ? $step->method : 'GET';
@@ -77,11 +83,11 @@ final class Requests
             $headers['Content-Type'] = 'application/json';
             $content = (string) json_encode($step->body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
         }
-        $headers['Sec-Fetch-Site'] = 'same-origin';
+        $headers['Sec-Fetch-Site'] ??= 'same-origin';
         $cookies = $jar;
         if (($step->anonymous ?? null) === true) {
             $headers['Sec-Fetch-Site'] = 'cross-site';
-            $cookies = new Jar;
+            $cookies = $anonymousJar ?? new Jar;
         }
         $csrf = $step->csrf ?? null;
         if ($csrf === 'absent') {
@@ -115,6 +121,10 @@ final class Requests
         assert($store instanceof Store);
         $store->flush();
         $store->setId(null);
+        $app->forgetScopedInstances();
+        $app->make('translator')->setLocale(self::$locale ??= self::text(config('app.locale'), 'en'));
+        $app->make('config')->set('auth.defaults.guard', self::$guard ??= self::text(config('auth.defaults.guard'), 'web'));
+        Inertia::flushShared();
         $cookies = $app->make('cookie');
         $cookies->flushQueuedCookies();
         $server = [];
@@ -125,7 +135,15 @@ final class Requests
         if ($content !== null) {
             $server['CONTENT_LENGTH'] = (string) strlen($content);
         }
-        $request = Request::createFromBase(SymfonyRequest::create($uri, $method, [], $cookieValues, [], $server, $content));
+        $base = SymfonyRequest::create($uri, $method, [], $cookieValues, [], $server, $content);
+        // `create` adds browser-like defaults; a step sends exactly its own headers.
+        foreach (['Accept', 'Accept-Language', 'Accept-Charset', 'User-Agent'] as $default) {
+            if (! array_any(array_keys($headers), static fn (string $name): bool => strcasecmp($name, $default) === 0)) {
+                $base->headers->remove($default);
+                $base->server->remove('HTTP_'.strtoupper(str_replace('-', '_', $default)));
+            }
+        }
+        $request = Request::createFromBase($base);
         $kernel = $app->make(Kernel::class);
         $response = $kernel->handle($request);
         $body = self::body($response);
@@ -160,6 +178,11 @@ final class Requests
         }
 
         return $cookies;
+    }
+
+    private static function text(mixed $value, string $default): string
+    {
+        return is_string($value) && $value !== '' ? $value : $default;
     }
 
     private static function body(Response $response): string

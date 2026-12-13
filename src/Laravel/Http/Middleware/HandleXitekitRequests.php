@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Http\Middleware;
 
 use Closure;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Middleware;
+use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Laravel\Pages;
 
@@ -57,6 +59,17 @@ final class HandleXitekitRequests extends Middleware
         }
 
         return Href::encodeLocal($url);
+    }
+
+    /**
+     * Inertia answers an empty `200` with `Redirect::back()` after the page form checked the
+     * answer: a page form's submit goes to its own page instead, never to a `Referer`.
+     */
+    public function onEmptyResponse(Request $request, Response $response): Response
+    {
+        $form = PageForm::of($request);
+
+        return $form === null ? parent::onEmptyResponse($request, $response) : new RedirectResponse($form['page'], 303);
     }
 
     /** @return array<string, mixed> */

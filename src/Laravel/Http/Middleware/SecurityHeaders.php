@@ -53,7 +53,9 @@ final class SecurityHeaders
         if ($response->isRedirection() && $response->headers->has('Location')
             && ! $response instanceof StreamedResponse && ! $response instanceof BinaryFileResponse) {
             $response->setContent('');
-            $response->headers->remove('Content-Type');
+            foreach (['Content-Type', 'Content-Length', 'ETag'] as $name) {
+                $response->headers->remove($name);
+            }
         }
         $succeeded = $response->isSuccessful() || $response->getStatusCode() === 304;
         $headers = $response->headers;

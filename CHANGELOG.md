@@ -133,7 +133,9 @@ README.
   `statusIn`, `location`, exact and patterned headers, strict CSP, documents, `bodyValues`,
   schemas and bodies, leak scans and fresh CSP nonces; keys it does not check yet break the
   case. `access/page-form-errors` and `access/rate-limited-submit` pass on the workbench.
-  Redirects go out without a body.
+  Redirects go out without a body. `PageForm` also checks the `Location` of a `201`, which
+  Inertia turns into its own `409` when it has a fragment, and an empty Inertia answer of a
+  page form goes to the form's page instead of Inertia's `Redirect::back()`.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

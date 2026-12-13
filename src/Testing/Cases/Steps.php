@@ -32,6 +32,9 @@ final class Steps
                 throw new MalformedCase("{$id}: the runner does not support `{$key}`");
             }
         }
+        if (property_exists($expected, 'body') && property_exists($expected, 'bodyFile')) {
+            throw new MalformedCase("{$id}: `body` and `bodyFile` go apart");
+        }
         $expectedBody = property_exists($expected, 'body') ? $expected->body : null;
         $hasBody = property_exists($expected, 'body');
         if (is_string($expected->bodyFile ?? null)) {
@@ -39,7 +42,7 @@ final class Steps
             $hasBody = true;
         }
         $schema = is_string($expected->schema ?? null) ? $expected->schema : null;
-        if (isset($expected->bodyValues)) {
+        if (property_exists($expected, 'bodyValues')) {
             $alone = ($expected->status ?? null) === 200 && $schema !== null
                 && array_all(['body', 'bodyFile', 'file', 'document'], static fn (string $key): bool => ! property_exists($expected, $key));
             if (! $alone) {
@@ -48,7 +51,7 @@ final class Steps
         }
         $problems = [];
         $status = $answer->status;
-        if (isset($expected->statusIn)) {
+        if (property_exists($expected, 'statusIn')) {
             return self::statusIn($backend, $id, $step, $expected, $answer);
         }
         $want = is_int($expected->status ?? null) ? $expected->status : 0;

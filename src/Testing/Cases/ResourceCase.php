@@ -64,7 +64,7 @@ final readonly class ResourceCase
             $running[] = $this->actors[$name];
         }
 
-        return $running;
+        return $running === [] ? throw new MalformedCase("{$this->id}: case.json names no actors") : $running;
     }
 
     public function actor(string $name): CaseActor
@@ -104,6 +104,14 @@ final readonly class ResourceCase
         }
 
         return $expected;
+    }
+
+    /** The `effects` of `expected.<actor>.protocol.json`, null when it has none. */
+    public function effects(string $actor): mixed
+    {
+        $file = self::object($this->dir, "expected.{$actor}.protocol.json");
+
+        return $file->effects ?? null;
     }
 
     /** A file of the case directory, decoded (objects as `stdClass`). */
