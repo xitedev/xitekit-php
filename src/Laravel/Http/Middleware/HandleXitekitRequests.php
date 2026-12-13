@@ -27,6 +27,11 @@ final class HandleXitekitRequests extends Middleware
 {
     public function rootView(Request $request): string
     {
+        return self::rootViewName();
+    }
+
+    public static function rootViewName(): string
+    {
         $view = config('xitekit.root_view', 'app');
 
         return is_string($view) && $view !== '' ? $view : 'app';

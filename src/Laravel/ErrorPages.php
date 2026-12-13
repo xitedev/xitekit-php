@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel;
 
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 use Xite\Xitekit\Core\ErrorPage\ErrorProps;
 use Xite\Xitekit\Core\Validate;
+use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 
 /**
  * The answers of HTTP errors (registered by {@see XitekitServiceProvider} as the exception
@@ -71,12 +77,16 @@ final class ErrorPages
             && $client !== Client::Json
             && ! ($client === Client::Document && $request->expectsJson());
         if (! $pageGet) {
-            return $response instanceof JsonResponse || $client === Client::Json || $request->expectsJson()
-                ? self::json($response, $status)
-                : $response;
+            // Any other client gets a bare body: Laravel's debug page (trace, SQL) never leaves.
+            return self::json($response, $status, $error);
         }
+        try {
+            return self::page($response, $request, $status);
+        } catch (Throwable $failed) {
+            report($failed);
 
-        return self::page($response, $request, $status);
+            return self::withHeadersOf(new JsonResponse(['message' => ErrorProps::genericMessage($status)], $status), $response);
+        }
     }
 
     /** Seconds of a `Retry-After` (seconds or an HTTP-date, rounded up), 1 to a day; null when unreadable. */
@@ -96,10 +106,29 @@ final class ErrorPages
         return max(1, min(ErrorProps::MAX_RETRY_AFTER, $seconds));
     }
 
-    private static function json(Response $response, int $status): Response
+    /**
+     * Whether the message of `$error` is the app's own words: a validation or authentication
+     * refusal, or an HTTP error the app raised itself (`abort()`, a policy denial). Laravel's
+     * conversions (a model not found names its class and key) and the router's `404`/`405`
+     * texts say what exists, so they give way to the generic message.
+     */
+    private static function ownMessage(Throwable $error, int $status): bool
+    {
+        if ($status === 404 || $status === 405) {
+            return false;
+        }
+
+        return match (true) {
+            $error instanceof ValidationException, $error instanceof AuthenticationException => true,
+            $error instanceof HttpExceptionInterface => $error->getPrevious() === null || $error->getPrevious() instanceof AuthorizationException,
+            default => false,
+        };
+    }
+
+    private static function json(Response $response, int $status, Throwable $error): Response
     {
         $body = json_decode((string) $response->getContent(), true);
-        $message = is_array($body) && is_string($body['message'] ?? null) && $body['message'] !== '' && Validate::plainText($body['message'])
+        $message = self::ownMessage($error, $status) && is_array($body) && is_string($body['message'] ?? null) && $body['message'] !== '' && Validate::plainText($body['message'])
             ? $body['message']
             : ErrorProps::genericMessage($status);
         $clean = ['message' => $status >= 500 ? ErrorProps::genericMessage($status) : $message];
@@ -115,6 +144,10 @@ final class ErrorPages
 
     private static function page(Response $response, Request $request, int $status): Response
     {
+        // Requests that never reached the Inertia middleware (an unknown URL, a global
+        // middleware's refusal) still get the app's root view and a localHref page url.
+        Inertia::setRootView(HandleXitekitRequests::rootViewName());
+        Inertia::resolveUrlUsing(HandleXitekitRequests::pageUrl(...));
         $message = self::$message === null ? null : (self::$message)($status, $request);
         if ($message === null || $message === '' || ! Validate::plainText($message) || mb_strlen($message) > 500) {
             $message = ErrorProps::genericMessage($status);
@@ -122,7 +155,7 @@ final class ErrorPages
         $props = ErrorProps::make($status, $message);
         $retry = $response->headers->get('Retry-After');
         if (($status === 429 || $status === 503) && $retry !== null) {
-            $seconds = self::retryAfterSeconds($retry, (int) floor(microtime(true) * 1000));
+            $seconds = self::retryAfterSeconds($retry, (int) Date::now()->getTimestampMs());
             if ($seconds !== null) {
                 $props->retryAfter($seconds);
             }

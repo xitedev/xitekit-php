@@ -39,5 +39,8 @@ final class AdapterApp
         foreach ($middleware->getMiddlewarePriorityPrepends() as $prepend => $before) {
             $kernel->addToMiddlewarePriorityBefore($before, $prepend);
         }
+        foreach ($middleware->getMiddlewarePriorityAppends() as $append => $after) {
+            $kernel->addToMiddlewarePriorityAfter($after, $append);
+        }
     }
 }

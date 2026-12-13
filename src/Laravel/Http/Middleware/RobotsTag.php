@@ -12,6 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Laravel\DocumentHead;
+use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\Protocol;
 
 /**
@@ -38,6 +39,10 @@ final class RobotsTag
             return self::noindex($response);
         }
         $page = self::page($response);
+        if ($page === false && $request->attributes->get(Pages::RENDERED) === true) {
+            // A xitekit page whose body cannot be read here (a `HEAD`, an SSR document): fail closed.
+            return self::noindex($response);
+        }
         if ($page === false) {
             return $response->getStatusCode() >= 300 ? self::noindex($response) : $response;
         }
@@ -50,8 +55,10 @@ final class RobotsTag
         }
         try {
             $head = DocumentHead::of($page);
-        } catch (InvalidArgumentException) {
-            return new JsonResponse(['message' => 'Server Error'], 500);
+        } catch (InvalidArgumentException $error) {
+            report($error);
+
+            return self::noindex(new JsonResponse(['message' => 'Server Error'], 500));
         }
 
         return $head === null || $head->noindex() ? self::noindex($response) : $response;

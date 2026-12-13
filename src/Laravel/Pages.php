@@ -30,6 +30,9 @@ use Xite\Xitekit\Core\Validate;
  */
 final class Pages
 {
+    /** The request attribute that marks a request answered with a xitekit page. */
+    public const string RENDERED = '_xk_page';
+
     /** @var (Closure(Request): SharedProps)|null */
     private static ?Closure $resolver = null;
 
@@ -76,6 +79,7 @@ final class Pages
     public static function render(Page $page, ?Request $request = null): Response
     {
         $request ??= request();
+        $request->attributes->set(self::RENDERED, true);
         if (! $page->carriesShared()) {
             $page = $page->shared(self::sharedFor($request));
         }
@@ -161,6 +165,7 @@ final class Pages
      * absolute `url.intended` Laravel remembered, whose origin came from the `Host` header of that
      * earlier request. This pulls (reads and forgets) it, keeps it only when its origin is this
      * request's, and returns the rest when it is a same-origin `localHref` (D25).
+     * Under a sub-directory install the path includes the base path, as Laravel remembered it.
      * Throws when `$fallback` is not a same-origin path: that is a programming error.
      */
     public static function intended(Request $request, string $fallback): string

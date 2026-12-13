@@ -5,7 +5,9 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Workbench\App\Models\User;
+use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\IdleTimeout;
+use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Tests\Support\AdapterApp;
 
 beforeEach(function (): void {
@@ -84,4 +86,31 @@ it('is off without minutes and refuses bad settings', function (): void {
         config()->set('xitekit.idle', ['minutes' => 30, ...$bad]);
         expect(fn () => IdleTimeout::settings())->toThrow(InvalidArgumentException::class);
     }
+});
+
+it('signs out an Inertia GET of an ended session with a cleared history', function (): void {
+    $this->travel(30)->minutes();
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertStatus(302)->assertHeader('Location', '/login');
+    expect(session('inertia.clear_history'))->toBeTrue();
+});
+
+it('counts a passive path in either spelling and ends a session whose mark is missing or broken', function (): void {
+    $this->travel(29)->minutes();
+    $this->getJson('/_xk/%77idgets/open-items', $this->json)->assertOk();
+    $this->travel(1)->minutes();
+    $this->get('/dashboard')->assertStatus(302);
+    $this->get('/sign-in');
+    session()->forget(IdleTimeout::SESSION_KEY);
+    $this->getJson('/_xk/widgets/open-items', $this->json)->assertStatus(401);
+    $this->get('/sign-in');
+    session()->put(IdleTimeout::SESSION_KEY, 'yesterday');
+    $this->get('/dashboard')->assertStatus(302);
+});
+
+it('answers an ended session before a page form or throttle sees it', function (): void {
+    Route::middleware(['web', FormValues::class, PageForm::at('/items'), 'throttle:5,1'])
+        ->post('/items', fn () => redirect('/items/1'));
+    $this->travel(30)->minutes();
+    $this->postJson('/items', ['_token' => session()->token(), 'values' => []], ['X-Xitekit' => '1'])
+        ->assertStatus(401)->assertExactJson(['message' => 'Unauthenticated.']);
 });

@@ -12,6 +12,7 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
@@ -129,6 +130,9 @@ final class XitekitServiceProvider extends ServiceProvider
         $middleware->prependToPriorityList(AuthenticatesRequests::class, PageForm::class);
         // Inside the Inertia middleware, so PageForm checks a redirect before Inertia rewrites it.
         $middleware->prependToPriorityList(FormValues::class, HandleXitekitRequests::class);
+        // Right after the session: an ended session is answered before auth, throttles and page
+        // forms see the request.
+        $middleware->appendToPriorityList(StartSession::class, IdleTimeout::class);
         $middleware->trimStrings(except: [...self::PASSWORD_VALUES, ...self::CHANNEL_AUTH_FIELDS]);
         $middleware->prepend([SecurityHeaders::class, RobotsTag::class, RequireXitekitHeader::class]);
         $middleware->web(

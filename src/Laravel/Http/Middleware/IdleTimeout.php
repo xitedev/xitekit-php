@@ -109,17 +109,19 @@ final class IdleTimeout
     /** @param list<string> $passive */
     private static function isPassivePath(string $path, array $passive): bool
     {
-        return array_any($passive, static fn (string $entry): bool => str_ends_with($entry, '/')
-            ? str_starts_with($path, $entry)
-            : $path === $entry);
+        // The router matches the decoded path: either spelling counts (only widens "passive").
+        return array_any([$path, rawurldecode($path)], static fn (string $spelling): bool => array_any(
+            $passive,
+            static fn (string $entry): bool => str_ends_with($entry, '/') ? str_starts_with($spelling, $entry) : $spelling === $entry,
+        ));
     }
 
-    /** A mark in the future counts as expired: the clock went back or the mark was forged. */
+    /** A mark in the future, or one that is no timestamp, counts as expired. */
     private static function expired(Session $session, int $now, int $seconds): bool
     {
         $last = $session->get(self::SESSION_KEY);
 
-        return is_int($last) && ($last > $now || $now - $last >= $seconds);
+        return $last !== null && (! is_int($last) || $last > $now || $now - $last >= $seconds);
     }
 
     /** Signed in through a session guard of `xitekit.guard`, read from the session alone. */

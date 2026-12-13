@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Route;
 use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
@@ -112,4 +113,37 @@ it('sends the page url as a localHref and refuses a page whose url cannot be one
         $this->get($bad, $inertia)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
         $this->get($bad)->assertNotFound();
     }
+});
+
+it('keeps what exists out of JSON error bodies and answers other clients bare', function (): void {
+    Route::middleware('web')->get('/_xk/model', fn () => throw (new ModelNotFoundException)->setModel('App\Models\Secretive', [7]));
+    Route::middleware('web')->post('/_xk/only-post', fn () => 'ok');
+    Route::middleware('web')->post('/save', fn () => throw new RuntimeException('SELECT secret FROM users'));
+    Route::middleware('web')->get('/_xk/limited', fn () => abort(429, 'Too Many Attempts.'));
+    $json = ['X-Xitekit' => '1'];
+    $this->get('/_xk/model', $json)->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+    $this->get('/_xk/only-post', $json)->assertStatus(405)->assertExactJson(['message' => 'Method Not Allowed']);
+    $this->get('/_xk/limited', $json)->assertStatus(429)->assertExactJson(['message' => 'Too Many Attempts.']);
+    $answer = $this->post('/save', ['_token' => session()->token()], ['X-Inertia' => 'true'])->assertStatus(500);
+    expect((string) $answer->getContent())->toBe('{"message":"Server Error"}');
+});
+
+it('noindexes a xitekit page whose body is not read and HEAD requests', function (): void {
+    Route::middleware('web')->get('/home', fn () => Pages::render(Page::dashboard(Dashboard::make('home')->authorize([]))));
+    expect($this->call('HEAD', '/home')->assertOk()->headers->get('X-Robots-Tag'))->toBe('noindex, nofollow')
+        ->and($this->call('HEAD', '/home', [], [], [], ['HTTP_X_INERTIA' => 'true'])->headers->get('X-Robots-Tag'))->toBe('noindex, nofollow');
+});
+
+it('renders the error page of an unknown URL into the configured root view', function (): void {
+    config(['xitekit.root_view' => 'app']);
+    $html = (string) $this->get('/missing')->assertNotFound()->getContent();
+    expect($html)->toContain('"component":"XitekitError"')->toContain('"url":"\/missing"');
+    config(['xitekit.root_view' => 'no-such-view']);
+    $this->get('/missing')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+});
+
+it('reads an HTTP-date Retry-After into the error page', function (): void {
+    $this->travelTo('2026-01-05 10:00:00');
+    Route::middleware('web')->get('/busy', fn () => abort(503, '', ['Retry-After' => 'Mon, 05 Jan 2026 10:01:30 GMT']));
+    expect($this->get('/busy', ['X-Inertia' => 'true'])->json('props.retryAfter'))->toBeGreaterThanOrEqual(89)->toBeLessThanOrEqual(90);
 });
