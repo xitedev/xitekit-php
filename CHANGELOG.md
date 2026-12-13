@@ -21,3 +21,8 @@ README.
 - Core II part 3b (XIT-532): table data (`TableData`, `Row`, `Cell`), `Table::visibleData()`,
   row confirmations (D96), related links (D90), `included` (D120), selection and reorder
   requests.
+- Core III part 1 (XIT-533): form builders (`Core\Form`): every field type with per-type keys,
+  groups and repeaters (D121, D122), wizard steps (D123), client rules (D84), `Form::toArray()`
+  that leaves gated fields out with their values and references, refuses secret-looking values,
+  pre-filled passwords and raw masked values; `ValidationError`, `SaveResponse` with a created
+  secret shown once (D160), `Media`.
