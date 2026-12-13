@@ -519,6 +519,17 @@ final class Form implements JsonSerializable
         return $copy;
     }
 
+    /**
+     * Whether the input `$name` (a field or its `_confirmation`) is sent to this actor: an error
+     * key whose first segment names an input that is not sent is dropped (§6a.6).
+     *
+     * @throws UnresolvedPermission
+     */
+    public function sendsInput(string $name): bool
+    {
+        return self::sends($this->hiddenNames(), $name);
+    }
+
     /** Why this form may not be sent, if it may not (before gates are applied). */
     public function problem(): ?string
     {

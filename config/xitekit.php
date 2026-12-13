@@ -11,6 +11,9 @@ return [
     // (D169), such as a public contact form under `/_xk/public`.
     'guest_prefixes' => [],
 
+    // The Blade view Inertia renders a first visit into.
+    'root_view' => 'app',
+
     // The auth guard (or list of guards) whose signed-in user lets a plain-JSON call reach its
     // handler before the CSRF check; `null` is the default guard.
     'guard' => null,

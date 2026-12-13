@@ -124,6 +124,7 @@ it('lists what an app left out of the middleware', function (): void {
         'SecurityHeaders is not the first global middleware',
         'RequireXitekitHeader is not global middleware',
         'the web group has no SessionBeforeCsrf',
+        'the web group has no HandleXitekitRequests',
         'the web group still has PreventRequestForgery',
     ]);
 });

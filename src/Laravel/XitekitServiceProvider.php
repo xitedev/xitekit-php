@@ -4,18 +4,61 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel;
 
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Support\ServiceProvider;
+use Xite\Xitekit\Core\Form\Form;
+use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
+use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 use Xite\Xitekit\Laravel\Http\Middleware\IgnoreErrorBag;
+use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 
 final class XitekitServiceProvider extends ServiceProvider
 {
+    /**
+     * Password inputs of the spec presets as posted inside `values`: never trimmed (the global
+     * `TrimStrings` runs before {@see FormValues} moves them up and spares only top-level names).
+     */
+    public const array PASSWORD_VALUES = [
+        'values.password',
+        'values.password_confirmation',
+        'values.current_password',
+        'values.currentPassword',
+        'values.currentPassword_confirmation',
+    ];
+
+    /** The fields of a channel authorization (D137), never trimmed. */
+    public const array CHANNEL_AUTH_FIELDS = ['channel_name', 'socket_id'];
+
+    /**
+     * Leaves the password inputs of `$forms` untrimmed whatever their names
+     * ({@see Form::passwordInputs()}), inside `values` and at the top level. Call it with every
+     * form that has a password input not named like a preset's; they are not flashed back
+     * either. Password inputs inside groups and repeaters are trimmed: give them a top-level
+     * input or trim nothing there.
+     */
+    public static function keepUntrimmed(Form ...$forms): void
+    {
+        $names = [];
+        foreach ($forms as $form) {
+            foreach ($form->passwordInputs() as $name) {
+                $names[] = "values.{$name}";
+                $names[] = $name;
+            }
+        }
+        TrimStrings::except($names);
+        self::foundationHandler(app(ExceptionHandler::class))?->dontFlash($names);
+    }
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../../config/xitekit.php', 'xitekit');
@@ -36,9 +79,21 @@ final class XitekitServiceProvider extends ServiceProvider
         SessionBeforeCsrf::guests(Protocol::prefix());
         SessionBeforeCsrf::guards();
         $this->app->make(SecurityHeadersPolicy::class);
+        $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
+            $handler = is_object($handler) ? self::foundationHandler($handler) : null;
+            if ($handler !== null) {
+                $handler->renderable(PageFormAnswers::invalid(...));
+                $handler->renderable(PageFormAnswers::throttled(...));
+                // A save body keeps every input under `values`: never flash it back.
+                $handler->dontFlash(['values', ...self::PASSWORD_VALUES, 'currentPassword', 'currentPassword_confirmation']);
+            }
+        });
         if (! $this->app->runningInConsole() && config('xitekit.check_install', true) !== false) {
             $this->app->booted(function (): void {
                 $problems = self::kernelProblems($this->app->make(KernelContract::class));
+                if (self::foundationHandler($this->app->make(ExceptionHandler::class)) === null) {
+                    $problems[] = 'the exception handler is not Laravel\'s, so page-form answers are not registered';
+                }
                 if ($problems !== []) {
                     throw new \LogicException('xitekit: '.implode('; ', $problems).' (see XitekitServiceProvider::middleware)');
                 }
@@ -56,14 +111,29 @@ final class XitekitServiceProvider extends ServiceProvider
      * `->withMiddleware(fn (Middleware $middleware) => XitekitServiceProvider::middleware($middleware))`.
      * Global and first: {@see SecurityHeaders} (so every answer carries them, the refusals of
      * Laravel's own global middleware included) and {@see RequireXitekitHeader} (before
-     * routing). Web: {@see SessionBeforeCsrf} in place of `PreventRequestForgery`, and
-     * {@see IgnoreErrorBag} first. The provider refuses to serve requests without them unless
+     * routing). Web: {@see SessionBeforeCsrf} in place of `PreventRequestForgery`,
+     * {@see IgnoreErrorBag} first and {@see HandleXitekitRequests} last. The provider refuses to serve requests without them unless
      * `xitekit.check_install` is `false`.
      */
     public static function middleware(Middleware $middleware): void
     {
+        // Page forms answer every redirect and refusal behind them: before auth and throttling.
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, FormValues::class);
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, PageForm::class);
+        // Inside the Inertia middleware, so PageForm checks a redirect before Inertia rewrites it.
+        $middleware->prependToPriorityList(FormValues::class, HandleXitekitRequests::class);
+        $middleware->trimStrings(except: [...self::PASSWORD_VALUES, ...self::CHANNEL_AUTH_FIELDS]);
         $middleware->prepend([SecurityHeaders::class, RequireXitekitHeader::class]);
-        $middleware->web(prepend: [IgnoreErrorBag::class], replace: [PreventRequestForgery::class => SessionBeforeCsrf::class]);
+        $middleware->web(
+            append: [HandleXitekitRequests::class],
+            prepend: [IgnoreErrorBag::class],
+            replace: [PreventRequestForgery::class => SessionBeforeCsrf::class],
+        );
+    }
+
+    private static function foundationHandler(object $handler): ?Handler
+    {
+        return $handler instanceof Handler ? $handler : null;
     }
 
     /** @return list<string> */
@@ -90,6 +160,9 @@ final class XitekitServiceProvider extends ServiceProvider
         $web = $kernel->getMiddlewareGroups()['web'] ?? [];
         if (! in_array(SessionBeforeCsrf::class, $web, true)) {
             $problems[] = 'the web group has no SessionBeforeCsrf';
+        }
+        if (! in_array(HandleXitekitRequests::class, $web, true)) {
+            $problems[] = 'the web group has no HandleXitekitRequests';
         }
         if (in_array(PreventRequestForgery::class, $web, true)) {
             $problems[] = 'the web group still has PreventRequestForgery';

@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Xite\Xitekit\Laravel;
+
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
+use Inertia\Inertia;
+use Inertia\Response;
+use LogicException;
+use Xite\Xitekit\Core\Layout\SharedProps;
+use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Core\Validate;
+
+/**
+ * Renders xitekit pages as the `Xitekit` Inertia component (D16) with exactly the props of
+ * `page.schema.json`: `schema`, `data` (table pages), `xk` and `errors`.
+ *
+ * `xk` comes from the page ({@see Page::shared()}) or from the resolver set with
+ * {@see shareUsing()}, laid out for the page (D18 auth layout, page chrome and head). `errors`
+ * is the page's bag, else the session's default bag (one message per key, several joined with
+ * a space), always sent (`{}` without errors, D33) and without the keys of inputs the actor is
+ * not sent (§6a.6). Props an application shares with Inertia are not sent with a xitekit page:
+ * the page schema allows no other prop. History is encrypted (XIT-154).
+ */
+final class Pages
+{
+    /** @var (Closure(Request): SharedProps)|null */
+    private static ?Closure $resolver = null;
+
+    private function __construct() {}
+
+    /**
+     * How every page gets its shared props: usually from a service provider's `boot()`.
+     *
+     * @param  Closure(Request): SharedProps  $resolver
+     */
+    public static function shareUsing(Closure $resolver): void
+    {
+        self::$resolver = $resolver;
+    }
+
+    /** The shared props for `$request`; throws when no resolver is set. */
+    public static function sharedFor(Request $request): SharedProps
+    {
+        if (self::$resolver === null) {
+            throw new LogicException('xitekit: no shared props; call Pages::shareUsing() in a service provider');
+        }
+
+        return (self::$resolver)($request);
+    }
+
+    public static function hasResolver(): bool
+    {
+        return self::$resolver !== null;
+    }
+
+    /** @internal tests */
+    public static function forgetResolver(): void
+    {
+        self::$resolver = null;
+    }
+
+    private static function isPartialReload(Request $request, string $component): bool
+    {
+        return $request->headers->get('X-Inertia-Partial-Component') === $component
+            && ($request->headers->has('X-Inertia-Partial-Data') || $request->headers->has('X-Inertia-Partial-Except'));
+    }
+
+    /** The Inertia response of `$page` for the current request. */
+    public static function render(Page $page, ?Request $request = null): Response
+    {
+        $request ??= request();
+        if (! $page->carriesShared()) {
+            $page = $page->shared(self::sharedFor($request));
+        }
+        if (! $page->hasErrors()) {
+            $page = $page->errors(self::sessionErrors($request));
+        }
+        // A partial reload carries only `data` and `errors` (D33, `partialProps`); Inertia then
+        // narrows them to what the request names.
+        if (self::isPartialReload($request, $page->component())) {
+            $props = $page->partial($page->hasData() ? ['data', 'errors'] : ['errors']);
+        } else {
+            $props = $page->toProps();
+        }
+        $errors = $props['errors'] ?? (object) [];
+        unset($props['errors']);
+
+        // The app's shared Inertia props are not sent with a xitekit page; they are restored for
+        // any later render in the same request.
+        $shared = Inertia::getShared();
+        Inertia::flushShared();
+        Inertia::encryptHistory(true);
+        try {
+            return Inertia::render($page->component(), $props)->with('errors', Inertia::always($errors));
+        } finally {
+            if (is_array($shared)) {
+                Inertia::share($shared);
+            }
+        }
+    }
+
+    /**
+     * The session's default error bag, one message per key (several joined with a space, D23).
+     * Named bags are not read: a xitekit page has one bag (D51).
+     *
+     * @return array<string, string>
+     */
+    public static function sessionErrors(Request $request): array
+    {
+        if (! $request->hasSession()) {
+            return [];
+        }
+        $bags = $request->session()->get('errors');
+        if (! $bags instanceof ViewErrorBag || ! $bags->hasBag('default')) {
+            return [];
+        }
+        $bag = $bags->getBag('default');
+
+        if (! $bag instanceof MessageBag) {
+            return [];
+        }
+
+        // A key outside the error-key pattern (a client-chosen array key, say) is dropped, not
+        // allowed to break the page.
+        return array_filter(
+            self::joined($bag->messages()),
+            static fn (string $message, string $key): bool => Validate::errorKey($key) && mb_check_encoding($message, 'UTF-8'),
+            ARRAY_FILTER_USE_BOTH,
+        );
+    }
+
+    /**
+     * One message per key: the non-empty messages of each key joined with a space (D23).
+     *
+     * @param  array<array-key, mixed>  $messages
+     * @return array<string, string>
+     */
+    public static function joined(array $messages): array
+    {
+        $errors = [];
+        foreach ($messages as $key => $list) {
+            $texts = array_filter(is_array($list) ? $list : [$list], static fn (mixed $text): bool => is_string($text) && $text !== '');
+            if ($texts !== []) {
+                $errors[(string) $key] = implode(' ', $texts);
+            }
+        }
+
+        return $errors;
+    }
+}
