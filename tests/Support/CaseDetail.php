@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,7 @@ use Xite\Xitekit\Core\Table\Cell;
 use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Laravel\ActivityPaging;
 use Xite\Xitekit\Laravel\Answers;
+use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\CursorLifetime;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Testing\Cases\CaseActor;
@@ -45,7 +47,8 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * `enum-masked-with-label`, `percent-as-fraction`, `cells-plain` (formatted items as text),
  * `refusal-with-body`, `unscoped`; activity: `ability-after-record`, `every-block`, `no-see`,
  * `unmasked`, `cursor-any-record`, `cursor-any-block`, `cursor-no-expiry`, `trusts-block-cursor`,
- * `unseen-block-tells`, `unknown-block-not-found`.
+ * `unseen-block-tells`, `unknown-block-not-found`; widget reorder: `rows-any-record`,
+ * `record-unchecked`, `moves-across-records`, `ability-first`, `no-see`, `unscoped`.
  */
 final readonly class CaseDetail
 {
@@ -59,6 +62,12 @@ final readonly class CaseDetail
         foreach ($this->activityBlocks() as $block) {
             $template = (string) $block->url;
             $prefixes[substr($template, 0, (int) strrpos($template, '/'))] = true;
+        }
+        foreach ($this->spec()->widgets ?? [] as $widget) {
+            if (($widget->features->reorder ?? false) === true) {
+                Route::middleware(['web', 'auth'])->post(str_replace('{key}', '{detailKey}', (string) $widget->endpoint).'/reorder',
+                    fn (Request $request, string $detailKey): Response => $this->widgetReorder($request, $detailKey, $widget));
+            }
         }
         foreach (array_keys($prefixes) as $prefix) {
             Route::middleware(['web', 'auth'])->get(str_replace('{key}', '{detailKey}', (string) $prefix).'/{block}',
@@ -235,6 +244,41 @@ final readonly class CaseDetail
         }
 
         return $this->paging($request, $id, $known)->answer($cursor, true, self::entries($known, $readable, $id));
+    }
+
+    /**
+     * `POST {widget.endpoint}/reorder` of a detail page's table widget (D92 item 2, D144): the
+     * `400`s, then the record through the actor's scope and every named row among that
+     * record's rows inside the scope (one `404` for the whole call), then the widget's `see` and
+     * the reorder ability (`403`); `up` and `down` move among the record's rows in the scope.
+     */
+    private function widgetReorder(Request $request, string $key, stdClass $widget): Response
+    {
+        $actor = $this->actor($request);
+        $keyColumn = (string) $this->case->input->resource->key;
+        $record = $this->control === 'record-unchecked'
+            ? (preg_match('/^(0|[1-9][0-9]{0,17})$/D', $key) === 1 ? (object) [$keyColumn => (int) $key] : null)
+            : $this->reach($actor, $key);
+        $foreignKey = (string) $widget->foreignKey;
+        $ofRecord = static fn (Builder $rows): Builder => $record === null ? $rows->whereRaw('0 = 1') : $rows->where($foreignKey, $record->{$keyColumn});
+        $narrow = $this->control === 'rows-any-record' && $record !== null ? null : $ofRecord;
+        $allowed = ($this->control === 'no-see' || $this->can($actor, $widget->see ?? null))
+            && $this->can($actor, $this->case->input->table->reorder->ability ?? throw new LogicException('a reorder without an ability'));
+        if (! $allowed && $this->control === 'ability-first') {
+            abort(403);
+        }
+        $tables = new CaseTables($this->app, $this->case, $this->control);
+        $table = (new CaseDashboard($this->app, $this->case, $this->control))->widgetTable($widget, str_replace('{key}', $key, (string) $widget->endpoint));
+        [$reorder] = Calls::reorder($request, $table, $tables->scope($actor, $narrow));
+        if ($record === null) {
+            abort(404);
+        }
+        if (! $allowed) {
+            abort(403);
+        }
+        $tables->moveRows($actor, $reorder, $this->control === 'moves-across-records' ? null : $narrow);
+
+        return response()->noContent();
     }
 
     private function spec(): stdClass

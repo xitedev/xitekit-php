@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use ArrayObject;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -804,10 +805,23 @@ final readonly class CaseTables
         return SelectedRows::fromArray(is_array($stored) ? $stored : []);
     }
 
-    /** The case resource's rows in the actor's scope, as the call endpoints reach them. */
-    public function scope(CaseActor $actor): Scope
+    /**
+     * The case resource's rows in the actor's scope, as the call endpoints reach them; `$narrow`
+     * limits them further (a detail widget's rows of one record).
+     *
+     * @param  (Closure(Builder): Builder)|null  $narrow
+     */
+    public function scope(CaseActor $actor, ?Closure $narrow = null): Scope
     {
-        return BuilderScope::over(fn () => $this->app->scoped($this->case->input, $actor), (string) $this->case->input->resource->key);
+        return BuilderScope::over(fn () => $this->scopedRows($actor, $narrow), (string) $this->case->input->resource->key);
+    }
+
+    /** @param  (Closure(Builder): Builder)|null  $narrow */
+    private function scopedRows(CaseActor $actor, ?Closure $narrow): Builder
+    {
+        $rows = $this->app->scoped($this->case->input, $actor);
+
+        return $narrow === null ? $rows : $narrow($rows);
     }
 
     /** `POST {endpoint}/selection`: kept in the actor's session for this table. */
@@ -967,15 +981,18 @@ final readonly class CaseTables
      * Reassigns the order values of the rows a valid reorder call names, every statement inside
      * the actor's scope and in one transaction: `order` gives the named rows their own positions
      * in the named order; `up` and `down` swap with the neighbour in the scope (none at an edge).
+     * `$narrow` limits the rows further, as in {@see self::scope()}.
+     *
+     * @param  (Closure(Builder): Builder)|null  $narrow
      */
-    public function moveRows(CaseActor $actor, ReorderRequest $reorder): void
+    public function moveRows(CaseActor $actor, ReorderRequest $reorder, ?Closure $narrow = null): void
     {
         $order = (string) $this->spec()->reorder->column;
         $key = (string) $this->case->input->resource->key;
-        DB::connection(CaseApp::CONNECTION)->transaction(function () use ($actor, $reorder, $order, $key): void {
+        DB::connection(CaseApp::CONNECTION)->transaction(function () use ($actor, $reorder, $order, $key, $narrow): void {
             $scoped = fn () => $this->control === 'reorders-unscoped'
                 ? DB::connection(CaseApp::CONNECTION)->table((string) $this->case->input->resource->table)
-                : $this->app->scoped($this->case->input, $actor);
+                : $this->scopedRows($actor, $narrow);
             /** @var list<array{int, int}> $rows */
             $rows = [];
             foreach ($scoped()->orderBy($order)->orderBy($key)->get() as $row) {
