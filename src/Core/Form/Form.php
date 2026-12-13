@@ -198,11 +198,11 @@ final class Form implements JsonSerializable
         return $this;
     }
 
-    /** Open as a modal or slideover. */
+    /** Open as a modal or slideover; without `$options` the payload carries no `modal` (the renderer's defaults). */
     public function modal(?ModalOptions $options = null): self
     {
         $this->mode = FormMode::Modal;
-        $this->modal = $options ?? ModalOptions::make();
+        $this->modal = $options;
 
         return $this;
     }

@@ -128,7 +128,11 @@ final class CaseApp implements ResourceBackend
         });
         $subject = $case->case->subject ?? null;
         if ($subject === 'form') {
-            $this->form($case->input);
+            if (($case->input->form->id ?? null) === 'profile.password') {
+                $this->form($case->input);
+            } else {
+                (new CaseForms($this, $case, $this->control))->register();
+            }
         }
         if ($subject === 'dashboard') {
             $this->dashboard($case->input);
@@ -194,9 +198,6 @@ final class CaseApp implements ResourceBackend
     private function form(stdClass $input): void
     {
         $form = $input->form;
-        if (($form->id ?? null) !== 'profile.password') {
-            return;
-        }
         $url = (string) $form->url;
         $throttle = $form->throttle ?? null;
         $middleware = ['web', 'auth', FormValues::class, PageForm::at($url, is_string($throttle->key ?? null) ? $throttle->key : PageForm::THROTTLE_FIELD)];
