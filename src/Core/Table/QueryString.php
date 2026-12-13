@@ -13,8 +13,12 @@ final class QueryString
 {
     private function __construct() {}
 
-    /** @return list<array{string, string}> */
-    public static function pairs(string $query): array
+    /**
+     * The first `$most` pairs (empty parts not counted).
+     *
+     * @return list<array{string, string}>
+     */
+    public static function pairs(string $query, int $most = PHP_INT_MAX): array
     {
         if (str_starts_with($query, '?')) {
             $query = substr($query, 1);
@@ -23,6 +27,9 @@ final class QueryString
         foreach (explode('&', $query) as $part) {
             if ($part === '') {
                 continue;
+            }
+            if (count($pairs) === $most) {
+                break;
             }
             [$name, $value] = str_contains($part, '=') ? explode('=', $part, 2) : [$part, ''];
             $pairs[] = [self::decode($name), self::decode($value)];

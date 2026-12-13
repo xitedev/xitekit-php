@@ -44,7 +44,7 @@ final readonly class QueryScope
         }
         foreach (explode(',', $expression) as $part) {
             $key = ltrim($part, '-');
-            if (! in_array($key, $this->sortAllowed, true) && isset($this->unusable[$key])) {
+            if (! in_array($key, $this->sortAllowed, true) && $this->unusable($key)) {
                 return false;
             }
         }
@@ -52,11 +52,21 @@ final readonly class QueryScope
         return true;
     }
 
-    /** Why a key that is not applied is dropped (Q13). */
+    /** A key of a hidden or masked column, or a relation key (`brand.name`) under one. */
+    public function unusable(string $key): bool
+    {
+        return isset($this->unusable[$key]) || isset($this->unusable[explode('.', $key, 2)[0]]);
+    }
+
+    /** Why a key that is not applied is dropped (Q13); a hidden key reads as unknown. */
     public function reason(string $key): IgnoreReason
     {
+        $head = explode('.', $key, 2)[0];
+        $hidden = (isset($this->unusable[$key]) && ! isset($this->masked[$key])) || (isset($this->unusable[$head]) && ! isset($this->masked[$head]));
+
         return match (true) {
-            isset($this->masked[$key]) => IgnoreReason::Masked,
+            $hidden => IgnoreReason::Unknown,
+            isset($this->masked[$key]), isset($this->masked[$head]) => IgnoreReason::Masked,
             isset($this->columnKeys[$key]) => IgnoreReason::NotAllowed,
             default => IgnoreReason::Unknown,
         };

@@ -411,19 +411,7 @@ final class Table implements JsonSerializable
     /** The default sort when this actor may use it: every key allowed or not hidden or masked. */
     public function usableSortDefault(): ?string
     {
-        if ($this->sortDefault === null) {
-            return null;
-        }
-        ['hidden' => $hidden, 'masked' => $masked] = $this->unusableKeys();
-        $allowed = array_filter($this->sortAllowed ?? [], static fn (string $key): bool => ! isset($hidden[$key]) && ! isset($masked[$key]));
-        foreach (explode(',', $this->sortDefault) as $part) {
-            $key = ltrim($part, '-');
-            if (! in_array($key, $allowed, true) && (isset($hidden[$key]) || isset($masked[$key]))) {
-                return null;
-            }
-        }
-
-        return $this->sortDefault;
+        return $this->queryScope()->sortDefault;
     }
 
     /**

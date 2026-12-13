@@ -80,7 +80,7 @@ final class TableQuery
      */
     public static function parse(Table $table, string $query): self
     {
-        return self::read($table, QueryString::pairs($query), true, true, true, true, false);
+        return self::read($table, QueryString::pairs($query, self::MAX_QUERY_PAIRS), true, true, true, true, false);
     }
 
     /**
@@ -90,7 +90,7 @@ final class TableQuery
      */
     public static function parseJson(Table $table, string $query): self
     {
-        return self::read($table, QueryString::pairs($query), true, true, true, true, true);
+        return self::read($table, QueryString::pairs($query, self::MAX_QUERY_PAIRS), true, true, true, true, true);
     }
 
     /**
@@ -103,7 +103,7 @@ final class TableQuery
     {
         $features ??= new TableFeatures;
 
-        return self::read($table, QueryString::pairs($query), $features->pagination, $features->sort, $features->filters, $features->search, true);
+        return self::read($table, QueryString::pairs($query, self::MAX_QUERY_PAIRS), $features->pagination, $features->sort, $features->filters, $features->search, true);
     }
 
     /**
@@ -119,7 +119,7 @@ final class TableQuery
             throw new InvalidSort($sort);
         }
         $features ??= new TableFeatures;
-        $read = self::read($table, QueryString::pairs($query), $features->pagination, false, $features->filters, $features->search, true);
+        $read = self::read($table, QueryString::pairs($query, self::MAX_QUERY_PAIRS), $features->pagination, false, $features->filters, $features->search, true);
         $read->sort = SortKey::parse($sort);
         $read->sortChosen = true;
 
@@ -310,7 +310,7 @@ final class TableQuery
         // D120: the last `include`, where its entries go, and its value.
         $include = null;
         $paging = $table->paginationSpec();
-        foreach (array_slice($pairs, 0, self::MAX_QUERY_PAIRS) as $at => [$name, $value]) {
+        foreach ($pairs as $at => [$name, $value]) {
             if ($name === 'include' && $includes && $scope->includes !== []) {
                 $include = [count($ignored), $at, $value];
 
@@ -681,7 +681,7 @@ final class TableQuery
 
     private static function textValue(string $text): bool
     {
-        return Text::length($text) <= self::MAX_VALUE_CHARS && ! Text::hasControl($text);
+        return Text::isUtf8($text) && Text::length($text) <= self::MAX_VALUE_CHARS && ! Text::hasControl($text);
     }
 
     /** Control characters as spaces, trimmed, at most 255 characters. */
@@ -767,7 +767,8 @@ final class TableQuery
      */
     private static function variant(string $name, mixed $value, string $enum): BackedEnum
     {
-        $case = is_int($value) || is_string($value) ? $enum::tryFrom($value) : null;
+        $backing = (new \ReflectionEnum($enum))->getBackingType()?->getName();
+        $case = ($backing === 'int' && is_int($value)) || ($backing === 'string' && is_string($value)) ? $enum::tryFrom($value) : null;
         if ($case === null || $case->value !== $value) {
             throw new UnknownChoice($name);
         }

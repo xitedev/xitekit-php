@@ -360,3 +360,85 @@ it('decodes query strings byte for byte', function (): void {
     $pairs = implode('&', array_fill(0, 1001, 'zz=1')).'&page=4';
     expect(parsed(queryItems(), $pairs)->page)->toBe(1);
 });
+
+enum QueryLevel: int
+{
+    case One = 1;
+}
+
+it('never sorts by a relation key under a hidden or masked column', function (bool $masked): void {
+    $brand = Column::relation('brand');
+    $brand = $masked ? $brand->masked(Mask::full()) : $brand->can('t.brand');
+    $table = Table::make('t')->column(Column::text('name')->sortable(), $brand)
+        ->sort('brand.name', 'name', 'brand.name')
+        ->authorize([]);
+    expect(parsed($table, '')->sort)->toBe([])
+        ->and(parsed($table, '')->meta(0)->sort)->toBe('')
+        ->and($table->usableSortDefault())->toBeNull()
+        ->and(fn () => TableQuery::parseWidgetSorted($table, null, 'brand.name', ''))->toThrow(InvalidSort::class)
+        ->and(fn () => TableQuery::parseWidgetSorted($table, null, '-brand.name', ''))->toThrow(InvalidSort::class)
+        ->and(ignoredWire(parsed($table, 'sort=brand.name')))->toBe(['{"param":"sort","reason":"'.($masked ? 'masked' : 'unknown').'","value":"brand.name"}']);
+})->with(['hidden' => false, 'masked' => true]);
+
+it('treats stack children like columns', function (): void {
+    $table = Table::make('t')
+        ->column(Column::stack('who', Column::text('name')->sortable(), Column::text('email')->sortable()->can('t.email'), Column::text('phone')->sortable()->masked(Mask::phone(4))))
+        ->filter(Filter::text('email'), Filter::text('phone'), Filter::text('name'))
+        ->sort(null, 'name', 'email', 'phone')
+        ->authorize([]);
+    $read = parsed($table, 'sort=email,phone,name&filter[email]=a&filter[phone]=1&filter[name]=b');
+    expect($read->sortExpression())->toBe('name')
+        ->and(array_keys($read->filters))->toBe(['name'])
+        ->and(ignoredWire($read))->toBe([
+            '{"param":"sort","reason":"unknown","value":"email"}',
+            '{"param":"sort","reason":"masked","value":"phone"}',
+            '{"param":"filter[email]","reason":"unknown"}',
+            '{"param":"filter[phone]","reason":"masked"}',
+        ]);
+});
+
+it('never answers a 422 or a label for a filter the actor is not sent', function (): void {
+    $table = Table::make('t')
+        ->column(Column::text('name'), Column::text('cost')->filterable()->can('t.cost'))
+        ->filter(Filter::number('cost')->title('Secret cost')->default(5), Filter::text('gated')->can('t.gated'))
+        ->authorize([]);
+    $read = parsed($table, 'filter[cost]=zzz&filter[gated]=%00&filter[cost][x]=1');
+    expect($read->filters)->toBe([])
+        ->and(array_column(array_map(static fn ($i) => $i->toArray(), $read->ignored), 'reason'))->toBe(['unknown', 'unknown', 'unknown'])
+        ->and(parsed($table, '')->filters)->toBe([]);
+    // Without authorize(), gates count as hidden.
+    $unresolved = Table::make('t')->column(Column::text('name'), Column::text('cost')->sortable()->can('t.cost'))
+        ->filter(Filter::text('cost'))->sort('cost', 'cost', 'name');
+    expect(parsed($unresolved, 'filter[cost]=1&sort=cost')->filters)->toBe([])
+        ->and(parsed($unresolved, '')->sort)->toBe([]);
+});
+
+it('bounds what one query may hold', function (): void {
+    $table = Table::make('t')->column(Column::text('n'))
+        ->filter(Filter::text('name'), Filter::select('tags')->option('a', 'A')->multiple());
+    invalid($table, 'filter[tags]=a&'.implode('&', array_fill(0, 101, 'filter[tags][]=a')));
+    expect(parsed($table, implode('&', array_fill(0, 100, 'filter[tags][]=a')))->filters['tags']->value)->toBe(['a'])
+        ->and(count(parsed($table, implode('&', array_fill(0, 80, 'x[]=1&page[]=1')))->ignored))->toBe(50)
+        ->and(mb_strlen(parsed($table, 'filter='.str_repeat('é', 300))->ignored[0]->value ?? ''))->toBe(255)
+        ->and(parsed($table, 'filter[name]='.str_repeat('%F0%9F%98%80', 255))->filters)->toHaveKey('name');
+    invalid($table, 'filter[name]='.str_repeat('x', 256));
+});
+
+it('reads numbers, dates and names strictly', function (string $query): void {
+    $table = Table::make('t')->column(Column::text('n'))->filter(Filter::number('qty'), Filter::date('day'), Filter::text('name'));
+    try {
+        $read = TableQuery::parse($table, $query);
+        expect($read->filters)->toBe([], $query);
+    } catch (InvalidFilters) {
+        expect(true)->toBeTrue();
+    }
+})->with(['filter[qty]=%2B1', 'filter[qty]=1.', 'filter[qty]=1%0A', 'filter[qty]=%EF%BC%91', 'filter[qty]=%D9%A1', 'filter[day]=2024-02-29%0A', 'filter[day]=2024-2-9', 'filter[name]]=x', 'filter[[name]=x', 'filter[name=x', 'FILTER[name]=x']);
+
+it('checks single values with accepts() and reads choice backings exactly', function (): void {
+    expect(TableQuery::accepts(Filter::text('name'), 'abc'))->toBeTrue()
+        ->and(TableQuery::accepts(Filter::text('name'), "a\xff\x00b"))->toBeFalse()
+        ->and(TableQuery::accepts(Filter::text('name'), "a\x01"))->toBeFalse()
+        ->and(TableQuery::accepts(Filter::select('s')->option(3, 'Three'), '3'))->toBeTrue()
+        ->and(TableQuery::accepts(Filter::select('s')->option(3, 'Three')->multiple(), '4'))->toBeFalse();
+    expect(fn () => parsed(queryItems(), '')->choice('status', QueryLevel::class))->toThrow(UnknownChoice::class);
+});
