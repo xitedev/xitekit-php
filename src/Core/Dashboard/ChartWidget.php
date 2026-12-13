@@ -164,6 +164,16 @@ final class ChartWidget extends Widget
         return $this;
     }
 
+    /**
+     * Whether the chart is embedded with nothing to draw (a detail page leaves such a block out).
+     *
+     * @internal
+     */
+    public function isEmpty(): bool
+    {
+        return $this->data !== null && $this->data->isEmpty($this->kind);
+    }
+
     protected function type(): string
     {
         return 'chart';

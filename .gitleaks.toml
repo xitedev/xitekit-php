@@ -29,7 +29,8 @@ regexes = ['''^Synthetic-Pass-7781$''']
 # fixture of those groups, and a secret that is exactly one of these synthetic values. The
 # base32 keys decode to "Hello!...", "TestSecret...", "This is a synthetic ..." and
 # "abcdefghijklmnopqrst";
-# "rt-7c1d9e4a2b8f6035" is a synthetic reset token. A real key pasted after a known prefix
+# "rt-7c1d9e4a2b8f6035" is a synthetic reset token; the `xkmcp_pat_` values are the made-up
+# personal MCP tokens of the D242 `mcpResponse` fixtures (an alphabet run). A real key pasted after a known prefix
 # still fails.
 [[allowlists]]
 description = "Synthetic actor passwords, TOTP keys and tokens in vendored spec fixtures"
@@ -43,6 +44,7 @@ regexes = [
   '''^KRUGS4ZANFZSAYJAON4W45DIMV2GSYZA$''',
   '''^MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U$''',
   '''^rt-7c1d9e4a2b8f6035$''',
+  '''^xkmcp_pat_(Ab12|Zz99)x9Fq3LmN0pQrS7tUvWyZ2aBcDeFgHiJkLm(NoPqRsTuV)?$''',
 ]
 
 # Composer's `vendor/` is never committed (`.gitignore`); third-party packages ship test keys

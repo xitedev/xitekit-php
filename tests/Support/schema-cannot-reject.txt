@@ -150,7 +150,9 @@ filter/invalid/number-default-fraction.json
 filter/invalid/number-range-state-default-text.json
 filter/invalid/select-empty-options-default.json
 filter/invalid/text-default-blank.json
+form/defs/resolveResponse/invalid/group-phone-non-geographic-value.json
 form/defs/resolveResponse/invalid/phone-non-geographic-value-without-option.json
+form/defs/resolveResponse/invalid/repeater-phone-non-geographic-value.json
 form/defs/resolveResponse/invalid/upload-value-outside-existing.json
 form/invalid/child-create-ref-keyless.json
 form/invalid/child-edit-ref-keyless.json

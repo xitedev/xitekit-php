@@ -56,6 +56,16 @@ final class Check
             : throw new InvalidArgumentException("{$what} is 1 to {$max} characters of UTF-8 text");
     }
 
+    /** `$defs/instant`; a date-time object is converted to UTC. */
+    public static function instant(string|\DateTimeInterface $instant, string $what = 'instant'): string
+    {
+        if ($instant instanceof \DateTimeInterface) {
+            $instant = \DateTimeImmutable::createFromInterface($instant)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s\\Z');
+        }
+
+        return Validate::instant($instant) ? $instant : throw new InvalidArgumentException("{$what} `{$instant}` is not a UTC instant (YYYY-MM-DDTHH:MM:SSZ)");
+    }
+
     public static function icon(string $icon): string
     {
         return Validate::icon($icon) ? $icon : throw new InvalidArgumentException("icon `{$icon}` is not an icon token");

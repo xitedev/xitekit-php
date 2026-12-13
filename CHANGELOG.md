@@ -46,9 +46,18 @@ README.
   D110), table widgets with opt-in features (D72, D112), chart widgets (D78), list and progress
   widgets (D119); the lazy answers `StatContent`, `TableWidgetResponse`, `ListWidgetResponse`
   and `ProgressReading`; gated widgets, list rows and table columns are left out. `Core\Badge`.
+- Core IV part 3 (XIT-534): detail pages (`Core\Detail`, D54, D77, D228): `Detail` with
+  status, meta, sections and widgets or typed blocks (fields, stat, table and chart widgets,
+  media, activity with older pages, component, flow), never both; `ActivityPage` and its cursor;
+  `Detail::buttonCall()` and `Detail::revealableItem()` for calls; gated items, sections,
+  blocks, entries and flow nodes are left out with their edges and empty lanes; secret-looking
+  item names and component prop keys are refused.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
   values skip the nested secret-name walk. `Lint` carries the new `check:schema` rules: D114
   phone values inside groups and repeaters, D69 upload values, and the MCP presets
   `auth.consent` and `profile.mcp` (D241, D242) with `mcpResponse`.
+- Spec pin moved to `80edcd7` (spec#89, still 1.4.0): resolve patches with a stray
+  non-geographic phone inside a group or repeater are now fixtures, rejected by `Lint`. The
+  gitleaks allowlist takes the made-up `xkmcp_pat_` tokens of the D242 fixtures.

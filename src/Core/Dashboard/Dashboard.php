@@ -76,7 +76,7 @@ final class Dashboard implements JsonSerializable
 
     public function widget(Widget ...$widgets): self
     {
-        array_push($this->widgets, ...$widgets);
+        array_push($this->widgets, ...array_map(static fn (Widget $widget): Widget => clone $widget, array_values($widgets)));
 
         return $this;
     }
@@ -95,7 +95,7 @@ final class Dashboard implements JsonSerializable
         if (count($this->buttons) + count($commands) > self::MAX_BUTTONS) {
             throw new InvalidArgumentException('a dashboard has at most '.self::MAX_BUTTONS.' commands');
         }
-        array_push($this->buttons, ...$commands);
+        array_push($this->buttons, ...array_map(static fn (Command $command): Command => clone $command, array_values($commands)));
 
         return $this;
     }
