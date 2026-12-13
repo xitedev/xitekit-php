@@ -14,3 +14,5 @@ README.
   over every unit fixture of the spec. Requires `brick/math`.
 - Core II part 1 (XIT-532): `Core\Lint\Lint`, the payload rules beyond JSON Schema, for every
   payload kind; the spec's `i18n/` dictionaries are vendored.
+- Core II part 2 (XIT-532): table builders (`Core\Table`), permission gates (`Core\Access`),
+  `Secret` and secret-name refusals, form refs, confirmations, breadcrumbs, select options.
