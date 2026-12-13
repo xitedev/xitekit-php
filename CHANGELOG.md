@@ -101,6 +101,18 @@ README.
   provider refuses to serve when the middleware was not installed (`xitekit.check_install`).
   `Csp` and `Unicode` moved from `Testing\Cases` to `Core\Http`. `docs/laravel-gaps.md` lists
   where Laravel differs from the spec and how the adapter covers it.
+- Adapter base part b (XIT-535): `Core\Page` (the `Xitekit` page props: `schema`, `data` on
+  table pages only, `xk` with the page's layout kind (D18), chrome and head (D125), `errors`
+  without the keys of inputs the actor is not sent, partial reloads of `data`/`errors`, D33).
+  `Pages::render()` sends exactly those props (shared props of the app's Inertia setup left
+  out, history encrypted), `Pages::shareUsing()` names the shared props, and
+  `HandleXitekitRequests` (the `web` group's Inertia middleware) shares only `xk` and
+  `errors`. `FormValues` (save bodies, lock kept under `_xk_lock`); `PageForm` (D20, D22:
+  `303` for Inertia, `{redirect}` or `saveResponse` for JSON, off-site and self redirects
+  refused) with `PageFormAnswers` (errors flashed without input, one message per key; rate
+  limits `303` back with the message or `429 {"message": "Too Many Attempts."}` with
+  `Retry-After`, also for plain-JSON calls, D26, D27, D50). Preset password inputs inside
+  `values` are never trimmed; `XitekitServiceProvider::keepUntrimmed()` adds other forms'.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

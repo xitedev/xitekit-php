@@ -204,6 +204,18 @@ final class SharedProps
         return $this;
     }
 
+    /** The kind of the shared layout, if one is set. */
+    public function layoutKind(): ?LayoutKind
+    {
+        return $this->layout?->kind;
+    }
+
+    /** The shared document head, if set. */
+    public function sharedHead(): ?Head
+    {
+        return $this->head === null ? null : clone $this->head;
+    }
+
     /** Why these props may not be sent, if they may not. */
     public function problem(): ?string
     {

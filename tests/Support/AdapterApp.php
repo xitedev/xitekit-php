@@ -7,6 +7,7 @@ namespace Xite\Xitekit\Tests\Support;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Support\Facades\View;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 use Xite\Xitekit\Laravel\XitekitServiceProvider;
 
@@ -28,10 +29,15 @@ final class AdapterApp
         array_splice($web, $at, 0, [EnforcedCsrf::class]);
         $groups['web'] = $web;
 
+        View::addLocation(__DIR__.'/../../workbench/resources/views');
+
         $kernel = app(KernelContract::class);
         assert($kernel instanceof Kernel);
         $kernel->setGlobalMiddleware($middleware->getGlobalMiddleware());
         $kernel->setMiddlewareGroups($groups);
         $kernel->setMiddlewareAliases($middleware->getMiddlewareAliases());
+        foreach ($middleware->getMiddlewarePriorityPrepends() as $prepend => $before) {
+            $kernel->addToMiddlewarePriorityBefore($before, $prepend);
+        }
     }
 }
