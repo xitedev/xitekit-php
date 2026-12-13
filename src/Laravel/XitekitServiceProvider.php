@@ -42,7 +42,9 @@ final class XitekitServiceProvider extends ServiceProvider
     /**
      * Leaves the password inputs of `$forms` untrimmed whatever their names
      * ({@see Form::passwordInputs()}), inside `values` and at the top level. Call it with every
-     * form that has a password input not named like a preset's.
+     * form that has a password input not named like a preset's; they are not flashed back
+     * either. Password inputs inside groups and repeaters are trimmed: give them a top-level
+     * input or trim nothing there.
      */
     public static function keepUntrimmed(Form ...$forms): void
     {
@@ -54,6 +56,7 @@ final class XitekitServiceProvider extends ServiceProvider
             }
         }
         TrimStrings::except($names);
+        self::foundationHandler(app(ExceptionHandler::class))?->dontFlash($names);
     }
 
     public function register(): void
@@ -77,14 +80,20 @@ final class XitekitServiceProvider extends ServiceProvider
         SessionBeforeCsrf::guards();
         $this->app->make(SecurityHeadersPolicy::class);
         $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
-            if ($handler instanceof Handler) {
+            $handler = is_object($handler) ? self::foundationHandler($handler) : null;
+            if ($handler !== null) {
                 $handler->renderable(PageFormAnswers::invalid(...));
                 $handler->renderable(PageFormAnswers::throttled(...));
+                // A save body keeps every input under `values`: never flash it back.
+                $handler->dontFlash(['values', ...self::PASSWORD_VALUES, 'currentPassword', 'currentPassword_confirmation']);
             }
         });
         if (! $this->app->runningInConsole() && config('xitekit.check_install', true) !== false) {
             $this->app->booted(function (): void {
                 $problems = self::kernelProblems($this->app->make(KernelContract::class));
+                if (self::foundationHandler($this->app->make(ExceptionHandler::class)) === null) {
+                    $problems[] = 'the exception handler is not Laravel\'s, so page-form answers are not registered';
+                }
                 if ($problems !== []) {
                     throw new \LogicException('xitekit: '.implode('; ', $problems).' (see XitekitServiceProvider::middleware)');
                 }
@@ -111,6 +120,8 @@ final class XitekitServiceProvider extends ServiceProvider
         // Page forms answer every redirect and refusal behind them: before auth and throttling.
         $middleware->prependToPriorityList(AuthenticatesRequests::class, FormValues::class);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, PageForm::class);
+        // Inside the Inertia middleware, so PageForm checks a redirect before Inertia rewrites it.
+        $middleware->prependToPriorityList(FormValues::class, HandleXitekitRequests::class);
         $middleware->trimStrings(except: [...self::PASSWORD_VALUES, ...self::CHANNEL_AUTH_FIELDS]);
         $middleware->prepend([SecurityHeaders::class, RequireXitekitHeader::class]);
         $middleware->web(
@@ -118,6 +129,11 @@ final class XitekitServiceProvider extends ServiceProvider
             prepend: [IgnoreErrorBag::class],
             replace: [PreventRequestForgery::class => SessionBeforeCsrf::class],
         );
+    }
+
+    private static function foundationHandler(object $handler): ?Handler
+    {
+        return $handler instanceof Handler ? $handler : null;
     }
 
     /** @return list<string> */

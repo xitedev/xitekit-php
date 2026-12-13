@@ -66,18 +66,18 @@ final class PageFormAnswers
         if ($form === null || $exception->response !== null) {
             return null;
         }
-        if ($request->headers->has('X-Inertia')) {
+        if (Client::of($request) === Client::Inertia) {
             return self::back($request, $form['page'], Pages::joined($exception->errors()));
         }
 
-        return new JsonResponse(['message' => $exception->getMessage(), 'errors' => $exception->errors()], 422);
+        return new JsonResponse(['message' => $exception->getMessage(), 'errors' => (object) $exception->errors()], 422);
     }
 
     public static function throttled(TooManyRequestsHttpException $exception, Request $request): ?Response
     {
         $seconds = self::seconds($exception);
         $form = PageForm::of($request);
-        if ($form !== null && $request->headers->has('X-Inertia')) {
+        if ($form !== null && Client::of($request) === Client::Inertia) {
             return self::back($request, $form['page'], [$form['throttle'] => self::throttleMessage($seconds)]);
         }
         if ($form === null && Client::of($request) !== Client::Json) {

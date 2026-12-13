@@ -112,7 +112,9 @@ README.
   refused) with `PageFormAnswers` (errors flashed without input, one message per key; rate
   limits `303` back with the message or `429 {"message": "Too Many Attempts."}` with
   `Retry-After`, also for plain-JSON calls, D26, D27, D50). Preset password inputs inside
-  `values` are never trimmed; `XitekitServiceProvider::keepUntrimmed()` adds other forms'.
+  `values` are never trimmed nor flashed (`values` is never flashed back);
+  `XitekitServiceProvider::keepUntrimmed()` adds other forms'. `PageForm` runs inside the
+  Inertia middleware and checks Inertia's own `409` redirects too.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

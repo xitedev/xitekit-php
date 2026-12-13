@@ -12,6 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Core\Form\SaveStatus;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\Validate;
+use Xite\Xitekit\Laravel\Client;
 use Xite\Xitekit\Laravel\PageFormAnswers;
 
 /**
@@ -59,22 +60,34 @@ final class PageForm
         self::checked($page, $answer, $throttleField);
         $page = rawurldecode($page);
         $request->attributes->set(self::ATTRIBUTE, ['page' => $page, 'throttle' => $throttleField]);
-        $inertia = $request->headers->has('X-Inertia');
+        $inertia = Client::of($request) === Client::Inertia;
         $endpoint = $request->getPathInfo();
         $response = $next($request);
         assert($response instanceof Response);
+        // After the handler, which may have forced the scheme or root of generated URLs.
+        $origins = array_unique([$request->getSchemeAndHttpHost(), rtrim(url()->to('/'), '/')]);
+        $allowed = static fn (string $location): ?string => self::allowed(self::target($location, $origins), $endpoint, $page);
+        // Inertia's own answers to a redirect it cannot follow by XHR: a fragment (409
+        // X-Inertia-Redirect) or an external visit (409 X-Inertia-Location).
+        if ($response->getStatusCode() === 409) {
+            foreach (['X-Inertia-Redirect', 'X-Inertia-Location'] as $header) {
+                if ($response->headers->has($header)) {
+                    $target = $allowed((string) $response->headers->get($header));
+                    if ($target === null) {
+                        return self::refused();
+                    }
+                    $response->headers->set($header, $target);
+                }
+            }
+
+            return $response;
+        }
         if (! in_array($response->getStatusCode(), [301, 302, 303, 307, 308], true)) {
             return $response;
         }
-        $target = self::target((string) $response->headers->get('Location'), $request->getSchemeAndHttpHost());
-        if ($target !== null) {
-            $path = substr($target, 0, strcspn($target, '?#'));
-            if ($path === $endpoint && $target !== $page) {
-                $target = null;
-            }
-        }
+        $target = $allowed((string) $response->headers->get('Location'));
         if ($target === null) {
-            return new JsonResponse(['message' => 'Server Error'], 500);
+            return self::refused();
         }
         if ($inertia) {
             $response->setStatusCode(303);
@@ -120,14 +133,46 @@ final class PageForm
             : null;
     }
 
-    /** A same-origin `localHref` from a `Location`: as given, or `$origin` followed by one. */
-    private static function target(string $location, string $origin): ?string
+    /**
+     * A same-origin `localHref` from a `Location`: as given, or one of `$origins` (the request's
+     * and the URL generator's root) followed by one (`/` when only the origin is given).
+     *
+     * @param  list<string>|array<int, string>  $origins
+     */
+    private static function target(string $location, array $origins): ?string
     {
-        if (str_starts_with($location, $origin.'/')) {
-            $location = substr($location, strlen($origin));
+        foreach ($origins as $origin) {
+            if ($location === $origin) {
+                $location = '/';
+                break;
+            }
+            if (str_starts_with($location, $origin) && in_array(substr($location, strlen($origin), 1), ['/', '?', '#'], true)) {
+                $location = substr($location, strlen($origin));
+                $location = str_starts_with($location, '/') ? $location : '/'.$location;
+                break;
+            }
         }
 
         return Href::isLocal($location) ? $location : null;
+    }
+
+    /** `$target` unless it is the endpoint itself (other than the form's own page). */
+    private static function allowed(?string $target, string $endpoint, string $page): ?string
+    {
+        if ($target === null) {
+            return null;
+        }
+        $path = substr($target, 0, strcspn($target, '?#'));
+
+        return $path === $endpoint && $target !== $page ? null : $target;
+    }
+
+    private static function refused(): JsonResponse
+    {
+        // The target is not logged: a redirect URL may carry a grant or token.
+        report(new \RuntimeException('xitekit PageForm refused a redirect to another origin or to the submit endpoint itself'));
+
+        return new JsonResponse(['message' => 'Server Error'], 500);
     }
 
     private static function spec(string $page, string $answer, string $throttleField): string

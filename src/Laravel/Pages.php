@@ -13,6 +13,7 @@ use Inertia\Response;
 use LogicException;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Core\Validate;
 
 /**
  * Renders xitekit pages as the `Xitekit` Inertia component (D16) with exactly the props of
@@ -63,6 +64,12 @@ final class Pages
         self::$resolver = null;
     }
 
+    private static function isPartialReload(Request $request, string $component): bool
+    {
+        return $request->headers->get('X-Inertia-Partial-Component') === $component
+            && ($request->headers->has('X-Inertia-Partial-Data') || $request->headers->has('X-Inertia-Partial-Except'));
+    }
+
     /** The Inertia response of `$page` for the current request. */
     public static function render(Page $page, ?Request $request = null): Response
     {
@@ -73,14 +80,28 @@ final class Pages
         if (! $page->hasErrors()) {
             $page = $page->errors(self::sessionErrors($request));
         }
-        $props = $page->toProps();
+        // A partial reload carries only `data` and `errors` (D33, `partialProps`); Inertia then
+        // narrows them to what the request names.
+        if (self::isPartialReload($request, $page->component())) {
+            $props = $page->partial($page->hasData() ? ['data', 'errors'] : ['errors']);
+        } else {
+            $props = $page->toProps();
+        }
         $errors = $props['errors'] ?? (object) [];
         unset($props['errors']);
 
+        // The app's shared Inertia props are not sent with a xitekit page; they are restored for
+        // any later render in the same request.
+        $shared = Inertia::getShared();
         Inertia::flushShared();
         Inertia::encryptHistory(true);
-
-        return Inertia::render($page->component(), $props)->with('errors', Inertia::always($errors));
+        try {
+            return Inertia::render($page->component(), $props)->with('errors', Inertia::always($errors));
+        } finally {
+            if (is_array($shared)) {
+                Inertia::share($shared);
+            }
+        }
     }
 
     /**
@@ -100,7 +121,17 @@ final class Pages
         }
         $bag = $bags->getBag('default');
 
-        return $bag instanceof MessageBag ? self::joined($bag->messages()) : [];
+        if (! $bag instanceof MessageBag) {
+            return [];
+        }
+
+        // A key outside the error-key pattern (a client-chosen array key, say) is dropped, not
+        // allowed to break the page.
+        return array_filter(
+            self::joined($bag->messages()),
+            static fn (string $message, string $key): bool => Validate::errorKey($key) && mb_check_encoding($message, 'UTF-8'),
+            ARRAY_FILTER_USE_BOTH,
+        );
     }
 
     /**

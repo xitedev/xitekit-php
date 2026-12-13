@@ -128,7 +128,7 @@ final class Page implements JsonSerializable
             return $this;
         }
         $copy = clone $this;
-        $copy->errors = [...($this->errors ?? []), ...$errors];
+        $copy->errors = array_replace($this->errors ?? [], $errors);
 
         return $copy;
     }
@@ -163,6 +163,11 @@ final class Page implements JsonSerializable
     public function headValue(): ?Head
     {
         return $this->head === null ? null : clone $this->head;
+    }
+
+    public function hasData(): bool
+    {
+        return $this->data !== null;
     }
 
     public function hasErrors(): bool

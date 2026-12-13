@@ -97,3 +97,25 @@ it('shares xk and errors with other components', function () use ($inertia): voi
     expect(array_keys($props))->toEqualCanonicalizing(['xk', 'errors'])
         ->and($props['xk']['locale'])->toBe('en');
 });
+
+it('drops a session error key outside the pattern instead of failing the page', function () use ($inertia): void {
+    Route::middleware('web')->get('/home', fn () => Pages::render(Page::dashboard(Dashboard::make('home')->authorize([]))));
+    $bag = (new ViewErrorBag)->put('default', new MessageBag(['tags.a b' => ['Bad.'], 'name' => ['Too long.']]));
+    expect($this->withSession(['errors' => $bag])->get('/home', $inertia)->assertOk()->json('props.errors'))->toBe(['name' => 'Too long.']);
+});
+
+it('reloads only data and errors whatever the request names', function () use ($inertia): void {
+    Route::middleware('web')->get('/items', fn () => Pages::render(Page::table(
+        Table::make('items')->column(Column::text('name'))->authorize([]),
+        TableData::of([], TableMeta::paginate(1, 25, 0)),
+    )));
+    $partial = [...$inertia, 'X-Inertia-Partial-Component' => 'Xitekit'];
+    expect(array_keys($this->get('/items', [...$partial, 'X-Inertia-Partial-Data' => 'schema,xk'])->json('props')))->toBe(['errors'])
+        ->and(array_keys($this->get('/items', [...$partial, 'X-Inertia-Partial-Except' => 'data'])->json('props')))->toBe(['errors']);
+});
+
+it('keeps the app\'s shared props for later renders', function (): void {
+    Inertia::share('flag', 'kept');
+    Pages::render(Page::dashboard(Dashboard::make('home')->authorize([])));
+    expect(Inertia::getShared('flag'))->toBe('kept');
+});

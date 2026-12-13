@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Workbench\App\Models\User;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\Form\SaveStatus;
@@ -106,4 +107,33 @@ it('moves values up, keeps the save lock aside and never trims passwords', funct
 it('refuses a page form spec that is not same-origin', function (): void {
     expect(fn () => PageForm::at('https://evil.example.test/'))->toThrow(InvalidArgumentException::class)
         ->and(fn () => PageForm::at('/login', 'not a path'))->toThrow(InvalidArgumentException::class);
+});
+
+it('checks redirects Inertia answers itself and the root and forced-scheme origins', function () use ($inertia, $json): void {
+    $this->withoutMiddleware(EnforcedCsrf::class);
+    Route::middleware(['web', FormValues::class, PageForm::at('/f1')])->post('/f1', fn () => redirect('https://evil.example.test/x#f'));
+    Route::middleware(['web', FormValues::class, PageForm::at('/f2')])->post('/f2', fn () => redirect('/dashboard#f'));
+    Route::middleware(['web', FormValues::class, PageForm::at('/f3')])->post('/f3', fn () => Inertia\Inertia::location('https://evil.example.test/'));
+    Route::middleware(['web', FormValues::class, PageForm::at('/f4')])->post('/f4', fn () => redirect('/'));
+    Route::middleware(['web', FormValues::class, PageForm::at('/f5')])->post('/f5', function () {
+        URL::forceScheme('https');
+
+        return redirect('/next');
+    });
+    $this->post('/f1', [], $inertia)->assertStatus(500);
+    $this->post('/f2', [], $inertia)->assertStatus(409)->assertHeader('X-Inertia-Redirect', '/dashboard#f');
+    $this->post('/f3', [], $inertia)->assertStatus(500);
+    $this->post('/f4', [], $inertia)->assertStatus(303)->assertHeader('Location', '/');
+    $this->postJson('/f4', [], $json)->assertOk()->assertExactJson(['redirect' => '/']);
+    $this->postJson('/f5', [], $json)->assertOk()->assertExactJson(['redirect' => '/next']);
+});
+
+it('drops a client-sent save lock and never flashes save bodies', function (): void {
+    $this->withoutMiddleware(EnforcedCsrf::class);
+    $body = $this->postJson('/echo', ['version' => 3, 'values' => ['_xk_lock' => ['version' => 99], 'name' => 'x']])->json();
+    expect($body['_xk_lock'])->toBe(['version' => 3]);
+    expect($this->postJson('/echo', ['_xk_lock' => ['version' => 99]])->json())->not->toHaveKey('_xk_lock');
+    Route::middleware(['web'])->post('/plain', fn (Request $request) => $request->validate(['values.email' => 'email']));
+    $this->post('/plain', ['values' => ['email' => 'nope', 'password' => 'synthetic-pass phrase']]);
+    expect(session('_old_input', []))->not->toHaveKey('values');
 });

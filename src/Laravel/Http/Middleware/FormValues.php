@@ -13,7 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
  * the renderer posts `{values: {..}, updatedAt?, version?, locked?}`; the keys of `values` move
  * to the top level, so validation errors use the field names the form declared (§5, Q7). A key
  * of `values` replaces a top-level key of the same name. The save lock is kept aside first
- * under {@see self::LOCK_KEY}, so a field of the same name cannot replace it. Bodies without a
+ * under {@see self::LOCK_KEY}, so a field of the same name cannot replace it; a client-sent
+ * {@see self::LOCK_KEY} is always dropped. Bodies without a
  * `values` object pass unchanged.
  */
 final class FormValues
@@ -27,6 +28,8 @@ final class FormValues
         $bag = $request->isJson() ? $request->json() : $request->request;
         $input = $bag->all();
         $values = $input['values'] ?? null;
+        $forged = array_key_exists(self::LOCK_KEY, $input);
+        unset($input[self::LOCK_KEY]);
         if (is_array($values) && ($values === [] || ! array_is_list($values))) {
             $lock = [];
             foreach (self::LOCK as $key) {
@@ -35,10 +38,12 @@ final class FormValues
                 }
             }
             unset($input['values']);
-            $input[self::LOCK_KEY] = $lock;
             foreach ($values as $key => $value) {
                 $input[(string) $key] = $value;
             }
+            $input[self::LOCK_KEY] = $lock;
+            $bag->replace($input);
+        } elseif ($forged) {
             $bag->replace($input);
         }
         $response = $next($request);
