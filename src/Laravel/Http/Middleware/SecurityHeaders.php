@@ -8,7 +8,9 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Protocol;
 use Xite\Xitekit\Laravel\SecurityHeadersPolicy;
@@ -46,6 +48,13 @@ final class SecurityHeaders
         /** @var Response $response */
         $response = $next($request);
         $static = $static && self::looksLikeAFile($response);
+        // A redirect has no body (`docs/fixtures.md`): Laravel's HTML "Redirecting to …" page
+        // repeats the target and is never read by a browser.
+        if ($response->isRedirection() && $response->headers->has('Location')
+            && ! $response instanceof StreamedResponse && ! $response instanceof BinaryFileResponse) {
+            $response->setContent('');
+            $response->headers->remove('Content-Type');
+        }
         $succeeded = $response->isSuccessful() || $response->getStatusCode() === 304;
         $headers = $response->headers;
         foreach ($this->policy->headers($nonce) as [$name, $value]) {
