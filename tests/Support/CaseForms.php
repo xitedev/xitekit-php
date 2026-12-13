@@ -37,6 +37,7 @@ use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\FormRefMode;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\SelectOption;
 use Xite\Xitekit\Core\Table\Cell;
@@ -56,6 +57,7 @@ use Xite\Xitekit\Laravel\ParentHandles;
 use Xite\Xitekit\Laravel\Protocol;
 use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Tables;
+use Xite\Xitekit\Laravel\Uploads;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
@@ -117,6 +119,13 @@ final readonly class CaseForms
         Route::middleware(['web', 'auth'])->post($endpoint.'/validate', fn (Request $request): Response => $this->validate($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/resolve', fn (Request $request): Response => $this->resolve($request));
         Route::middleware(['web', 'auth'])->get($endpoint.'/options/{name}', fn (Request $request, string $name): Response => $this->options($request, $name));
+        Route::middleware(['web', 'auth'])->post($endpoint.'/upload/{name}', fn (Request $request, string $name): Response => $this->upload($request, $name, null));
+        $twin = $this->spec()->twin ?? null;
+        if (is_string($twin)) {
+            // D154: the twin form takes the same fields under its own id, so its tokens never
+            // attach on the case form.
+            Route::middleware(['web', 'auth'])->post($twin.'/upload/{name}', fn (Request $request, string $name): Response => $this->upload($request, $name, $twin));
+        }
         Route::middleware(['web', 'auth'])->post($endpoint.'/generate/{name}', fn (Request $request, string $name): Response => $this->generate($request, $name));
         foreach ($this->spec()->fields as $field) {
             $child = $field->child ?? null;
@@ -193,10 +202,10 @@ final readonly class CaseForms
      *
      * @param  array<string, mixed>|null  $values
      */
-    private function form(CaseActor $actor, ?array $values = null): Form
+    private function form(CaseActor $actor, ?array $values = null, ?string $id = null, ?string $endpoint = null): Form
     {
         $spec = $this->spec();
-        $form = Form::make((string) $spec->id, (string) $spec->endpoint);
+        $form = Form::make($id ?? (string) $spec->id, $endpoint ?? (string) $spec->endpoint);
         if (is_string($spec->title ?? null)) {
             $form->title($spec->title);
         }
@@ -214,6 +223,7 @@ final readonly class CaseForms
                     $field->options,
                 )),
                 'group', 'repeater' => $this->nested($field, $actor),
+                'file' => self::file($field, $this->control),
                 default => throw new LogicException("the workbench builds no `{$field->type}` fields yet"),
             };
             $this->common($built, $field, $actor);
@@ -252,6 +262,71 @@ final readonly class CaseForms
         }
 
         return $form->authorize($actor->abilities);
+    }
+
+    /** A case `file` field: its accepted types, size cap (none with `uploads-unsized`) and list keys. */
+    private static function file(stdClass $field, ?string $control): Field
+    {
+        $built = Field::file((string) $field->name, array_map(strval(...), $field->accept ?? []));
+        if (is_int($field->maxSize ?? null) && $control !== 'uploads-unsized') {
+            $built->maxSize($field->maxSize);
+        }
+        if (($field->multiple ?? false) === true) {
+            $built->multiple();
+        }
+        if (is_int($field->maxFiles ?? null)) {
+            $built->maxFiles($field->maxFiles);
+        }
+
+        return $built;
+    }
+
+    /**
+     * `POST {endpoint}/upload/{name}` (D69, D128, D154): the form built for the actor, so an
+     * unknown or hidden field is `404` before the save ability's `403`; the field's `maxPending`
+     * caps its pending uploads. On the twin endpoint the form takes the twin's id.
+     */
+    private function upload(Request $request, string $name, ?string $twin): Response
+    {
+        $actor = $this->actor($request);
+        $maySave = $this->maySave($actor);
+        if ($this->control === 'upload-ability-first' && ! $maySave) {
+            abort(403);
+        }
+        $form = $this->form($actor);
+        if ($twin !== null) {
+            $form = $this->form($actor, null, substr($twin, (int) strrpos($twin, '/') + 1), $twin);
+        }
+        $uploads = Uploads::make();
+        $most = array_find($this->spec()->fields, static fn (stdClass $field): bool => $field->name === $name)->maxPending ?? null;
+        if (is_int($most) && $this->control !== 'uploads-uncapped') {
+            $uploads->maxPending($most);
+        }
+
+        return $uploads->receive($request, $form, $name, $maySave);
+    }
+
+    /**
+     * D154: each list upload field's stored media of the record (`stored`), as its `existing`:
+     * a kept `{id}` must be one of them.
+     */
+    private function withStoredMedia(Form $form, int $id): void
+    {
+        foreach ($this->spec()->fields as $spec) {
+            $stored = $spec->stored ?? null;
+            $field = $form->fieldNamed((string) $spec->name);
+            if (! $stored instanceof stdClass || $field === null) {
+                continue;
+            }
+            $rows = DB::connection(CaseApp::CONNECTION)->table((string) $stored->table);
+            if ($this->control !== 'kept-any-media') {
+                $rows->where((string) $stored->foreignKey, $id);
+                if ($this->control !== 'kept-any-field') {
+                    $rows->where('field', (string) $spec->name);
+                }
+            }
+            $field->existing(array_map(static fn (stdClass $row): Media => Media::of((int) $row->id, '/media/'.$row->id), $rows->orderBy('id')->get()->all()));
+        }
     }
 
     /** Label, `required`, the `see` gate and `readonlyUnless(update)` of a field or a group child. */
@@ -504,17 +579,36 @@ final readonly class CaseForms
         $built = $this->control === 'saves-hidden'
             ? $shape
             : $this->form($actor, [...$stored, ...$save->valuesToWrite($shape, $stored)]);
+        $this->withStoredMedia($built, $id);
         $values = $save->valuesForRules($built, $stored);
         $errors = new ValidationError;
         foreach ($built->fields() as $field) {
-            if ($field->isWritten()) {
+            if ($field->isWritten() && ! $field->isUpload()) {
                 $errors->merge(self::shapeError($field, $save->values) ?? self::ruleErrors($field, $values));
+            }
+        }
+        // Every token of every upload field is resolved, one `422` with the other errors: an
+        // unusable token gets the same message whatever the cause (D128).
+        $uploads = Uploads::make();
+        $files = [];
+        foreach ($built->fields() as $field) {
+            if (! $field->isUpload()) {
+                continue;
+            }
+            try {
+                array_push($files, ...($uploads->sent($request, $built, $field->name, $save->values) ?? []));
+            } catch (ValidationError $refused) {
+                $errors->merge($refused);
             }
         }
         $columns = [];
         foreach ($save->valuesToWrite($built, $stored) as $name => $value) {
             $field = $built->fieldNamed($name);
             assert($field !== null);
+            if ($field->isUpload()) {
+                // Upload fields are no columns: their media change through the tokens above.
+                continue;
+            }
             $child = array_find($this->spec()->fields, static fn (stdClass $spec): bool => $spec->name === $name)->child ?? null;
             if ($child instanceof stdClass && ($value === null || is_int($value))) {
                 // D73 item 8: a key is never trusted because a child form returned it: it must be
@@ -543,12 +637,21 @@ final readonly class CaseForms
         $resource = $this->case->input->resource;
         $lockColumn = (string) $resource->updatedAt;
         $columns[$lockColumn] = $now;
-        $written = DB::connection(CaseApp::CONNECTION)->transaction(function () use ($actor, $resource, $id, $lockColumn, $lock, $columns): bool {
+        // Still in scope and at the lock compared above when it is written; only then are the
+        // tokens taken, once, in the same transaction: a conflict or a token another save took
+        // first rolls the write back and consumes nothing. The case's media rows stay as seeded
+        // (its effects pin them); an application moves each upload into its media storage here.
+        $written = DB::connection(CaseApp::CONNECTION)->transaction(function () use ($actor, $resource, $id, $lockColumn, $lock, $columns, $uploads, $request, $files): bool {
             $row = fn () => $this->app->scopedTable((string) $resource->table, $this->control === 'unscoped' ? null : ($this->case->input->scope ?? null), $actor)
                 ->where((string) $resource->key, $id)->where($lockColumn, $lock);
 
             // MySQL counts changed rows, not matched ones: 0 is a conflict only off the lock.
-            return $row()->update($columns) === 1 || $row()->exists();
+            $written = $row()->update($columns) === 1 || $row()->exists();
+            if ($written && $this->control !== 'skips-consume') {
+                $uploads->consume($request, $files);
+            }
+
+            return $written;
         });
         $current = DB::connection(CaseApp::CONNECTION)->table((string) $resource->table)->where((string) $resource->key, $id)->first();
         if (! $written) {

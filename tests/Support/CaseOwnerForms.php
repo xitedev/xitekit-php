@@ -8,7 +8,6 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
@@ -26,14 +25,13 @@ use Xite\Xitekit\Core\Form\ResolveResponse;
 use Xite\Xitekit\Core\Form\SaveResponse;
 use Xite\Xitekit\Core\Form\SubmitMethod;
 use Xite\Xitekit\Core\Form\Upload;
-use Xite\Xitekit\Core\Form\UploadResponse;
 use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Table\Command;
 use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Forms;
-use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
+use Xite\Xitekit\Laravel\Uploads;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
@@ -271,33 +269,14 @@ final readonly class CaseOwnerForms
     }
 
     /**
-     * `POST {base}/{owner}/upload/{name}`: one `file` part for a `file` field of the form, its
-     * type and size within the field's; answered `201` with a fresh token (the token store
-     * binding it to the session, form and field comes with the upload task).
+     * `POST {base}/{owner}/upload/{name}`: the owner through its scope (`404`), then
+     * {@see Uploads::receive()} on the owner's form: a token bound to the actor, login session,
+     * form and field. The save ability is `true` here because {@see owner()} already refused an
+     * actor without the button's ability, after the owner's `404` (D95).
      */
     private function upload(Request $request, stdClass $button, ?string $name): Response
     {
-        $form = $this->form($button, $this->owner($request, $button));
-        $field = $form->uploadField((string) $name) ?? abort(404);
-        $file = $request->file('file');
-        $accept = $field->get('accept');
-        $mime = $file instanceof UploadedFile ? (string) $file->getClientMimeType() : '';
-        $bytes = $file instanceof UploadedFile ? (string) file_get_contents($file->getPathname()) : '';
-        $png = str_starts_with($bytes, "\x89PNG\r\n\x1a\n");
-        if (! $file instanceof UploadedFile || ! Upload::isMime($mime) || ! in_array($mime, is_array($accept) ? $accept : [], true)
-            || ($mime === 'image/png' && ! $png) || strlen($bytes) > (int) $field->get('maxSize')) {
-            return new JsonResponse(['errors' => [$field->name => [trans('form.validation.upload_invalid')]]], 422);
-        }
-        $answer = UploadResponse::of('xkup_'.bin2hex(random_bytes(16)))->size(strlen($bytes))->mime($mime);
-        $fileName = Upload::fileName((string) $file->getClientOriginalName());
-        if ($fileName !== null) {
-            $answer->name($fileName);
-        }
-
-        $response = new JsonResponse($answer, 201);
-        ExactHeaderBag::cacheControl($response, 'no-store');
-
-        return $response;
+        return Uploads::make()->receive($request, $this->form($button, $this->owner($request, $button)), (string) $name, true);
     }
 
     /**
