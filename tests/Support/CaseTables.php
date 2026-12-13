@@ -30,8 +30,12 @@ use Xite\Xitekit\Core\Table\FilterStrategy;
 use Xite\Xitekit\Core\Table\Included;
 use Xite\Xitekit\Core\Table\Pagination;
 use Xite\Xitekit\Core\Table\RelatedRow;
+use Xite\Xitekit\Core\Table\ReorderRequest;
 use Xite\Xitekit\Core\Table\Row;
 use Xite\Xitekit\Core\Table\RowNames;
+use Xite\Xitekit\Core\Table\RunId;
+use Xite\Xitekit\Core\Table\RunProgress;
+use Xite\Xitekit\Core\Table\RunStarted;
 use Xite\Xitekit\Core\Table\Search;
 use Xite\Xitekit\Core\Table\SearchNormalizer;
 use Xite\Xitekit\Core\Table\SelectedRows;
@@ -43,8 +47,10 @@ use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Client;
+use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\InvalidTableQuery;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -72,6 +78,8 @@ final readonly class CaseTables
         Route::middleware(['web', 'auth'])->get((string) $spec->url, fn (Request $request): Response => $this->index($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/selection', fn (Request $request): Response => $this->select($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/reorder', fn (Request $request): Response => $this->reorder($request));
+        Route::middleware(['web', 'auth'])->post($endpoint.'/actions/{key}', fn (Request $request, string $key): Response => $this->run($request, $key));
+        Route::middleware(['web', 'auth'])->get($endpoint.'/actions/runs/{run}', fn (Request $request, string $run): Response => $this->poll($request, $run));
         Route::middleware(['web', 'auth'])->post($endpoint.'/reveal', fn (Request $request): Response => $this->reveal($request));
     }
 
@@ -258,7 +266,7 @@ final readonly class CaseTables
                 ['bulk', 'action'] => Command::bulk((string) $command->key, (string) $command->title),
                 default => throw new LogicException('the workbench builds row and bulk actions only'),
             };
-            if (is_string($command->ability ?? null)) {
+            if (! $declared && is_string($command->ability ?? null)) {
                 $built->can($command->ability);
             }
             $table->command($built);
@@ -812,12 +820,122 @@ final readonly class CaseTables
     {
         $actor = $this->actor($request);
         $table = $this->table($actor, $this->rows($actor));
-        [$reorder, $rows] = Calls::reorder($request, $table, $this->scope($actor));
+        [$reorder] = Calls::reorder($request, $table, $this->scope($actor));
         $ability = $this->spec()->reorder->ability ?? null;
-        if (is_string($ability) && ! $this->can($actor, $ability)) {
+        if ($this->control !== 'reorders-without-right' && is_string($ability) && ! $this->can($actor, $ability)) {
             abort(403);
         }
-        throw new LogicException('the workbench moves no rows yet ('.$reorder->op.', '.count($rows).' rows)');
+        $this->moveRows($actor, $reorder);
+
+        return response()->noContent();
+    }
+
+    /**
+     * `POST {endpoint}/actions/{key}`: against the declared table (`404` for an unknown action,
+     * `403` without its ability), a foreground run over the stored selection only, each row
+     * reached again through the scope and checked against the action's row policy; refused rows
+     * count as failed. The run is kept for this table, actor and login session.
+     */
+    private function run(Request $request, string $key): Response
+    {
+        $actor = $this->actor($request);
+        [$action, $run] = Calls::run($request, $this->table($actor, [], true), $key);
+        $spec = array_find($this->spec()->commands ?? [], static fn (stdClass $command): bool => $command->key === $action->key)
+            ?? throw new LogicException('an offered action the case does not declare');
+        if ($this->control !== 'runs-without-right' && is_string($spec->ability ?? null) && ! $this->can($actor, $spec->ability)) {
+            abort(403);
+        }
+        // The case actions take no parameters, and this workbench issues no locked state: any
+        // field is unknown and any sent state cannot resolve (D66), both a `422`.
+        if ((array) $run->fields !== []) {
+            return new JsonResponse(['message' => 'The given data was invalid.', 'errors' => array_fill_keys(array_map(strval(...), array_keys((array) $run->fields)), ['This field is not accepted.'])], 422);
+        }
+        if ($run->state !== null) {
+            return new JsonResponse(['message' => 'The given data was invalid.', 'errors' => [$action->key => ['The selection is no longer available.']]], 422);
+        }
+        $table = $this->table($actor, []);
+        $selection = $this->storedSelection($request, $table, $actor);
+        $keyColumn = (string) $this->case->input->resource->key;
+        $candidates = array_map(static fn (array $row): Key => Key::of((int) $row[$keyColumn]), $this->rows($actor));
+        $rows = $this->control === 'runs-sent-keys'
+            ? Records::reachPresent($this->scope($actor), array_map(static fn (mixed $key): Key => Key::of($key), $request->json('keys', [])))
+            : Records::reachSelected($this->scope($actor), $selection, $candidates);
+        $failed = 0;
+        foreach ($rows as $reached) {
+            $record = array_map(static fn (mixed $value): int|string|null => is_int($value) || is_string($value) ? $value : null, (array) $reached->record);
+            if (! $this->rowAllows($action->key, $record)) {
+                $failed++;
+
+                continue;
+            }
+            $this->app->scoped($this->case->input, $actor)->where($keyColumn, $reached->key->value)->update((array) $spec->effect->set);
+        }
+        // A foreground run, also when `background` was asked for: it is over before the answer.
+        $id = RunId::random();
+        $progress = RunProgress::of(count($rows) - $failed, count($rows), $failed, true);
+        $request->session()->put(self::runKey($table->id, $actor, $id), $progress->jsonSerialize());
+
+        return new JsonResponse($run->inBackground() ? RunStarted::background($id) : RunStarted::finished($id, $progress));
+    }
+
+    /** The session key of a run: by table id, actor and run id, in the login session that started it. */
+    private static function runKey(string $table, CaseActor $actor, RunId $id): string
+    {
+        return '_case_runs.'.$table.'.'.$actor->nameInCase.'.'.$id->value;
+    }
+
+    /** `GET {endpoint}/actions/runs/{runId}`: only a run of this table started in this login session. */
+    private function poll(Request $request, string $run): Response
+    {
+        $actor = $this->actor($request);
+        $id = Calls::runId($request, $this->table($actor, [], true), $run);
+        $p = $request->session()->get(self::runKey((string) $this->spec()->id, $actor, $id));
+        if (! is_array($p)) {
+            abort(404);
+        }
+        $answer = new JsonResponse(RunProgress::of($p['done'], $p['total'], $p['failed'], $p['finished']));
+
+        return ExactHeaderBag::cacheControl($answer, 'no-store');
+    }
+
+    /**
+     * Reassigns the order values of the rows a valid reorder call names, every statement inside
+     * the actor's scope and in one transaction: `order` gives the named rows their own positions
+     * in the named order; `up` and `down` swap with the neighbour in the scope (none at an edge).
+     */
+    private function moveRows(CaseActor $actor, ReorderRequest $reorder): void
+    {
+        $order = (string) $this->spec()->reorder->column;
+        $key = (string) $this->case->input->resource->key;
+        DB::connection(CaseApp::CONNECTION)->transaction(function () use ($actor, $reorder, $order, $key): void {
+            $scoped = fn () => $this->control === 'reorders-unscoped'
+                ? DB::connection(CaseApp::CONNECTION)->table((string) $this->case->input->resource->table)
+                : $this->app->scoped($this->case->input, $actor);
+            /** @var list<array{int, int}> $rows */
+            $rows = [];
+            foreach ($scoped()->orderBy($order)->orderBy($key)->get() as $row) {
+                $rows[] = [(int) $row->{$key}, (int) $row->{$order}];
+            }
+            $ids = array_map(static fn (Key $named): int => is_int($named->value) ? $named->value : (int) (Key::fromUrl($named->value)?->value ?? abort(404)), $reorder->keys);
+            $moves = [];
+            if ($reorder->op === 'order') {
+                $positions = array_column(array_values(array_filter($rows, static fn (array $row): bool => in_array($row[0], $ids, true))), 1);
+                if (count($positions) !== count($ids)) {
+                    abort(404);
+                }
+                sort($positions);
+                $moves = array_map(null, $ids, $positions);
+            } else {
+                $at = array_find_key($rows, static fn (array $row): bool => $row[0] === $ids[0]) ?? abort(404);
+                $neighbour = $reorder->op === 'up' ? $at - 1 : $at + 1;
+                if (isset($rows[$neighbour])) {
+                    $moves = [[$rows[$at][0], $rows[$neighbour][1]], [$rows[$neighbour][0], $rows[$at][1]]];
+                }
+            }
+            foreach ($moves as [$id, $position]) {
+                $scoped()->where($key, $id)->update([$order => $position]);
+            }
+        });
     }
 
     /**
