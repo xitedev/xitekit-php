@@ -46,7 +46,8 @@ final readonly class ReorderRequest
     }
 
     /**
-     * Reads a decoded JSON body (objects as arrays or `stdClass`).
+     * Reads a decoded JSON body. Decode objects as `stdClass` (`json_decode($body)`): a PHP array
+     * cannot tell `{"0": 1}` from `[1]`.
      *
      * @throws InvalidArgumentException for a body that breaks the request schema (a 400)
      */
