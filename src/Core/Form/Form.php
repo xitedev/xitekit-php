@@ -427,8 +427,9 @@ final class Form implements JsonSerializable
             if (! property_exists($values, $field->name)) {
                 continue;
             }
-            if ($field->isUpload() && ! self::withinExisting($field, $value)) {
-                return "the value of upload field `{$field->name}` names an id outside `existing` (D69)";
+            $upload = $field->isUpload() ? self::uploadValueProblem($field, $value) : null;
+            if ($upload !== null) {
+                return "the value of upload field `{$field->name}` {$upload} (D69)";
             }
             if ($field->strayNonGeographic($value)) {
                 return "phone input `{$field->name}` carries a non-geographic value without `nonGeographic`; send it through sendablePhoneValue() (D114)";
@@ -553,7 +554,7 @@ final class Form implements JsonSerializable
             if (SecretName::looks($name)) {
                 return SecretName::refused('value', $name);
             }
-            $path = self::nestedSecret($value);
+            $path = $owner !== null && $owner->isNested() ? self::nestedSecretOf($owner, $value) : self::nestedSecret($value);
             if ($path !== null) {
                 return SecretName::refused('value', "{$name}.{$path}");
             }
@@ -616,26 +617,99 @@ final class Form implements JsonSerializable
         return null;
     }
 
+    /** Like nestedSecret(), but a group or repeater value is walked by its children, so a child marked `notSecret()` is passed. */
+    private static function nestedSecretOf(Field $field, mixed $value): ?string
+    {
+        $walkObject = static function (stdClass $object) use ($field): ?string {
+            foreach (get_object_vars($object) as $key => $inner) {
+                $key = (string) $key;
+                $child = null;
+                foreach ($field->children() as $candidate) {
+                    if ($candidate->name === $key) {
+                        $child = $candidate;
+                    }
+                }
+                if ($child === null) {
+                    $path = SecretName::looks($key) && ! self::isEmpty($inner) ? '' : self::nestedSecret($inner);
+                } elseif ($child->isNested()) {
+                    $path = self::nestedSecretOf($child, $inner);
+                } elseif ($child->isMarkedNotSecret()) {
+                    $path = null;
+                } else {
+                    $path = SecretName::looks($key) && ! self::isEmpty($inner) ? '' : self::nestedSecret($inner);
+                }
+                if ($path !== null) {
+                    return $path === '' ? $key : "{$key}.{$path}";
+                }
+            }
+
+            return null;
+        };
+        if ($field->type === FieldType::Group && $value instanceof stdClass) {
+            return $walkObject($value);
+        }
+        if ($field->type === FieldType::Repeater && is_array($value)) {
+            foreach ($value as $index => $row) {
+                $path = $row instanceof stdClass ? $walkObject($row) : self::nestedSecret($row);
+                if ($path !== null) {
+                    return "{$index}.{$path}";
+                }
+            }
+
+            return null;
+        }
+
+        return self::nestedSecret($value);
+    }
+
     private static function isEmpty(mixed $value): bool
     {
         return $value === null || $value === '' || $value === [] || ($value instanceof stdClass && get_object_vars($value) === []);
     }
 
-    /** D69 item 7: every `{id}` in an upload field's value is one of its `existing` media. */
-    private static function withinExisting(Field $field, mixed $value): bool
+    /**
+     * D69: null, one item or (for a multiple field) a list of items; an item is exactly `{id}`
+     * of one of the field's `existing` media. Upload tokens are single-use and only travel from
+     * the client, so a form never sends one back.
+     */
+    private static function uploadValueProblem(Field $field, mixed $value): ?string
     {
+        if ($value === null) {
+            return null;
+        }
+        $list = is_array($value);
+        if ($list && ! ($field->flag('multiple') || $field->type === FieldType::MediaGallery)) {
+            return 'is a list, but the field takes one file';
+        }
+        $items = $list ? $value : [$value];
+        if (count($items) > 1000) {
+            return 'has more than 1000 items';
+        }
         $existing = array_map(static fn (Media $media): string => (string) $media->id, $field->existingMedia());
-        $items = is_array($value) ? $value : [$value];
+        $seen = [];
         foreach ($items as $item) {
-            if ($item instanceof stdClass && property_exists($item, 'id')) {
-                $id = $item->id;
-                if (! (is_int($id) || is_string($id)) || ! in_array((string) $id, $existing, true)) {
-                    return false;
-                }
+            $members = $item instanceof stdClass ? get_object_vars($item) : null;
+            if ($members === null || count($members) !== 1) {
+                return 'holds an item that is not exactly `{id}` or `{token}`';
             }
+            $id = $members['id'] ?? null;
+            if (array_key_exists('id', $members)) {
+                if (! (is_int($id) || is_string($id)) || ! in_array((string) $id, $existing, true)) {
+                    return 'names an id outside `existing`';
+                }
+                $text = 'id:'.$id;
+            } elseif (array_key_exists('token', $members)) {
+                return 'holds an upload token; a form sends kept media `{id}` only, never a token back';
+            } else {
+                return 'holds an item that is not exactly `{id}` or `{token}`';
+            }
+            if (isset($seen[$text])) {
+                return 'lists an item twice';
+            }
+            $seen[$text] = true;
         }
 
-        return true;
+        return null;
     }
 
     private function decodedValues(): stdClass
@@ -701,8 +775,9 @@ final class Form implements JsonSerializable
                 : $field->with('dependsOn', $kept);
         }
         $rules = $field->get('rules');
-        if (is_array($rules)) {
-            $field = $field->with('rules', array_values(array_filter($rules, static fn (mixed $rule): bool => is_string($rule) && self::sendsRule($rule, $sends))));
+        if (is_array($rules) && $rules !== []) {
+            $kept = array_values(array_filter($rules, static fn (mixed $rule): bool => is_string($rule) && self::sendsRule($rule, $sends)));
+            $field = $kept === [] ? $field->without('rules') : $field->with('rules', $kept);
         }
 
         return self::dropFillSources($field, static fn (string $source): bool => ! $sends($source));

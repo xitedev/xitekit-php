@@ -5,16 +5,17 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Core\Form;
 
 use InvalidArgumentException;
-use JsonSerializable;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\InvalidPayload;
 
 /**
  * The answer of a JSON save (`form.schema.json#/$defs/saveResponse`): a status, an optional
  * message, the saved model (key and label), a local redirect and a secret shown once (D160).
- * An answer with a secret is sent with `Cache-Control: no-store`.
+ * An answer with a secret is sent with `Cache-Control: no-store`. It is deliberately not
+ * `JsonSerializable`, so a log context that holds it never writes the secret: encode
+ * `toArray()` in the answer only.
  */
-final class SaveResponse implements JsonSerializable
+final class SaveResponse
 {
     private ?string $message = null;
 
@@ -98,12 +99,6 @@ final class SaveResponse implements JsonSerializable
             'redirect' => $this->redirect,
             'secret' => $this->secret?->toArray(),
         ], static fn (mixed $value): bool => $value !== null);
-    }
-
-    /** @return array<string, mixed> */
-    public function jsonSerialize(): array
-    {
-        return $this->toArray();
     }
 
     /** @return array<string, mixed> */

@@ -7,6 +7,7 @@ use Xite\Xitekit\Core\Breadcrumb;
 use Xite\Xitekit\Core\Form\ClientRules;
 use Xite\Xitekit\Core\Form\CreatedSecret;
 use Xite\Xitekit\Core\Form\Field;
+use Xite\Xitekit\Core\Form\FieldType;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormModel;
 use Xite\Xitekit\Core\Form\FormPage;
@@ -465,7 +466,8 @@ describe('answers', function (): void {
 
     it('sends a created secret once and never dumps it', function (): void {
         $answer = SaveResponse::created()->model(FormModel::of(5)->label('Key 5'))->secret(CreatedSecret::of('API key', 'example-shown-once'))->redirectTo('/keys/5');
-        $wire = CanonicalJson::decode(CanonicalJson::encode($answer));
+        $wire = CanonicalJson::decode(CanonicalJson::encode($answer->toArray()));
+        expect($answer)->not->toBeInstanceOf(JsonSerializable::class);
         expect(Spec::errors('form', 'saveResponse', $wire))->toBe([])
             ->and($wire->secret->value)->toBe('example-shown-once')
             ->and($answer->hasSecret())->toBeTrue()
@@ -481,4 +483,83 @@ describe('answers', function (): void {
         fn () => SaveResponse::created()->model(FormModel::of(1)),
         fn () => SaveResponse::created()->redirectTo('https://example.test/x'),
     ]);
+});
+
+describe('review fixes', function (): void {
+    it('refuses a gated field sent on its own', function (Field $field): void {
+        $field->authorize([])->toArray();
+    })->throws(InvalidPayload::class, 'hidden from this actor')->with([
+        'can' => [Field::text('a')->can('hr')],
+        'visibleIf' => [Field::text('a')->visibleIf(false)],
+    ]);
+
+    it('fails on its own while the gate is unresolved', function (): void {
+        Field::text('a')->can('hr')->toArray();
+    })->throws(UnresolvedPermission::class);
+
+    it('refuses a non-geographic phone inside a group or repeater (D114)', function (string $type): void {
+        $child = Field::phone('tel');
+        $form = $type === 'group'
+            ? plainForm()->field(Field::group('c', [$child]))->value('c', ['tel' => ['country' => null, 'number' => '+80012345678']])
+            : plainForm()->field(Field::repeater('c', [$child]))->value('c', [['tel' => ['country' => null, 'number' => '+80012345678']]]);
+        $form->toArray();
+    })->throws(InvalidPayload::class, 'D114')->with(['group', 'repeater']);
+
+    it('takes upload values of the upload shape only (D69)', function (mixed $value, bool $multiple): void {
+        $field = Field::file('doc')->existing([Media::of(1, '/m/1')]);
+        plainForm()->field($multiple ? $field->multiple() : $field)->value('doc', $value)->toArray();
+    })->throws(InvalidPayload::class, 'D69')->with([
+        'bare id' => [99, false],
+        'bare string' => ['99', false],
+        'nested list' => [[[['id' => 1]]], true],
+        'extra member' => [['id' => 1, 'url' => '/other/secret.pdf'], false],
+        'other member' => [['uuid' => 1], false],
+        'object of items' => [['a' => ['id' => 1]], false],
+        'list on a single file' => [[['id' => 1]], false],
+        'token sent back' => [['token' => str_repeat('a', 22)], false],
+        'twice' => [[['id' => 1], ['id' => 1]], true],
+    ]);
+
+    it('sends kept media', function (): void {
+        $field = Field::file('doc')->multiple()->existing([Media::of(1, '/m/1'), Media::of('b', '/m/b')]);
+        $wire = formWire(plainForm()->field($field)->value('doc', [['id' => 1], ['id' => 'b']]));
+        expect($wire->values->doc)->toHaveCount(2);
+    });
+
+    it('refuses fields without their required key', function (Field $field): void {
+        expect($field->problem())->toContain('needs');
+    })->with([
+        'select' => [Field::of(FieldType::Select, 'a')],
+        'radio' => [Field::of(FieldType::Radio, 'a')],
+        'async' => [Field::of(FieldType::AsyncSelect, 'a')],
+        'component' => [Field::of(FieldType::Component, 'a')],
+    ]);
+
+    it('honours notSecret on a nested child, and still scans the rest', function (): void {
+        $form = plainForm()->field(Field::group('c', [Field::number('token_count')->notSecret(), Field::keyValue('meta')]))
+            ->value('c', ['token_count' => 5]);
+        expect(formWire($form)->values->c->token_count)->toBe(5);
+        plainForm()->field(Field::group('c', [Field::number('token_count')->notSecret(), Field::keyValue('meta')]))
+            ->value('c', ['token_count' => 5, 'meta' => ['api_key' => 'x']])->toArray();
+    })->throws(InvalidPayload::class, '`c.meta.api_key` looks like a secret');
+
+    it('refuses a confirmation or a value attribute on a masked field (D113)', function (Field $field): void {
+        $field->toArray();
+    })->throws(InvalidPayload::class)->with([
+        'confirmation' => [Field::text('note')->masked(Mask::full())->confirmation()],
+        'value attr' => [Field::text('note')->masked(Mask::full())->attr('value', 'raw')],
+    ]);
+
+    it('leaves out a rule list emptied by a hidden field', function (): void {
+        $form = plainForm()->field(Field::number('salary')->can('hr'))->field(Field::number('bonus')->rules(['min:0', 'max:5'])->rules(['lte:salary']))->authorize([]);
+        expect(property_exists(formWire($form)->fields[0], 'rules'))->toBeFalse();
+    });
+
+    it('refuses a revealing rule whoever looks', function (): void {
+        plainForm()->field(Field::text('email')->can('hr'))->field(Field::text('login')->rules(['exists:users,email']))->authorize([])->toArray();
+    })->throws(InvalidPayload::class, 'reveals data');
+
+    it('refuses two existing media of one id', function (): void {
+        Field::file('a')->multiple()->existing([Media::of(1, '/m/1'), Media::of('1', '/m/2')])->toArray();
+    })->throws(InvalidPayload::class, 'share an id');
 });

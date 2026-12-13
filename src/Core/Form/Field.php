@@ -1172,6 +1172,9 @@ final class Field
         if ($problem !== null) {
             throw new InvalidPayload($problem);
         }
+        if (! $this->gate()->check()) {
+            throw new InvalidPayload("field `{$this->name}` is hidden from this actor; leave it out");
+        }
         $settled = Nested::settle($this) ?? throw new InvalidPayload("{$this->type->value} `{$this->name}` has no child left to send; leave it out (D121)");
 
         return $settled->wire();
@@ -1265,6 +1268,28 @@ final class Field
 
     private function ownProblem(): ?string
     {
+        $required = match ($this->type) {
+            FieldType::Select, FieldType::Radio => 'options',
+            FieldType::AsyncSelect => 'source',
+            FieldType::Component => 'component',
+            default => null,
+        };
+        if ($required !== null && ! array_key_exists($required, $this->wire)) {
+            return "a {$this->type->value} field needs `{$required}`";
+        }
+        foreach ($this->arrayOf('rules') as $rule) {
+            $refused = is_string($rule) ? ClientRules::problem($rule) : null;
+            if ($refused !== null) {
+                return $refused;
+            }
+        }
+        if ($this->flag('masked') && $this->flag('confirmation')) {
+            return 'a masked field has no `_confirmation` input (D113)';
+        }
+        $ids = array_map(static fn (Media $media): string => (string) $media->id, $this->existingMedia());
+        if (count(array_unique($ids)) !== count($ids)) {
+            return 'two `existing` media share an id (D69)';
+        }
         $password = $this->isPassword();
         if (! $this->translates() && is_array($this->wire['translatable'] ?? null)) {
             return 'this type has no translatable value (D71)';
@@ -1275,8 +1300,8 @@ final class Field
         if ($this->flag('masked') && ($this->mask() === null || ! $this->flag('readonly'))) {
             return 'a masked field needs a `mask` and `readonly: true`';
         }
-        if ($password && array_any(array_keys($this->arrayOf('attrs')), static fn (int|string $key): bool => strcasecmp((string) $key, 'value') === 0)) {
-            return 'a password input must not carry a value, also not in `attrs` (D20)';
+        if (($password || $this->flag('masked')) && array_any(array_keys($this->arrayOf('attrs')), static fn (int|string $key): bool => strcasecmp((string) $key, 'value') === 0)) {
+            return 'a password or masked input must not carry a value, also not in `attrs` (D20, D113)';
         }
         if ($this->type === FieldType::File && ! $this->flag('multiple') && count($this->existingMedia()) > 1) {
             return 'a `file` without `multiple` has at most one `existing` media (D69)';

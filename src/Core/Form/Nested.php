@@ -286,6 +286,9 @@ final class Nested
             if ($child === null) {
                 return "`{$field->name}` carries `{$name}`, which is none of its fields";
             }
+            if ($child->strayNonGeographic($value)) {
+                return "phone input `{$field->name}.{$name}` carries a non-geographic value without `nonGeographic` (D114)";
+            }
             $problem = self::valueProblem($child, $value);
             if ($problem !== null) {
                 return $problem;
