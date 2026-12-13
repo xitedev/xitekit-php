@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\GenericUser;
@@ -9,6 +10,7 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormModel;
@@ -103,14 +105,17 @@ it('refuses every handle that does not belong, alike (D73 item 7)', function ():
         'other child' => resolvedBy(parentRequest($this->store, $this->alice, $create), false, null, 'regions.create'),
         'create with key' => resolvedBy(parentRequest($this->store, $this->alice, $create), true),
         'edit without key' => resolvedBy(parentRequest($this->store, $this->alice, $handles['edit']), false),
-        'other actor' => resolvedBy(parentRequest($this->store, new GenericUser(['id' => 2])), false),
+        'empty' => resolvedBy(parentRequest($this->store, $this->alice, ''), false),
+        'forged first, then valid' => resolvedBy(parentRequest($this->store, $this->alice, 'forged-parent-handle-AAAAAAAAAAAA', $create), false),
+        'same id, other user class' => resolvedBy(parentRequest($this->store, new class(['id' => 1]) extends GenericUser {}, $create), false),
+        'no actor' => resolvedBy(parentRequest($this->store, null, $create), false),
+        'parent throws 404' => resolvedBy(parentRequest($this->store, $this->alice, $create), false, fn (): bool => throw new NotFoundHttpException),
+        'parent throws 403' => resolvedBy(parentRequest($this->store, $this->alice, $create), false, fn (): bool => throw new AuthorizationException),
+        'call, parent out of reach' => ParentHandles::resolveCall(parentRequest($this->store, $this->alice, $create), 'teams.create', fn (): bool => false),
         'string id' => resolvedBy(parentRequest($this->store, new GenericUser(['id' => '1']), $create), false),
         'other login session' => resolvedBy(parentRequest(new Store('case', new ArraySessionHandler(10)), $this->alice, $create), false),
         'parent out of reach' => resolvedBy(parentRequest($this->store, $this->alice, $create), false, fn (): bool => false),
     ];
-    // `other actor` carries no header: absent, not refused.
-    expect($refused['other actor']->isAbsent())->toBeTrue();
-    unset($refused['other actor']);
     foreach ($refused as $why => $check) {
         expect($check->isRefused())->toBeTrue($why)->and($check->context)->toBeNull($why);
     }
@@ -118,6 +123,14 @@ it('refuses every handle that does not belong, alike (D73 item 7)', function ():
         ->and(ParentHandles::resolveCall(parentRequest($this->store, $this->alice, $create), 'teams.create', fn (): bool => true)->context)->not->toBeNull()
         ->and(ParentHandles::resolveCall(parentRequest($this->store, $this->alice, $handles['edit']), 'teams.create', fn (): bool => true)->context)->not->toBeNull()
         ->and(ParentHandles::resolveCall(parentRequest($this->store, $this->alice, $create), 'regions.create', fn (): bool => true)->isRefused())->toBeTrue();
+});
+
+it('refuses a handle on a call without a session', function (): void {
+    $request = Request::create('/_xk/form/teams.create');
+    $request->headers->set('X-Xitekit-Parent', 'forged-parent-handle-AAAAAAAAAAAA');
+    $request->setUserResolver(fn () => $this->alice);
+    expect(resolvedBy($request, false)->isRefused())->toBeTrue()
+        ->and(resolvedBy(parentRequest($this->store, $this->alice), false)->isAbsent())->toBeTrue();
 });
 
 it('asks the parent only once the handle holds', function (): void {
@@ -143,7 +156,8 @@ it('ends every handle at each sign-in and sign-out', function (): void {
 
 it('counts the depth and drops the refs at depth 3 (D73 item 2)', function (): void {
     $request = parentRequest($this->store, $this->alice);
-    $form = itemForm(null);
+    $form = Form::make('teams.create', '/_xk/form/teams.create')
+        ->field(Field::asyncSelect('team_id', 'team_id')->create(FormRef::to('teams.create'))->edit(FormRef::to('teams.create')));
     for ($depth = 1; $depth <= ParentHandles::MAX_DEPTH; $depth++) {
         $opened = $depth === 1 ? null : $context;
         $handle = handlesOf(ParentHandles::issue($depth === 1 ? $request : parentRequest($this->store, $this->alice, 'any-handle-sent-here-xx'), $form, $opened))['create'];
@@ -158,6 +172,10 @@ it('refuses to build a child as a root, or a binding a handle cannot hold', func
     expect(fn () => ParentHandles::issue(parentRequest($this->store, $this->alice, 'any-handle-sent-here-xx'), itemForm()))->toThrow(LogicException::class)
         ->and(fn () => ParentHandles::issue(parentRequest($this->store, null), itemForm()))->toThrow(LogicException::class)
         ->and(fn () => ParentHandles::issue(parentRequest($this->store, $this->alice), itemForm(str_repeat('k', 150))))->toThrow(LogicException::class);
+    $handle = handlesOf(ParentHandles::issue(parentRequest($this->store, $this->alice), itemForm()))['create'];
+    $context = resolvedBy(parentRequest($this->store, $this->alice, $handle), false)->context;
+    expect($context)->not->toBeNull()
+        ->and(fn () => ParentHandles::issue(parentRequest($this->store, $this->alice, $handle), itemForm(), $context))->toThrow(LogicException::class, 'not resolved for this child form');
     $plain = Form::make('plain', '/_xk/form/plain')->field(Field::text('name'));
     expect(ParentHandles::issue(parentRequest($this->store, null), $plain))->toBe($plain);
 });

@@ -13,6 +13,7 @@ use Xite\Xitekit\Core\Key;
  */
 final readonly class ParentContext
 {
+    /** @internal only {@see ParentHandles} makes a context, from a handle it resolved */
     public function __construct(
         public string $parentForm,
         public string $field,

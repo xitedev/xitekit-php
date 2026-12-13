@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel;
 
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Session\Session;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Encryption\MissingAppKeyException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use LogicException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\SaveResponse;
@@ -48,6 +52,9 @@ use Xite\Xitekit\Core\ValidationError;
  * older cookie brings a revoked per-login secret back. A handle holds at most 256 characters,
  * about 140 bytes for the parent form id, the field name, the child form id and a string
  * record key together; a binding that does not fit fails when the form is built.
+ *
+ * Behind a front end that folds repeated headers into one value (`a, b`) a repeated header is
+ * refused by the handle alphabet; one that keeps a single value has it judged on its own.
  *
  * The handle is not a credential: it tells the child where it was opened from and narrows
  * what it may do, never widens it. Answers to calls that carry the header are exactly
@@ -93,11 +100,15 @@ final class ParentHandles
      *                        binding does not fit a handle, or when `$openedBy` is null on a call that
      *                        carries `X-Xitekit-Parent`
      */
+    #[\NoDiscard]
     public static function issue(Request $request, Form $form, ?ParentContext $openedBy = null): Form
     {
         if ($openedBy === null && $request->headers->has(Protocol::PARENT_HEADER)) {
             // A child built as a root would reset the depth: pass what `resolve()` found.
             throw new LogicException('this call carries X-Xitekit-Parent: pass the resolved context to ParentHandles::issue()');
+        }
+        if ($openedBy !== null && ($openedBy->depth < 1 || $openedBy->depth > self::MAX_DEPTH || $openedBy->childForm !== $form->id)) {
+            throw new LogicException('ParentHandles::issue(): the context was not resolved for this child form');
         }
         $depth = $openedBy->depth ?? 0;
         $fields = array_filter($form->fields(), static fn ($field): bool => $field->formRefs() !== []);
@@ -145,12 +156,15 @@ final class ParentHandles
      * a call with one, a depth within {@see MAX_DEPTH}, and a single header. Then `$reach`
      * re-checks the parent on every call: the actor's ability for the parent form and its
      * field, and for a parent record, that record through the actor's scope. A parent `$reach`
-     * cannot see refuses the handle like every other failure.
+     * cannot see refuses the handle like every other failure: return false (a `404` or `403`
+     * it throws, as {@see Records::reach()} does, refuses it too). A call without a signed-in
+     * actor or a session refuses any handle.
      *
      * @param  Closure(ParentContext): bool  $reach
      *
      * @throws LogicException without a session, a signed-in actor or an application key
      */
+    #[\NoDiscard]
     public static function resolve(Request $request, string $childForm, bool $hasKey, Closure $reach): ParentCheck
     {
         return self::check($request, $childForm, $hasKey, $reach);
@@ -168,6 +182,7 @@ final class ParentHandles
      *
      * @throws LogicException without a session, a signed-in actor or an application key
      */
+    #[\NoDiscard]
     public static function resolveCall(Request $request, string $childForm, Closure $reach): ParentCheck
     {
         return self::check($request, $childForm, null, $reach);
@@ -177,6 +192,7 @@ final class ParentHandles
      * The answer to a child call but the save whose handle does not resolve: the bare `404`,
      * the same for every reason (D73 item 7).
      */
+    #[\NoDiscard]
     public static function refuseLoad(): NotFoundHttpException
     {
         return new NotFoundHttpException;
@@ -187,6 +203,7 @@ final class ParentHandles
      * {@see REFUSED_MESSAGE} under `$key` (the child form's id: the form alert of D27), never a
      * `409`.
      */
+    #[\NoDiscard]
     public static function refuseSave(string $key): HttpResponseException
     {
         return new HttpResponseException(new JsonResponse(ValidationError::of($key, self::REFUSED_MESSAGE), 422));
@@ -198,6 +215,7 @@ final class ParentHandles
      *
      * @throws LogicException when `$save` has no model with a label
      */
+    #[\NoDiscard]
     public static function saved(SaveResponse $save): SaveResponse
     {
         $model = $save->toArray()['model'] ?? null;
@@ -225,9 +243,17 @@ final class ParentHandles
         if ($sent === []) {
             return ParentCheck::absent();
         }
-        $key = self::sealingKey(self::actor($request), self::loginSecret($request, false) ?? self::NO_SECRET);
         $first = $sent[0] ?? null;
-        $opened = self::open($key, is_string($first) ? $first : '');
+        $handle = is_string($first) ? $first : '';
+        $actor = self::actorOf($request);
+        if ($actor === null || ! $request->hasSession()) {
+            // The same work as any other refusal.
+            self::open(self::sealingKey(self::NO_SECRET, self::NO_SECRET), $handle);
+
+            return ParentCheck::refused();
+        }
+        $key = self::sealingKey($actor, self::loginSecret($request, false) ?? self::NO_SECRET);
+        $opened = self::open($key, $handle);
         $context = $opened === null ? null : self::decode($opened);
         if ($context === null
             || count($sent) !== 1
@@ -236,24 +262,39 @@ final class ParentHandles
             || ($hasKey !== null && ($context->ref === ChildRef::Edit) !== $hasKey)) {
             return ParentCheck::refused();
         }
+        try {
+            $reached = $reach($context) === true;
+        } catch (NotFoundHttpException|AccessDeniedHttpException|ModelNotFoundException|AuthorizationException) {
+            $reached = false;
+        }
 
-        return $reach($context) === true ? ParentCheck::resolved($context) : ParentCheck::refused();
+        return $reached ? ParentCheck::resolved($context) : ParentCheck::refused();
     }
 
     /** The signed-in actor as text, typed so `1` and `"1"` differ and two providers never match. */
     private static function actor(Request $request): string
     {
-        $user = $request->user() ?? throw new LogicException('a parent handle needs a signed-in actor');
-        $id = $user->getAuthIdentifier();
+        return self::actorOf($request) ?? throw new LogicException('a parent handle needs a signed-in actor with an int or string auth identifier');
+    }
+
+    private static function actorOf(Request $request): ?string
+    {
+        $user = $request->user();
+        $id = $user?->getAuthIdentifier();
 
         return match (true) {
+            $user === null => null,
             is_int($id) => $user::class.'#i:'.$id,
             is_string($id) => $user::class.'#s:'.$id,
-            default => throw new LogicException('a parent handle needs an int or string auth identifier'),
+            default => null,
         };
     }
 
-    /** The per-login secret; with `$create`, a session without one gets one. */
+    /**
+     * The per-login secret; with `$create`, a session without one gets one. The provider mints
+     * it at sign-in; the lazy path is a fallback (sessions are written whole, last write wins,
+     * so two concurrent first loads of such a session may leave one load's handles dead).
+     */
     private static function loginSecret(Request $request, bool $create): ?string
     {
         if (! $request->hasSession()) {
@@ -277,8 +318,11 @@ final class ParentHandles
     /** HMAC-SHA256 of the actor and the per-login secret under the application key. */
     private static function sealingKey(string $actor, string $secret): string
     {
-        $encrypter = Container::getInstance()->make(Encrypter::class);
-        $appKey = $encrypter->getKey();
+        try {
+            $appKey = Container::getInstance()->make(Encrypter::class)->getKey();
+        } catch (MissingAppKeyException) {
+            $appKey = '';
+        }
         if ($appKey === '') {
             throw new LogicException('parent handles need APP_KEY');
         }

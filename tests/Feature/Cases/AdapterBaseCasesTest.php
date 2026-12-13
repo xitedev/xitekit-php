@@ -276,24 +276,24 @@ it('captures from a passing step only, and scans later answers for what it captu
 
 it('breaks a case whose access change could not tell its cause (D153)', function (): void {
     $edits = [
-        'a running actor' => function (stdClass $request): void {
+        'names an actor the case runs' => function (stdClass $request): void {
             $request->steps[78]->becomes = 'manager';
         },
-        'an actor of `as` steps' => function (stdClass $request): void {
+        'sends `as` steps as' => function (stdClass $request): void {
             $request->steps[78]->becomes = 'rival';
         },
-        'with `as`' => function (stdClass $request): void {
+        '`becomes` goes without `as`' => function (stdClass $request): void {
             $request->steps[78]->as = 'peer';
         },
-        'a restart after it' => function (stdClass $request): void {
+        'no `restart` after a `becomes`' => function (stdClass $request): void {
             $request->steps[86]->restart = true;
         },
-        'no actor' => function (stdClass $request): void {
+        'no actor `nobody`' => function (stdClass $request): void {
             $request->steps[78]->becomes = 'nobody';
         },
     ];
-    foreach ($edits as $why => $edit) {
+    foreach ($edits as $message => $edit) {
         $dir = editedCase('child-handle', fn (string $dir) => editJson("{$dir}/request.json", $edit));
-        expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
+        expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class, $message);
     }
 });

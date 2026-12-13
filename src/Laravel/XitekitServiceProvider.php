@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel;
 
+use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -112,7 +113,7 @@ final class XitekitServiceProvider extends ServiceProvider
         }
         // D132, D73: a login session never inherits the runs or the parent handles of an
         // earlier one on the same cookie.
-        Event::listen([Login::class, Logout::class], function (): void {
+        Event::listen([Login::class, Logout::class, CurrentDeviceLogout::class], function (): void {
             if ($this->app->bound('session.store')) {
                 $session = $this->app->make('session.store');
                 Runs::forgetAll($session);

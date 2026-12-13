@@ -476,7 +476,10 @@ final class ResourceCases
     private static function checkBecomes(ResourceCase $case): void
     {
         $changed = false;
-        $running = is_array($case->case->actors ?? null) ? $case->case->actors : [];
+        $running = $case->case->actors ?? null;
+        if (! is_array($running)) {
+            throw new MalformedCase("{$case->id}: `actors` is not a list");
+        }
         $others = array_filter(array_map(static fn (stdClass $step): mixed => $step->as ?? null, $case->steps), is_string(...));
         foreach ($case->steps as $step) {
             $id = is_string($step->id ?? null) ? $step->id : '?';

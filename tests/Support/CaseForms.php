@@ -89,7 +89,8 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * / `child-edit-without-ability` skip the child's edit ability on the ref / the handle,
  * `child-options-from-parent` builds the child's options from the parent record,
  * `child-edit-unscoped` drops the child scope, `child-call-key-ignored` /
- * `child-generate-key-ignored` ignore a sent key, `no-depth-limit` offers refs at any depth.
+ * `child-generate-key-ignored` ignore a sent key, `no-depth-limit` offers refs at any depth,
+ * `trusts-child-key` saves any key in a child field (D73 item 8).
  */
 final readonly class CaseForms
 {
@@ -514,6 +515,16 @@ final readonly class CaseForms
         foreach ($save->valuesToWrite($built, $stored) as $name => $value) {
             $field = $built->fieldNamed($name);
             assert($field !== null);
+            $child = array_find($this->spec()->fields, static fn (stdClass $spec): bool => $spec->name === $name)->child ?? null;
+            if ($child instanceof stdClass && ($value === null || is_int($value))) {
+                // D73 item 8: a key is never trusted because a child form returned it: it must be
+                // one of the field's options.
+                $known = $value === null || $this->control === 'trusts-child-key'
+                    || DB::connection(CaseApp::CONNECTION)->table((string) $child->table)->where('id', $value)->exists();
+                $known ? $columns[$name] = $value : $errors->error($name, "{$field->labelText()} is invalid.");
+
+                continue;
+            }
             foreach (self::columns($field, $value, $errors) as $column => $text) {
                 $columns[$column] = $text;
             }
@@ -1140,7 +1151,7 @@ final readonly class CaseForms
     {
         $check = $this->childCheck($request, $child, true);
         if ($check->isAbsent()) {
-            throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404));
+            throw ParentHandles::refuseLoad();
         }
         $opened = $check->context ?? throw ParentHandles::refuseLoad();
         $actor = $this->actor($request);
@@ -1172,14 +1183,14 @@ final readonly class CaseForms
                 self::slug(is_string($body->values->{$child->label} ?? null) ? $body->values->{$child->label} : ''),
             ),
             $call === 'upload' && $declared('upload') => $this->childUpload($request, $this->childForm($child, $actor), $name),
-            default => throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404)),
+            default => throw ParentHandles::refuseLoad(),
         };
     }
 
     /** One `file` part for a `file` field of the child form, its type within the field's; `201` with a fresh token. */
     private function childUpload(Request $request, Form $form, string $name): Response
     {
-        $field = $form->uploadField($name) ?? abort(404);
+        $field = $form->uploadField($name) ?? throw ParentHandles::refuseLoad();
         $file = $request->file('file');
         $accept = $field->get('accept');
         $mime = $file instanceof UploadedFile ? (string) $file->getClientMimeType() : '';
@@ -1226,7 +1237,7 @@ final readonly class CaseForms
     {
         $check = $this->childCheck($request, $child, false);
         if ($check->isAbsent()) {
-            throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404));
+            throw ParentHandles::refuseLoad();
         }
         if ($check->context === null) {
             throw ParentHandles::refuseSave((string) $child->form);
@@ -1247,7 +1258,7 @@ final readonly class CaseForms
     {
         $check = $this->childCheck($request, $child, false, true);
         if ($check->isAbsent()) {
-            throw new HttpResponseException(new JsonResponse(['message' => 'Not Found'], 404));
+            throw ParentHandles::refuseLoad();
         }
         if ($check->context === null) {
             throw ParentHandles::refuseSave((string) $child->form);

@@ -32,8 +32,8 @@ interface ResourceBackend extends CaseChecks
      * `$profile` through the application's own path for such a change (the call an
      * administrator's change makes), writing the user store only: keep the actor's id, login
      * session, cookies and CSRF token, and never touch sessions, signed-URL or handle stores or
-     * caches. An application that ends a user's sessions on such a change has that switched
-     * off here.
+     * caches (a cache goes only where that path drops it in production). An application that
+     * ends a user's sessions on such a change has that switched off here.
      */
     public function changeAccess(ResourceCase $case, CaseActor $actor, CaseActor $profile): void;
 

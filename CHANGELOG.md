@@ -228,7 +228,8 @@ README.
   other calls (`resolve()`, `resolveCall()`, `ParentCheck`, `ParentContext::allowsKey()`)
   with the parent re-checked on every call; refused handles answer the bare `404`
   (`refuseLoad()`) or the save's `422` (`refuseSave()`), and `saved()` requires the model.
-  The case runner sends `becomes` steps (D153) through `ResourceBackend::changeAccess()`.
+  The case runner sends `becomes` steps (D153) through `ResourceBackend::changeAccess()`, a
+  new method every backend implements.
   child-handle and child-depth pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
