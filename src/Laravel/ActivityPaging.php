@@ -192,9 +192,9 @@ final class ActivityPaging
         for ($loads = 0; $loads < self::MAX_LOADS && count($kept) < $limit; $loads++) {
             /** @var iterable<mixed> $batch loaders are app code: checked below at run time */
             $batch = $load($after, $limit);
-            $any = false;
+            $seen = 0;
             foreach ($batch as $pair) {
-                $any = true;
+                $seen++;
                 [$keyset, $entry] = is_array($pair) && array_is_list($pair) && count($pair) === 2 ? $pair : [null, null];
                 if (! is_string($keyset) || $keyset === '' || ! $entry instanceof ActivityEntry) {
                     throw new LogicException('activity paging: the loader returns [non-empty keyset, ActivityEntry] pairs');
@@ -207,14 +207,14 @@ final class ActivityPaging
                     break;
                 }
             }
-            if (! $any) {
+            if ($seen < $limit && count($kept) < $limit) {
                 $exhausted = true;
                 break;
             }
         }
         if (count($kept) > $this->size) {
             $kept = array_slice($kept, 0, $this->size);
-            $next = $kept === [] ? null : $kept[count($kept) - 1][0];
+            $next = $kept[$this->size - 1][0];
         } else {
             $next = $exhausted ? null : $after;
         }

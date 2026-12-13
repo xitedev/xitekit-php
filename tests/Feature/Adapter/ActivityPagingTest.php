@@ -147,3 +147,14 @@ it('pages nothing without a per-login secret and refuses calls without the heade
     $hidden = historyPaging(activityRequest($bare))->answer(new ActivityCursor(null), false, activityLoader(5));
     expect($hidden->getStatusCode())->toBe(404)->and($hidden->getContent())->toBe('');
 });
+
+it('ends at a short batch without another loader call', function (): void {
+    $store = signedInStore();
+    $calls = 0;
+    $block = historyPaging(activityRequest($store))->block(ActivityBlock::make('history'), activityLoader(2, [], $calls))->toWire();
+    expect(array_column($block['items'], 'text'))->toBe(['Entry 2', 'Entry 1'])
+        ->and($block)->not->toHaveKey('cursor')
+        ->and($calls)->toBe(1);
+    $hidden = historyPaging(activityRequest($store))->block(ActivityBlock::make('history'), activityLoader(2, [1, 2], $calls))->toWire();
+    expect($hidden['items'] ?? [])->toBe([])->and($hidden)->not->toHaveKey('cursor')->and($calls)->toBe(1);
+});

@@ -252,7 +252,8 @@ README.
   foreign cursor answers the end, unseen and unknown blocks answer the same bare 404, every
   answer `no-store`. `Laravel\Sealing` holds the sealing shared with parent handles; the
   per-login secret moved to the session key `xitekit.login_secret` (signing in again ends old
-  handles and cursors, as before). The case runner pairs `sameAs` steps in detail cases (D175):
+  handles and cursors, as before; a page render never creates the secret, so a session gets
+  `older` links once a parent handle or a sign-in has made one). The case runner pairs `sameAs` steps in detail cases (D175):
   same status, same bytes and same cookie names as their twin. detail-activity passes, with
   its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept

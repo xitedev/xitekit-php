@@ -38,6 +38,9 @@ final class ResourceCases
     /** D153 item 2: the keys no step after the first `becomes` carries. */
     private const array NOT_AFTER_BECOMES = ['as', 'restart', 'at', 'jarFrom'];
 
+    /** Step keys refused on either step of a `sameAs` pair (the twin may carry `becomes`): the twins differ only in their block. */
+    private const array PAIR_REFUSED_KEYS = ['at', 'restart', 'as', 'becomes', 'anonymous', 'csrf', 'jarFrom', 'body', 'multipart'];
+
     /**
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
      * cases break instead of passing without them.
@@ -471,6 +474,7 @@ final class ResourceCases
     private static function pairedSteps(ResourceCase $case): array
     {
         $paired = [];
+        $ids = array_map(static fn (stdClass $step): mixed => $step->id ?? null, $case->steps);
         foreach ($case->steps as $at => $step) {
             if (! property_exists($step, 'sameAs')) {
                 continue;
@@ -480,6 +484,9 @@ final class ResourceCases
                 throw new MalformedCase("{$case->id}: {$id}: this runner pairs `sameAs` steps in detail cases only");
             }
             $twinId = $step->sameAs;
+            if (count(array_keys($ids, $step->id ?? null, true)) !== 1 || count(array_keys($ids, $twinId, true)) !== 1) {
+                throw new MalformedCase("{$case->id}: {$id}: a pair step shares its id with another step");
+            }
             if (! is_string($twinId)) {
                 throw new MalformedCase("{$case->id}: {$id}: sameAs names no earlier step");
             }
@@ -507,7 +514,7 @@ final class ResourceCases
                 || ! JsonValue::equal($headers($step), $headers($twin)) || ! ($step->headers ?? null) instanceof stdClass || ($step->headers->{'X-Xitekit'} ?? null) !== '1') {
                 throw new MalformedCase("{$case->id}: {$id}: sameAs in a detail case pairs calls of two blocks of one record with one query");
             }
-            foreach ([[$step, ['at', 'restart', 'as', 'becomes']], [$twin, ['at', 'restart', 'as']]] as [$pair, $keys]) {
+            foreach ([[$step, self::PAIR_REFUSED_KEYS], [$twin, array_diff(self::PAIR_REFUSED_KEYS, ['becomes'])]] as [$pair, $keys]) {
                 foreach ($keys as $key) {
                     if (property_exists($pair, $key)) {
                         throw new MalformedCase(sprintf('%s: %s: a pair step with `%s`', $case->id, is_string($pair->id ?? null) ? $pair->id : '?', $key));
