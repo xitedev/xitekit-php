@@ -136,6 +136,16 @@ README.
   Redirects go out without a body. `PageForm` also checks the `Location` of a `201`, which
   Inertia turns into its own `409` when it has a fragment, and an empty Inertia answer of a
   page form goes to the form's page instead of Inertia's `Redirect::back()`.
+- Adapter base part d2 (XIT-535): the runner checks dashboard cases (the `404`s of URLs that
+  differ only in their last segment answer the same bytes, D95/D99; request ids never repeat
+  across compared answers, D159). `Laravel\Answers`: `widget()` answers a lazy stat or chart
+  exactly `no-store` and passive (D167, D161), `signedOut()` redirects to a same-origin page
+  with `Clear-Site-Data: "cache"` and a cleared Inertia history. `access/idle-session` and
+  `access/security-headers` pass on the workbench, with controls for a missing idle window, a
+  hand-written widget answer that extends the session, unscoped figures, a sign-out that keeps
+  the history, a missing `SecurityHeaders`, a CORS grant and a repeated request id. The
+  workbench still computes the scoped figures, the table page and the sign-in itself: the
+  adapter's resources, dashboards and auth flows come in PHP-6, PHP-8 and PHP-10.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

@@ -18,7 +18,8 @@ use stdClass;
  * This runner covers the step and expected keys of the adapter base (PHP-5): `at`, `restart`,
  * `anonymous`, `csrf`, `jarFrom` after a sign-out, `headers`, `body`; `status`, `statusIn`,
  * `location`, `headers`, `headersLike`, `csp`, `document`, `bodyValues`, `schema`, `body`,
- * `bodyFile`, `ignore`, `has`. A case using another key breaks with {@see MalformedCase}
+ * `bodyFile`, `ignore`, `has`; in a dashboard case the `404`s of one path answer the same bytes.
+ * A case using another key breaks with {@see MalformedCase}
  * until the task that needs it ports it from the reference runner.
  */
 final class ResourceCases
@@ -30,7 +31,10 @@ final class ResourceCases
      * Subjects whose own checks (same-bytes refusals, bare refusals) are not ported yet: their
      * cases break instead of passing without them.
      */
-    private const array LATER_SUBJECTS = ['detail', 'dashboard', 'media', 'notifications'];
+    private const array LATER_SUBJECTS = ['detail', 'media', 'notifications'];
+
+    /** Subjects whose `404`s of URLs that differ only in their last segment answer the same bytes. */
+    private const array SAME_404_SUBJECTS = ['dashboard'];
 
     private function __construct() {}
 
@@ -110,6 +114,9 @@ final class ResourceCases
         /** @var list<string> $seenNonces */
         $seenNonces = [];
         $lastAt = 0;
+        $sameNotFound = in_array($case->case->subject ?? null, self::SAME_404_SUBJECTS, true);
+        /** @var array<string, list<array{string, Wire}>> $notFound */
+        $notFound = [];
         foreach ($case->steps as $index => $declared) {
             $id = is_string($declared->id ?? null) ? $declared->id : '?';
             $want = $expected[$index];
@@ -172,8 +179,30 @@ final class ResourceCases
                 $jar->take($answer->header('Set-Cookie'), $idle);
             }
             $problems = [...$problems, ...Steps::problems($backend, $case, $step, $want, $answer)];
+            // D95, D99: out of reach answers like unknown, byte for byte.
+            if ($sameNotFound && ($want->status ?? null) === 404 && is_string($step->url ?? null)) {
+                $path = substr($step->url, 0, strcspn($step->url, '?#'));
+                $slash = strrpos($path, '/');
+                if ($slash !== false) {
+                    $notFound[substr($path, 0, $slash)][] = [$id, Wire::of($answer)];
+                }
+            }
             foreach (Leaks::problems($answer, $needles, $needles) as $leak) {
                 $problems[] = "{$id}: leak: {$leak}";
+            }
+        }
+        $compared = [];
+        foreach ($notFound as $group) {
+            array_push($compared, ...$group);
+        }
+        $problems = [...$problems, ...Wire::repeatedRequestIds($compared)];
+        foreach ($notFound as $group) {
+            [$first, $wire] = $group[0];
+            foreach (array_slice($group, 1) as [$other, $theirs]) {
+                $difference = $theirs->difference($wire);
+                if ($difference !== null) {
+                    $problems[] = "{$other}: answers unlike {$first} ({$difference}): out of reach must answer like unknown";
+                }
             }
         }
 
