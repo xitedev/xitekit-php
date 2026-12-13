@@ -18,3 +18,6 @@ README.
   `Secret` and secret-name refusals, form refs, confirmations, breadcrumbs, select options.
 - Core II part 3a (XIT-532): the table query (`TableQuery`, D35–D48, D120 `include=`, widget
   features), `TableMeta`, and filter defaults checked against their filter (D36, D68).
+- Core II part 3b (XIT-532): table data (`TableData`, `Row`, `Cell`), `Table::visibleData()`,
+  row confirmations (D96), related links (D90), `included` (D120), selection and reorder
+  requests.
