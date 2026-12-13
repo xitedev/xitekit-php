@@ -12,3 +12,5 @@ README.
 - Core I (XIT-531): canonical JSON, keys, link and target rules, string validators, masks,
   safe numbers, ISO 4217 money on exact decimals, phone wire values, and the schema test harness
   over every unit fixture of the spec. Requires `brick/math`.
+- Core II part 1 (XIT-532): `Core\Lint\Lint`, the payload rules beyond JSON Schema, for every
+  payload kind; the spec's `i18n/` dictionaries are vendored.

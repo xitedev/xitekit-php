@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies SPEC_VERSION, schema/ and fixtures/ from xitekit-spec at the commit in
+# Copies SPEC_VERSION, schema/, fixtures/ and i18n/ from xitekit-spec at the commit in
 # spec.lock into spec/, byte for byte. Never edit vendored files
 # by hand. The vendored copy is only read by tests; the package never reads it at runtime.
 #
