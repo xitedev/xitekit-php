@@ -315,6 +315,14 @@ README.
   carrying signed URLs `no-store`. `Field::mediaGallery()` takes an optional collection. The
   runner sends `tamper` forms and `queryFrom` steps and checks every refused signed URL as the
   same bare 404. signed-media passes, with its fault controls.
+- Signed media redirect part c2 (XIT-539): `Laravel\MediaRedirect` (D143, D164, D217): after a
+  signed URL verified and the access was re-checked, `answer()` sends `GET`, `HEAD` and ranged
+  requests a bodyless 302 (`no-store`, `Referrer-Policy: no-referrer`) to a temporary storage
+  URL the application issues, which ends within 60 seconds and a second before the signed URL;
+  it refuses a URL that is no foreign `https` URL or repeats the signed grant, and drops the
+  storage's error message. `TemporaryOverrides` carries the type, `no-store` and the attachment
+  disposition to sign (`s3()` gives the presigned `GET` options). The runner checks
+  `temporaryLocation`. signed-media-redirect passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
