@@ -244,8 +244,8 @@ final class Placeholders
         return $value;
     }
 
-    /** The name of a string that is exactly one placeholder. */
-    private static function whole(string $text): ?string
+    /** The name of a string that is exactly one placeholder (for the runner; not an API). */
+    public static function whole(string $text): ?string
     {
         if (strlen($text) < 4 || ! str_starts_with($text, '{{') || ! str_ends_with($text, '}}')) {
             return null;

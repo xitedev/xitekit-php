@@ -243,9 +243,12 @@ final class Field
         return $accept === [] ? $field : $field->accept($accept);
     }
 
-    public static function mediaGallery(string $name, string $collection): self
+    /** A list of stored media (D69); `$collection` names the media library collection, when there is one. */
+    public static function mediaGallery(string $name, ?string $collection = null): self
     {
-        return (new self(FieldType::MediaGallery, $name))->set('collection', Check::name($collection, 'collection'));
+        $field = new self(FieldType::MediaGallery, $name);
+
+        return $collection === null ? $field : $field->set('collection', Check::name($collection, 'collection'));
     }
 
     /** A registered client component with JSON props. */

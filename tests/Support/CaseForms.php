@@ -56,6 +56,7 @@ use Xite\Xitekit\Laravel\ParentContext;
 use Xite\Xitekit\Laravel\ParentHandles;
 use Xite\Xitekit\Laravel\Protocol;
 use Xite\Xitekit\Laravel\Records;
+use Xite\Xitekit\Laravel\SignedMedia;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Laravel\Uploads;
 use Xite\Xitekit\Testing\Cases\CaseActor;
@@ -93,6 +94,10 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * `child-edit-unscoped` drops the child scope, `child-call-key-ignored` /
  * `child-generate-key-ignored` ignore a sent key, `no-depth-limit` offers refs at any depth,
  * `trusts-child-key` saves any key in a child field (D73 item 8).
+ *
+ * Signed media (D134, D164 item 4): the `media.field` gallery lists the record's media with
+ * signed URLs for an actor holding its `see` and `media.see`; `signed-cacheable` drops the
+ * `no-store`, `media-see-alone` sends the field on its own `see`.
  */
 final readonly class CaseForms
 {
@@ -213,6 +218,10 @@ final readonly class CaseForms
             $form->modal();
         }
         foreach ($spec->fields as $field) {
+            // D164 item 4: the signed media field needs the field's own `see` and `media.see`.
+            if ($this->signedField() === $field->name && $this->control !== 'media-see-alone' && ! self::holds($actor, $this->case->input->media->see ?? null)) {
+                continue;
+            }
             $built = match ($field->type) {
                 'text' => Field::text((string) $field->name),
                 'textarea' => Field::textarea((string) $field->name),
@@ -224,6 +233,7 @@ final readonly class CaseForms
                 )),
                 'group', 'repeater' => $this->nested($field, $actor),
                 'file' => self::file($field, $this->control),
+                'media_gallery' => Field::mediaGallery((string) $field->name),
                 default => throw new LogicException("the workbench builds no `{$field->type}` fields yet"),
             };
             $this->common($built, $field, $actor);
@@ -493,6 +503,12 @@ final readonly class CaseForms
                 }
             }
         }
+        // D69 item 7: stored media are listed in a gallery's `existing`, never as its value.
+        foreach ($shape->fields() as $field) {
+            if ($field->type === FieldType::MediaGallery) {
+                unset($values[$field->name]);
+            }
+        }
         $form = $this->form($actor, $values)->can('save', $this->maySave($actor));
         if ($model !== null) {
             $form->model($model);
@@ -517,6 +533,7 @@ final readonly class CaseForms
         }
 
         $form = ParentHandles::issue($request, $form);
+        $signed = $model !== null && $this->withSignedMedia($request, $form, (int) $model->key->value);
         if ($this->control === 'child-shared-handle') {
             foreach ($form->fields() as $field) {
                 $refs = $field->formRefs();
@@ -526,7 +543,39 @@ final readonly class CaseForms
             }
         }
 
-        return Forms::answer($form);
+        return $signed && $this->control !== 'signed-cacheable' ? SignedMedia::answer(Forms::answer($form)) : Forms::answer($form);
+    }
+
+    /** The name of the field that lists signed media URLs (`input.media.field` of a signed case). */
+    private function signedField(): ?string
+    {
+        $media = $this->case->input->media ?? null;
+
+        return $media instanceof stdClass && isset($media->signed) && is_string($media->field ?? null) ? $media->field : null;
+    }
+
+    /**
+     * D134: the record's media in the `existing` of the signed field, when the actor was sent
+     * that field, each with a URL signed for this actor and login session. Whether any URL went
+     * out: that answer is `no-store`.
+     */
+    private function withSignedMedia(Request $request, Form $form, int $key): bool
+    {
+        $name = $this->signedField();
+        $field = $name !== null ? $form->fieldNamed($name) : null;
+        if ($field === null || ! $field->isVisible()) {
+            return false;
+        }
+        $media = $this->case->input->media;
+        $signer = CaseMedia::signer($media);
+        $rows = DB::connection(CaseApp::CONNECTION)->table((string) $media->table)
+            ->where((string) $media->foreignKey, $key)->orderBy('id')->get()->all();
+        $field->existing(array_map(
+            static fn (stdClass $row): Media => Media::of((int) $row->id, $signer->url($request, '/media/'.$row->id), null, (string) $row->name, (string) $row->mime),
+            $rows,
+        ));
+
+        return $rows !== [];
     }
 
     /** D166 item 4: the child of a form that nests itself (its endpoint is the form's own). */
