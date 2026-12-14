@@ -30,7 +30,11 @@
         "laravel/pint": "^1.32",
         "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.4",
-        "pestphp/pest": "^5.4"
+        "pestphp/pest": "^5.4",
+        "spatie/laravel-medialibrary": "^11"
+    },
+    "suggest": {
+        "spatie/laravel-medialibrary": "Media fields over medialibrary collections (Laravel\\Spatie\\MediaField), ^11"
     },
     "autoload": {
         "psr-4": {

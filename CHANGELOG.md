@@ -327,6 +327,15 @@ README.
   media cells and media blocks through `SignedMedia` and answers those tables, rows and detail
   pages exactly `no-store`; every case with `input.media` registers the media endpoint.
   signed-media-cells and signed-media-blocks pass, with their fault controls.
+- Medialibrary bridge part d2 (XIT-539): `Laravel\Spatie\MediaField` for
+  `spatie/laravel-medialibrary` (suggested, not required) over a reached owner
+  (`Reached::map()` derives one): `existing()` lists a collection as field items (thumbnail
+  conversion once generated, optional temporary URLs), `check()` refuses new uploads the library
+  would refuse (detected type, `acceptsFile`, `acceptsMimeTypes`, `max_file_size`, disallowed
+  extensions, `singleFile` / `onlyKeepLatest` count) with one `ValidationError`, `save()` detaches
+  dropped media (their files removed only after the transaction commits), attaches consumed
+  uploads with the type the upload call detected and stores the sent order; a late library
+  refusal or a value over the collection's count answers `422` under the item.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
