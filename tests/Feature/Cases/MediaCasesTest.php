@@ -84,3 +84,35 @@ it('breaks a media case whose range expectations do not fit its step', function 
         $steps[0]->file->size = 70;
     }],
 ]);
+
+it('passes the signed media case (D134)', function (): void {
+    expect(ResourceCases::problems(new CaseApp, mediaCase('signed-media')))->toBe([]);
+});
+
+it('catches a signed media fault', function (string $control, string $problem): void {
+    expect(implode("\n", ResourceCases::problems(new CaseApp($control), mediaCase('signed-media'))))->toContain($problem);
+})->with([
+    'the signature never checked' => ['signed-unchecked', 'manager: signed-values: status 200, expected 404'],
+    'an altered form served' => ['signed-unchecked', '(altered form 1)'],
+    'a lifetime past 15 minutes' => ['signed-long-life', 'manager: signed-expired: status 200, expected 404'],
+    'no Referrer-Policy' => ['signed-referrer', 'manager: signed-png: header Referrer-Policy "same-origin", expected "no-referrer"'],
+    'a refusal answered by the error page' => ['signed-json-refusal', 'a refused signed media URL answers "text/html; charset=utf-8"'],
+    'a range served unverified' => ['signed-range-skips-checks', 'manager: range-truncate: status 206, expected 404'],
+    'a range past the end answered before verifying' => ['signed-range-past-end-before-verify', 'manager: range-past-truncate: status 416, expected 404'],
+    'a suffix range served before verifying' => ['signed-shaped-before-verify', 'manager: range-suffix-truncate: status 206, expected 404'],
+    'signed URLs in a cacheable answer' => ['signed-cacheable', 'manager: open: header Cache-Control "no-store, private", expected "no-store"'],
+    'the field on its own see alone' => ['media-see-alone', 'manager: open-stripped: body'],
+    'a URL served after moving teams' => ['unscoped', 'manager: signed-moved: status 200, expected 404'],
+    'a URL served after losing the media see' => ['media-no-see', 'manager: range-stripped: status 206, expected 404'],
+]);
+
+it('breaks a signed media case with an unusable tamper', function (mixed $mode, string $url): void {
+    $dir = editedCase('signed-media', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request) use ($mode, $url): void {
+        $request->steps[21]->tamper = $mode;
+        $request->steps[21]->url = $url;
+    }));
+    expect(fn () => ResourceCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
+})->with([
+    'an unknown mode' => ['shuffle', '{{png}}'],
+    'a url that is no one placeholder' => ['values', '/media/{{png}}'],
+]);

@@ -30,7 +30,7 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs', 'tamper', 'queryFrom'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
@@ -278,6 +278,10 @@ final class ResourceCases
         /** @var list<array{string, Wire}> $inboxWires */
         $inboxWires = [];
         $subject = $case->case->subject ?? null;
+        [, $signedSpec] = Pointer::get($case->input, '/media/signed');
+        $signedCase = $signedSpec instanceof stdClass;
+        /** @var list<array{string, Answer}> $signedRefusals D134 item 3: the refused signed media requests */
+        $signedRefusals = [];
         foreach ($case->steps as $index => $declared) {
             $id = is_string($declared->id ?? null) ? $declared->id : '?';
             $want = $expected[$index];
@@ -346,6 +350,27 @@ final class ResourceCases
                 $otherJars[$other] = $otherJar;
             }
             $sending = $other !== null ? $otherJars[$other] : ($earlier ?? $jar);
+            // D134: a signed media request (its url one placeholder) of a case with `media.signed`.
+            $signedRequest = $signedCase && is_string($declared->url ?? null) && Placeholders::whole($declared->url) !== null;
+            // D134: every altered form of the URL gets the expected answer; the last form is the step.
+            if (property_exists($step, 'tamper')) {
+                $forms = Tamper::forms($case->id, $id, is_string($step->url ?? null) ? $step->url : '', $step->tamper);
+                $last = array_pop($forms);
+                foreach ($forms as $at => $url) {
+                    $variant = clone $step;
+                    $variant->url = $url;
+                    $altered = Requests::send($variant, $sending, $tablePage, $backend->origin(), $earlier);
+                    $found = [...Steps::problems($backend, $case, $variant, $want, $altered), ...array_map(static fn (string $leak): string => "leak: {$leak}", Leaks::problems($altered, $needles, $digitNeedles))];
+                    if ($signedRequest) {
+                        $found = [...$found, ...self::signedRefusalProblems($want, $altered)];
+                        $signedRefusals[] = [sprintf('%s #%d', $id, $at + 1), $altered];
+                    }
+                    foreach ($found as $problem) {
+                        $problems[] = sprintf('%s: %s (altered form %d)', $id, self::withoutId($id, $problem), $at + 1);
+                    }
+                }
+                $step->url = $last;
+            }
             // A `jarFrom` step sends the earlier cookies, also when it is `anonymous` too.
             $answer = Requests::send($step, $sending, $tablePage, $backend->origin(), $earlier);
             if ($earlier !== null && $answer->status >= 200 && $answer->status < 300) {
@@ -427,6 +452,14 @@ final class ResourceCases
             if ($subject === 'media' && ($want->status ?? null) === 404 && ($answer->body !== '' || $answer->header('Content-Type') !== [])) {
                 $problems[] = sprintf('%s: a media 404 answers %s %s, not a bare 404', $id, JsonValue::show($answer->header('Content-Type')[0] ?? null), JsonValue::show(mb_substr($answer->body, 0, 120)));
             }
+            if ($signedRequest) {
+                foreach (self::signedRefusalProblems($want, $answer) as $problem) {
+                    $problems[] = "{$id}: {$problem}";
+                }
+                if (($want->status ?? null) === 404 && $other === null) {
+                    $signedRefusals[] = [$id, $answer];
+                }
+            }
             // D151: another actor's answer joins none of the running actor's groups and is
             // never scanned for the running actor's leaks.
             if ($other !== null) {
@@ -462,6 +495,15 @@ final class ResourceCases
             array_push($compared, ...$group);
         }
         $problems = [...$problems, ...Wire::repeatedRequestIds($compared)];
+        // D134 item 3: every refused signed media URL answers the same bare 404.
+        if ($signedRefusals !== []) {
+            [$first, $answer] = $signedRefusals[0];
+            foreach (array_slice($signedRefusals, 1) as [$other, $theirs]) {
+                if (self::refusedRead($theirs) !== self::refusedRead($answer)) {
+                    $problems[] = sprintf('%s: a refused signed media URL answers %s, unlike %s (%s)', $other, JsonValue::show(self::refusedRead($theirs)), $first, JsonValue::show(self::refusedRead($answer)));
+                }
+            }
+        }
         foreach ($notFound as $group) {
             [$first, $wire] = $group[0];
             foreach (array_slice($group, 1) as [$other, $theirs]) {
@@ -574,6 +616,36 @@ final class ResourceCases
         $path = substr($step->url, 0, strcspn($step->url, '?#'));
 
         return preg_match('#^/_xk/notifications/(.+)/read$#Ds', $path, $match) === 1 && $match[1] !== 'read-all' ? $match[1] : null;
+    }
+
+    /**
+     * D134 item 3: a refused signed media request is a bare `404` (no body, no type).
+     *
+     * @return list<string>
+     */
+    private static function signedRefusalProblems(stdClass $want, Answer $answer): array
+    {
+        if (($want->status ?? null) !== 404 || ($answer->body === '' && $answer->header('Content-Type') === [])) {
+            return [];
+        }
+
+        return [sprintf('a refused signed media URL answers %s %s, not a bare 404', JsonValue::show($answer->header('Content-Type')[0] ?? null), JsonValue::show(mb_substr($answer->body, 0, 120)))];
+    }
+
+    /**
+     * What a refused signed media request is compared by: status, type and body.
+     *
+     * @return array{int, ?string, string}
+     */
+    private static function refusedRead(Answer $answer): array
+    {
+        return [$answer->status, $answer->header('Content-Type')[0] ?? null, $answer->body];
+    }
+
+    /** A step problem without its leading `<id>: `, for an altered form that names the step once. */
+    private static function withoutId(string $id, string $problem): string
+    {
+        return str_starts_with($problem, "{$id}: ") ? substr($problem, strlen($id) + 2) : $problem;
     }
 
     /**

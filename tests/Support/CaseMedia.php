@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Media;
+use Xite\Xitekit\Laravel\SignedMedia;
+use Xite\Xitekit\Laravel\VerifiedMedia;
 use Xite\Xitekit\Testing\Cases\Multipart;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
@@ -30,6 +33,12 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * `range-past-end-part`, `range-tail-unclamped`, `range-multi-first-part`, `range-suffix-as-head`,
  * `head-skips-access`, `anonymous-served`, `refusal-differs` (an out-of-scope 404 with a header
  * the unknown id lacks).
+ *
+ * A signed case (`media.signed`, D134) verifies the URL through {@see SignedMedia} before the
+ * scope and ability checks. Controls: `signed-unchecked`, `signed-long-life` (served up to 20
+ * minutes), `signed-referrer`, `signed-json-refusal`, `signed-range-skips-checks`,
+ * `signed-range-past-end-before-verify`, `signed-shaped-before-verify` (a suffix or open-ended
+ * range served first); `signed-cacheable` and `media-see-alone` live in {@see CaseForms}.
  */
 final readonly class CaseMedia
 {
@@ -59,6 +68,23 @@ final readonly class CaseMedia
         if ($row !== null && $this->control === 'range-past-end-before-access' && $range !== null && $this->pastEnd($range, $row)) {
             return $this->unsatisfiable($row);
         }
+        $signed = isset($spec->signed) ? self::signer($spec) : null;
+        $verified = null;
+        if ($signed !== null) {
+            $early = $this->beforeVerify($request, $row, $range);
+            if ($early !== null) {
+                return $early;
+            }
+            $unchecked = $this->control === 'signed-unchecked' || ($this->control === 'signed-range-skips-checks' && $range !== null);
+            $verified = $unchecked ? new VerifiedMedia(PHP_INT_MAX) : $signed->verified($request) ?? $this->longLife(static fn (): ?VerifiedMedia => $signed->verified($request));
+            if ($verified === null) {
+                if ($this->control === 'signed-json-refusal') {
+                    abort(404);
+                }
+
+                return Media::notFound();
+            }
+        }
         $actor = $this->app->actorOf($request);
         $see = $this->control === 'media-no-see' || ($actor !== null && in_array($spec->see ?? null, $actor->abilities, true));
         $reached = $row !== null && $actor !== null && $see && $this->app->scoped($this->case->input, $actor)
@@ -84,9 +110,62 @@ final readonly class CaseMedia
         if ($range !== null && $this->pastEnd($range, $row) && str_starts_with((string) $this->control, 'range-past-end') && $this->control !== 'range-past-end-part') {
             return $this->unsatisfiable($row);
         }
-        $answer = Media::answer($this->served($request), self::bytes($row), (string) $row->mime, (string) $row->name);
+        $answer = $verified !== null
+            ? SignedMedia::file($this->served($request), $verified, self::bytes($row), (string) $row->mime, (string) $row->name)
+            : Media::answer($this->served($request), self::bytes($row), (string) $row->mime, (string) $row->name);
+        if ($this->control === 'signed-referrer') {
+            $answer->headers->remove('Referrer-Policy');
+        }
 
         return $this->faulted($answer, $range, $row);
+    }
+
+    /**
+     * The signer of a signed case (`media.signed.ttlMinutes`, clamped to 15 minutes).
+     */
+    public static function signer(stdClass $media): SignedMedia
+    {
+        $minutes = $media->signed->ttlMinutes ?? null;
+
+        return SignedMedia::minutes(is_int($minutes) ? $minutes : 1);
+    }
+
+    /** The range controls that answer a signed URL before it is verified (D217, D221). */
+    private function beforeVerify(Request $request, ?stdClass $row, ?string $range): ?Response
+    {
+        if ($row === null || $range === null) {
+            return null;
+        }
+        if ($this->control === 'signed-range-past-end-before-verify' && $this->pastEnd($range, $row)) {
+            return $this->unsatisfiable($row);
+        }
+        $shaped = str_starts_with($range, 'bytes=-') || str_ends_with($range, '-');
+        if ($this->control === 'signed-shaped-before-verify' && $shaped) {
+            return SignedMedia::file($request, new VerifiedMedia(PHP_INT_MAX), self::bytes($row), (string) $row->mime, (string) $row->name);
+        }
+
+        return null;
+    }
+
+    /**
+     * Under `signed-long-life`, a second verification five minutes back: a URL is served up to
+     * 20 minutes after issue, as by a signer that skipped the 15-minute clamp (D171).
+     *
+     * @param  callable(): ?VerifiedMedia  $verify
+     */
+    private function longLife(callable $verify): ?VerifiedMedia
+    {
+        if ($this->control !== 'signed-long-life') {
+            return null;
+        }
+        $now = Date::now();
+        Date::setTestNow($now->copy()->subSeconds(300));
+        try {
+            // The proof outlives the real clock as the URL does.
+            return $verify() !== null ? new VerifiedMedia(PHP_INT_MAX) : null;
+        } finally {
+            Date::setTestNow($now);
+        }
     }
 
     /** The request the library reads, as the range controls change it. */

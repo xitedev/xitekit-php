@@ -306,6 +306,15 @@ README.
   served file's sandbox CSP alone. `Column::media()` takes an optional display. The runner checks
   `file` bodies, served ranges and 416s, and media refusals as bare same-bytes 404s.
   media-access and media-cells pass, with their fault controls.
+- Signed media part c (XIT-539): `Laravel\SignedMedia` (D134, D171, D217): `url()` signs a
+  local media path for the signed-in actor and login session (HMAC-SHA256 over the host and the
+  raw target, key from `APP_KEY`, actor and per-login secret), at most 15 minutes; `verified()`
+  accepts only the unaltered raw query `expires` then `signature` in the same session, host and
+  actor, before expiry, and gives the `VerifiedMedia` proof `file()` needs; `file()` adds
+  `Referrer-Policy: no-referrer` to the media answer, ranges included; `answer()` marks an answer
+  carrying signed URLs `no-store`. `Field::mediaGallery()` takes an optional collection. The
+  runner sends `tamper` forms and `queryFrom` steps and checks every refused signed URL as the
+  same bare 404. signed-media passes, with its fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
