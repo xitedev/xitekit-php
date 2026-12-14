@@ -385,3 +385,16 @@ README.
   one, and ends the actor's other sessions on routes that carry Laravel's `AuthenticateSession`
   (`auth.session`), as a reset does; the submit refuses to run on a route without it. Both fire
   `Laravel\Events\PasswordChanged`. Case password-change passes.
+- Two-factor part a (XIT-541): `Core\Auth\Totp` and `TotpSecret` (RFC 6238, SHA-1/256/512,
+  6 or 8 digits, one step either side), `Laravel\TwoFactor` with the sign-in challenge (bound to
+  the password hash and secret, `lifetime`, `maxAttempts`, `activeWhen`), its page and submit,
+  code checks of one actor serialized under a cache lock with doubling lockouts that an
+  accepted code does not lift (D191), recovery codes hashed per actor under every application
+  key, `Login::twoFactor()` (same guard required), `TwoFactorStore` with
+  `DatabaseTwoFactorStore` (owner = SHA-256 of scope and typed id) and its migration,
+  `TwoFactorGuard` (a session of an enrolled actor that never passed the challenge ends; a
+  remember-me sign-in passes only with the companion cookie issued by the challenge for this
+  factor and remember token, and clears the history once), `NoStore`, the `TwoFactorChanged`
+  event. Runner: `factor`, `headAs` (D196),
+  `pageTitle` (D177), D173 replayed challenge submits. Cases two-factor-challenge, -expiry,
+  -attempt-cap, -throttle and -no-bypass pass.

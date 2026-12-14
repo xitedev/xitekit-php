@@ -60,6 +60,11 @@ through it, and `PasswordChange` refuses to run on a route without it. Publish t
 with `php artisan vendor:publish --tag=xitekit-migrations`; set `app.url` to the application's
 origin, which mail links use. Pass mail senders that queue.
 
+Two-factor (D76): bind one `TwoFactor` (over `DatabaseTwoFactorStore`, whose tables come with the
+same migrations) as a container singleton, hand it to `Login::twoFactor()`, serve its challenge
+page and submit (the submit behind `NoStore`), and put `TwoFactorGuard` after `auth` on every
+signed-in route. The cache must be shared and count atomically.
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

@@ -24,6 +24,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 use Xite\Xitekit\Laravel\Http\Middleware\IdleTimeout;
 use Xite\Xitekit\Laravel\Http\Middleware\IgnoreErrorBag;
+use Xite\Xitekit\Laravel\Http\Middleware\NoStore;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\Passive;
 use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
@@ -146,6 +147,8 @@ final class XitekitServiceProvider extends ServiceProvider
         // Page forms answer every redirect and refusal behind them: before auth and throttling.
         $middleware->prependToPriorityList(AuthenticatesRequests::class, FormValues::class);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, PageForm::class);
+        // Outside PageForm, so the JSON answer it makes of a redirect is `no-store` too.
+        $middleware->prependToPriorityList(PageForm::class, NoStore::class);
         // Inside the Inertia middleware, so PageForm checks a redirect before Inertia rewrites it.
         $middleware->prependToPriorityList(FormValues::class, HandleXitekitRequests::class);
         // Right after the session: an ended session is answered before auth, throttles and page
