@@ -106,7 +106,8 @@ final class ResourceCases
                     }
                     self::travel($case->clock());
                 }
-                $found = self::replay($backend, $case, $actor, $expected, $jar);
+                $mail = $backend instanceof AuthBackend && $effects['mail'] !== null ? MailRecord::of($backend, $case, $effects['mail']) : null;
+                $found = self::replay($backend, $case, $actor, $expected, $jar, $mail);
                 foreach ([...$found, ...self::effectsProblems($backend, $case, $effects, $seeded)] as $problem) {
                     $problems[] = "{$actor->nameInCase}: {$problem}";
                 }
@@ -121,7 +122,7 @@ final class ResourceCases
 
     /**
      * Breaks an auth case that needs a flow this runner does not replay yet: phone accounts
-     * (D111), sign-up (D107), remembered devices (D138), and steps of resource cases.
+     * (D111), two-factor codes (D76), remembered devices (D138), and steps of resource cases.
      */
     private static function authPorted(ResourceCase $case): void
     {
@@ -129,7 +130,7 @@ final class ResourceCases
         if (! $auth instanceof stdClass) {
             throw new MalformedCase("{$case->id}: an auth case without input.auth");
         }
-        foreach (['identifier', 'code', 'codes', 'register', 'rememberDevice'] as $key) {
+        foreach (['identifier', 'code', 'codes', 'rememberDevice'] as $key) {
             if (property_exists($auth, $key)) {
                 throw new MalformedCase("{$case->id}: this runner does not replay `auth.{$key}` yet");
             }
@@ -147,13 +148,19 @@ final class ResourceCases
      * `effects` of the actor's expected file (D104, D139): the `db` tables with their listed rows
      * and columns, and the `audit` list; null `audit` when the case lists none.
      *
-     * @return array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, other: list<string>}
+     * @return array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, other: list<string>}
      */
     private static function effectsOf(ResourceCase $case, CaseActor $actor): array
     {
         $effects = $case->effects($actor->nameInCase);
-        $out = ['db' => [], 'audit' => null, 'other' => []];
+        $out = ['db' => [], 'audit' => null, 'mail' => null, 'other' => []];
+        // D107, D158: a sign-up case shows what the sign-ups did: the mails, or the rows.
+        $signUp = $case->isAuth() && ($case->input->auth ?? null) instanceof stdClass && property_exists($case->input->auth, 'register');
         if ($effects === null) {
+            if ($signUp) {
+                throw new MalformedCase("{$case->id}: a sign-up case lists effects.mail or effects.db (D107)");
+            }
+
             return $out;
         }
         if (! $effects instanceof stdClass || get_object_vars($effects) === []) {
@@ -164,9 +171,14 @@ final class ResourceCases
             match ($kind) {
                 'db' => $out['db'] = self::dbEffects($case, $value),
                 'audit' => $out['audit'] = is_array($value) ? array_values($value) : throw new MalformedCase("{$case->id}: effects.audit is not a list"),
-                'sms', 'mail' => $out['other'][] = $kind,
+                'mail' => ! $case->isAuth() ? ($out['other'][] = $kind)
+                    : ($out['mail'] = is_array($value) ? $value : throw new MalformedCase("{$case->id}: effects.mail is not a list")),
+                'sms' => $out['other'][] = $kind,
                 default => throw new MalformedCase("{$case->id}: effects holds a key the case DSL does not define: {$kind}"),
             };
+        }
+        if ($signUp && $out['mail'] === null && $out['db'] === []) {
+            throw new MalformedCase("{$case->id}: a sign-up case lists effects.mail or effects.db (D107)");
         }
 
         return $out;
@@ -209,7 +221,7 @@ final class ResourceCases
      * holds the listed rows on the listed columns and its other rows as seeded; the audit log
      * is exactly `audit`, in order.
      *
-     * @param  array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, other: list<string>}  $effects
+     * @param  array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, other: list<string>}  $effects
      * @param  array<string, list<stdClass>>  $seeded
      * @return list<string>
      */
@@ -290,7 +302,7 @@ final class ResourceCases
      * @param  list<stdClass>  $expected
      * @return list<string>
      */
-    private static function replay(ResourceBackend $backend, ResourceCase $case, CaseActor $actor, array $expected, Jar $jar): array
+    private static function replay(ResourceBackend $backend, ResourceCase $case, CaseActor $actor, array $expected, Jar $jar, ?MailRecord $mail): array
     {
         $always = $actor->secrets();
         $leaks = self::leaks($case, $actor);
@@ -327,7 +339,15 @@ final class ResourceCases
         [, $pageAbility] = Pointer::get($case->input, '/detail/ability');
         $bareRefusals = ($case->case->subject ?? null) === 'detail' && is_string($pageAbility);
         // D175: the steps of `sameAs` pairs, their wire answers and their cookie names.
-        $paired = self::pairedSteps($case);
+        $auth = $case->isAuth();
+        if ($auth) {
+            AuthPairs::check($case);
+        }
+        $paired = $auth ? [] : self::pairedSteps($case);
+        // D106: an auth case's answers as its pairs compare them, and the account last named.
+        /** @var array<string, AuthAnswer> $authAnswers */
+        $authAnswers = [];
+        $lastNamed = null;
         /** @var array<string, array{Wire, list<string>}> $pairWires */
         $pairWires = [];
         /** @var array<string, list<array{string, Wire}>> $notFound */
@@ -388,10 +408,18 @@ final class ResourceCases
             if (is_string($step->jarFrom ?? null)) {
                 $from = $step->jarFrom;
                 $named = array_find($case->steps, static fn (stdClass $other): bool => ($other->id ?? null) === $from);
-                if ($signOut === null || ! $named instanceof stdClass || ($named->method ?? null) !== 'POST' || ($named->url ?? null) !== $signOut) {
+                if ($auth) {
+                    // D135: the cookies from before a sign-in; a replayed challenge submit (D173) is not ported.
+                    if (($step->method ?? 'GET') !== 'GET') {
+                        throw new MalformedCase("{$case->id}: {$id}: this runner does not replay `jarFrom` submits yet");
+                    }
+                } elseif ($signOut === null || ! $named instanceof stdClass || ($named->method ?? null) !== 'POST' || ($named->url ?? null) !== $signOut) {
                     throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no sign-out step of a case with `signOut`");
                 }
                 $earlier = $jarsBefore[$from] ?? throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no earlier step");
+                if ($auth && ! $jar->replaced($earlier)) {
+                    $problems[] = "{$id}: the `jarFrom` snapshot holds no session cookie the sign-in replaced";
+                }
             }
             $digitNeedles = [...$always, ...self::needles($leaks, $id)];
             // Captured values are matched whole: a re-issued URL or token shares digit runs
@@ -435,7 +463,9 @@ final class ResourceCases
             // A `jarFrom` step sends the earlier cookies, also when it is `anonymous` too.
             $answer = Requests::send($step, $sending, $tablePage, $backend->origin(), $earlier);
             if ($earlier !== null && $answer->status >= 200 && $answer->status < 300) {
-                $problems[] = "{$id}: the signed-out session's cookies were served ({$answer->status})";
+                $problems[] = $auth
+                    ? "{$id}: the cookies from before the sign-in were served ({$answer->status})"
+                    : "{$id}: the signed-out session's cookies were served ({$answer->status})";
             }
             // D163 item 3: every answer draws its own CSP nonces.
             foreach (Wire::noncesIn($answer->header('Content-Security-Policy')) as $nonce) {
@@ -478,6 +508,33 @@ final class ResourceCases
                             $capturedLeaks[] = (string) $value;
                         }
                     }
+                }
+            }
+            if ($auth) {
+                $named = AuthPairs::identifier($step->body ?? null);
+                if ($named !== null) {
+                    $lastNamed = $named;
+                }
+                $mine = AuthAnswer::of($answer, Cookies::twinNames($answer->header('Set-Cookie'), Carbon::now()->getTimestamp()), $lastNamed);
+                $authAnswers[$id] = $mine;
+                $pairStep = property_exists($declared, 'sameAs') || array_any($case->steps, static fn (stdClass $other): bool => ($other->sameAs ?? null) === $id);
+                if (is_string($declared->sameAs ?? null)) {
+                    $twin = $declared->sameAs;
+                    $known = $authAnswers[$twin] ?? null;
+                    if ($known === null) {
+                        $problems[] = "{$id}: its twin {$twin} was not answered";
+                    } else {
+                        array_push($problems, ...AuthPairs::problems($id, $twin, property_exists($declared, 'body'), $known, $mine, $case->steps, $expected, $case->steps[$index - 1] ?? null));
+                    }
+                }
+                // D106 item 3, D158: on pair steps, and on the sign-up and reset-link requests of a
+                // mail case, an auth response is compared whole, `message` included.
+                if (($pairStep || ($mail?->comparesWhole($step) ?? false)) && ($want->schema ?? null) === 'auth.schema.json#/$defs/response'
+                    && property_exists($want, 'body') && ! JsonValue::equal($mine->body, $want->body)) {
+                    $problems[] = sprintf('%s: body %s, expected exactly %s', $id, JsonValue::show($mine->body), JsonValue::show($want->body));
+                }
+                if ($mail !== null) {
+                    array_push($problems, ...$mail->afterStep($id, $declared, $want, $answer, $placeholders));
                 }
             }
             // D175: a detail pair answers like its twin: status, headers, cookie names, body.
@@ -555,7 +612,7 @@ final class ResourceCases
         foreach ($notFound as $group) {
             array_push($compared, ...$group);
         }
-        $problems = [...$problems, ...Wire::repeatedRequestIds($compared)];
+        $problems = [...$problems, ...Wire::repeatedRequestIds($compared), ...($mail?->echoProblems($case->steps) ?? [])];
         // D134 item 3: every refused signed media URL answers the same bare 404.
         if ($signedRefusals !== []) {
             [$first, $answer] = $signedRefusals[0];

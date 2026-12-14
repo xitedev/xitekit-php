@@ -362,3 +362,18 @@ README.
   `Login::signOut()`. The case runner
   replays `auth` cases (`Testing\Cases\AuthCases`, `AuthBackend::provision()`): browser
   restarts keep persistent cookies, `setCookies: "strict"` (D135) is checked.
+- Auth flows part b (XIT-540): `Laravel\PasswordReset` (the `auth.forgot` and `auth.reset`
+  submits on Laravel's password broker: the same answer for an account, a pending sign-up and
+  an unknown email, a mail only for an account, single-use tokens, one `422` on `email` for any
+  other token, wrong tokens limited per email and IP and requests per IP, one reset of an
+  email at a time, D106, D187; other sessions end through `AuthenticateSession`, built into the
+  package with the password change) and `Laravel\SignUps`
+  (`auth.register` by link, D107, D158: one pending sign-up per email in the published
+  `xitekit_sign_ups` table keyed by the email's hash, with an HMAC of its token, the latest link replaces the earlier one,
+  the link ends after its lifetime and on use, the account is created with the latest name and
+  never signed in). Mail links are built on `app.url`, never the request's host
+  (`AccountLinks`); link pages are exactly `no-store` without a referrer. `Pages::flash()`
+  keeps a toast until the next whole page render. The runner checks D106 enumeration pairs (submits
+  whole, visits by component, url, errors, schema, head and toasts, cookie names, the preset's
+  message), D158 mail (`AuthBackend::sentMail()`: recipients and purposes per step, links on
+  the origin, no answer echoing a link or a link page's token) and auth `jarFrom` (D135).

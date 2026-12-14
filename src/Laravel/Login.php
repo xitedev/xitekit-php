@@ -124,11 +124,8 @@ final class Login
 
             throw new TooManyRequestsHttpException(max(1, RateLimiter::availableIn($key)));
         }
-        $user = $provider->retrieveByCredentials(['email' => $email]);
-        // A collation that folds case, accents or width may find another spelling's account.
-        $found = $user === null ? null : data_get($user, 'email');
-        $same = $user !== null && is_string($found) && hash_equals(Str::lower($found), $email);
-        if (! self::verified($provider, $same ? $user : null, $password) || $user === null) {
+        $user = AccountLookup::find($provider, $email);
+        if (! self::verified($provider, $user, $password) || $user === null) {
             event(new Failed($guard->name, $user, ['email' => $email]));
 
             throw ValidationException::withMessages(['email' => self::FAILED]);

@@ -18,4 +18,13 @@ interface AuthBackend extends ResourceBackend
      * after {@see ResourceBackend::start()}, at the case clock.
      */
     public function provision(ResourceCase $case, CaseActor $actor): void;
+
+    /**
+     * Every mail the backend's mail fake recorded since {@see ResourceBackend::start()}, oldest
+     * first, for a case that lists `effects.mail` (D158). Run such a case, and any case with
+     * `sameAs` pairs, without the D26 submit limits ({@see ResourceCase::liftsSubmitLimits()}).
+     *
+     * @return list<SentMail>
+     */
+    public function sentMail(): array;
 }

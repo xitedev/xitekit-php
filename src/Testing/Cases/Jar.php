@@ -69,6 +69,23 @@ final class Jar
         return $m[1] === '-' && (strlen($m[2]) < strlen($min) || (strlen($m[2]) === strlen($min) && strcmp($m[2], $min) <= 0));
     }
 
+    /**
+     * Whether this jar holds a cookie of `$earlier` but `XSRF-TOKEN` under the same name with
+     * another value: the session cookie a sign-in replaced (D135).
+     */
+    public function replaced(self $earlier): bool
+    {
+        foreach ($earlier->cookies as $old) {
+            foreach ($this->cookies as $now) {
+                if ($old['name'] !== 'XSRF-TOKEN' && $now['name'] === $old['name'] && $now['value'] !== $old['value']) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /** A browser restart (D126): only persistent cookies stay. */
     public function restart(): void
     {
