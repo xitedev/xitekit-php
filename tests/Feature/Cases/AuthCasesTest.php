@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -28,6 +28,14 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'a login without its limit' => ['no-login-throttle', 'login-throttle', 'member: correct-refused: status 200, expected 429'],
     'a correct password before the limit' => ['password-before-limit', 'login-throttle', 'member: correct-refused: status 200, expected 429'],
     'session cookies without Secure' => ['insecure-cookies', 'login-throttle', 'member: login-clears: setCookies: cookie'],
+    'a reset request that names the account' => ['forgot-tells', 'account-enumeration', 'member: forgot-unknown: answers 422'],
+    'a mailed link on the forged host' => ['link-from-host', 'sign-up-link', 'member: register-a2: effects.mail: the link http://evil.example/'],
+    'a sign-up link past its lifetime' => ['link-never-ends', 'sign-up-link', 'member: finish-expired: status 200, expected 422'],
+    'a cacheable link page' => ['link-cacheable', 'sign-up-link', 'member: open-a1: '],
+    'a sign-up answer showing the link' => ['link-echo', 'sign-up-link', 'the answer carries the mailed link linkA1'],
+    'a reset link mailed to a pending sign-up' => ['reset-for-pending', 'sign-up-link', 'member: forgot-pending: effects.mail: the fake recorded'],
+    'a pending email told apart on reset' => ['pending-reset-told', 'sign-up-link', 'member: finish-reset-unknown: answers'],
+    'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 
 it('breaks an auth case whose step or expected entry it does not check yet', function (): void {
@@ -38,7 +46,7 @@ it('breaks an auth case whose step or expected entry it does not check yet', fun
         $expected->steps[4]->setCookies = 'loose';
     }));
     $mail = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/expected.member.protocol.json", function (stdClass $expected): void {
-        $expected->effects = (object) ['mail' => []];
+        $expected->effects = (object) ['sms' => []];
     }));
     $phone = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/input.json", function (stdClass $input): void {
         $input->auth->identifier = 'phone';

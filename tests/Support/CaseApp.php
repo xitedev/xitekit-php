@@ -41,6 +41,7 @@ use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\Jar;
 use Xite\Xitekit\Testing\Cases\Requests;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
+use Xite\Xitekit\Testing\Cases\SentMail;
 
 /**
  * The workbench application of the conformance cases: it builds each case's pages and
@@ -60,6 +61,9 @@ final class CaseApp implements AuthBackend
 
     /** @var list<array<string, mixed>> the audit log of the running actor, oldest first */
     private array $audit = [];
+
+    /** @var list<SentMail> what the mail fake of an auth case recorded (D158) */
+    public array $mails = [];
 
     public function __construct(private readonly ?string $control = null) {}
 
@@ -102,6 +106,7 @@ final class CaseApp implements AuthBackend
         $this->engine = $engine ? new CaseEngine($case, $this->control) : null;
         $this->audit = [];
         $this->access = [];
+        $this->mails = [];
         $this->users($case);
         Cache::flush();
         // No login session of an earlier actor stays reachable.
@@ -118,10 +123,11 @@ final class CaseApp implements AuthBackend
         Pages::shareUsing(static function (Request $request): SharedProps {
             $user = $request->user();
 
-            return $user instanceof User
+            return $user instanceof User || $user instanceof CaseAccount
                 ? SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(SharedUser::make((int) $user->getKey(), (string) $user->getAttribute('name')))
                 : SharedProps::guest('en')->translation('auth.field.email', 'Email')
-                    ->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me');
+                    ->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me')
+                    ->translation('auth.field.name', 'Name');
         });
         Route::middleware('web')->post('/_case/sign-in', static function (Request $request) {
             $id = $request->input('id');
@@ -164,7 +170,7 @@ final class CaseApp implements AuthBackend
             }
         }
         if ($subject === 'auth') {
-            (new CaseAuth($case, $this->control))->register();
+            (new CaseAuth($this, $case, $this->control))->register();
         }
         if (isset($case->input->signOut)) {
             $this->signOut($case->input->signOut);
@@ -174,6 +180,11 @@ final class CaseApp implements AuthBackend
     public function provision(ResourceCase $case, CaseActor $actor): void
     {
         CaseAuth::provision($actor);
+    }
+
+    public function sentMail(): array
+    {
+        return $this->mails;
     }
 
     /** @param list<string> $columns */

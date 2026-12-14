@@ -126,6 +126,9 @@ final class XitekitServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../../config/xitekit.php' => config_path('xitekit.php'),
             ], 'xitekit-config');
+            $this->publishesMigrations([
+                __DIR__.'/../../database/migrations' => database_path('migrations'),
+            ], 'xitekit-migrations');
         }
     }
 

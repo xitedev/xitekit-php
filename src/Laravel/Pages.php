@@ -7,6 +7,7 @@ namespace Xite\Xitekit\Laravel;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\MessageBag;
+use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -14,6 +15,8 @@ use LogicException;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\Layout\SharedProps;
+use Xite\Xitekit\Core\Notifications\Toast;
+use Xite\Xitekit\Core\Notifications\ToastType;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Validate;
 
@@ -32,6 +35,9 @@ final class Pages
 {
     /** The request attribute that marks a request answered with a xitekit page. */
     public const string RENDERED = '_xk_page';
+
+    /** The session key of toasts flashed for the next page ({@see self::flash()}). */
+    public const string FLASH = 'xitekit.notify';
 
     /** @var (Closure(Request): SharedProps)|null */
     private static ?Closure $resolver = null;
@@ -63,6 +69,38 @@ final class Pages
         return self::$resolver !== null;
     }
 
+    /**
+     * Show a toast on the next page this session renders (`xk.notify`, D59): the answer of an
+     * Inertia or document submit that redirects. Never flash for a JSON client, which shows its
+     * own message: the toast would wait in the session for an unrelated later page.
+     */
+    public static function flash(Request $request, ToastType $type, string $message): void
+    {
+        Check::plainText($message, 'toast message');
+        $flashed = $request->session()->get(self::FLASH);
+        $toasts = is_array($flashed) ? array_values(array_filter($flashed, is_array(...))) : [];
+        $toasts[] = ['type' => $type->value, 'message' => $message];
+        $request->session()->put(self::FLASH, $toasts);
+    }
+
+    /** @return list<Toast> the toasts flashed since the last page render, which takes them */
+    private static function flashed(Request $request): array
+    {
+        if (! $request->hasSession()) {
+            return [];
+        }
+        $flashed = $request->session()->pull(self::FLASH);
+        $toasts = [];
+        foreach (is_array($flashed) ? $flashed : [] as $toast) {
+            $type = is_array($toast) && is_string($toast['type'] ?? null) ? ToastType::tryFrom($toast['type']) : null;
+            if ($type !== null && is_string($toast['message'] ?? null)) {
+                $toasts[] = Toast::make('xk-'.Str::lower(Str::random(16)), $type, $toast['message']);
+            }
+        }
+
+        return $toasts;
+    }
+
     /** @internal tests */
     public static function forgetResolver(): void
     {
@@ -81,7 +119,12 @@ final class Pages
         $request ??= request();
         $request->attributes->set(self::RENDERED, true);
         if (! $page->carriesShared()) {
-            $page = $page->shared(self::sharedFor($request));
+            $shared = self::sharedFor($request);
+            // A partial reload sends no `xk`: the toasts wait for the next whole render.
+            if (! self::isPartialReload($request, $page->component())) {
+                $shared->toast(...self::flashed($request));
+            }
+            $page = $page->shared($shared);
         }
         if (! $page->hasErrors()) {
             $page = $page->errors(self::sessionErrors($request));

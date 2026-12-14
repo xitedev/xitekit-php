@@ -53,6 +53,12 @@ final class Placeholders
         $this->fromOthers[$name] = true;
     }
 
+    /** The value captured as `$name`, null before its capture. */
+    public function captured(string $name): string|int|null
+    {
+        return $this->captured[$name] ?? null;
+    }
+
     public function has(string $name): bool
     {
         return array_key_exists($name, $this->captured);

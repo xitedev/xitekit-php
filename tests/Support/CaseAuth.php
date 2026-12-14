@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
+use Illuminate\Container\Container;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use stdClass;
 use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
@@ -17,13 +23,19 @@ use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Login;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\PasswordReset;
+use Xite\Xitekit\Laravel\SignUps;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
+use Xite\Xitekit\Testing\Cases\SentMail;
 
-/** The sign-in pages and endpoints of an `auth` case, built from `input.auth`. */
+/**
+ * The sign-in pages and endpoints of an `auth` case, built from `input.auth`: login, and the
+ * reset link and sign-up flows (D106, D107, D158) with a mail fake on the backend.
+ */
 final readonly class CaseAuth
 {
-    public function __construct(private ResourceCase $case, private ?string $control) {}
+    public function __construct(private CaseApp $app, private ResourceCase $case, private ?string $control) {}
 
     public function register(): void
     {
@@ -42,6 +54,11 @@ final readonly class CaseAuth
         if ($throttle instanceof stdClass) {
             $flow = $flow->limit((int) $throttle->maxAttempts, (int) $throttle->decaySeconds);
         }
+        // D106, D161: pair and mail cases run without the submit limits.
+        $lifted = $this->case->liftsSubmitLimits();
+        if ($lifted) {
+            $flow = $flow->limit(1000, 1);
+        }
         $control = $this->control;
         Route::middleware(['web', 'guest'])->get((string) $login->url, static fn () => Pages::render(Page::form(AuthForms::login())))->name('login');
         Route::middleware(['web', FormValues::class, PageForm::at((string) $login->url), 'guest'])
@@ -58,7 +75,122 @@ final readonly class CaseAuth
                 return ($control === 'no-login-throttle' ? $flow->limit(1000, 1) : $flow)->attempt($request, $home);
             });
         Route::middleware(['web', 'auth'])->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
+        $this->resets($auth, $lifted);
         Route::getRoutes()->refreshNameLookups();
+    }
+
+    /** `auth.forgot`, `auth.reset`, the link page and `auth.register` when the case lists them. */
+    private function resets(stdClass $auth, bool $lifted): void
+    {
+        $forgot = $auth->forgot ?? null;
+        $reset = $auth->reset ?? null;
+        $register = $auth->register ?? null;
+        if (! $reset instanceof stdClass) {
+            return;
+        }
+        $schema = DB::connection(CaseApp::CONNECTION)->getSchemaBuilder();
+        $schema->create('password_reset_tokens', static function (Blueprint $table): void {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+        $migration = require __DIR__.'/../../database/migrations/0000_00_00_000000_create_xitekit_sign_ups_table.php';
+        $migration->up();
+        config([
+            'app.url' => $this->app->origin(),
+            'auth.passwords.users' => ['provider' => 'users', 'table' => 'password_reset_tokens', 'expire' => 60, 'throttle' => 60],
+        ]);
+        // The broker keeps its token repository on the connection of an earlier case.
+        Container::getInstance()->forgetInstance('auth.password');
+        Container::getInstance()->forgetInstance('auth.password.broker');
+        Password::clearResolvedInstances();
+        $control = $this->control;
+        $app = $this->app;
+        $accounts = static fn () => DB::connection(CaseApp::CONNECTION)->table('users');
+        $linkMinutes = $register instanceof stdClass && is_int($register->linkMinutes ?? null) ? $register->linkMinutes : 60;
+        // `link-never-ends`: an application whose sign-up links outlive their lifetime.
+        if ($control === 'link-never-ends') {
+            $linkMinutes = 24 * 60;
+        }
+        $signUps = SignUps::make(
+            static fn (string $email): bool => $accounts()->whereRaw('lower(email) = ?', [$email])->exists(),
+            static function (string $name, string $email, string $hash) use ($accounts): void {
+                $accounts()->insert(['name' => $name, 'email' => $email, 'password_hash' => $hash, 'updated_at' => Carbon::now()->toIso8601ZuluString()]);
+            },
+            $linkMinutes,
+        );
+        $resets = PasswordReset::make()->signUps($signUps);
+        if ($lifted) {
+            $signUps = $signUps->limit(1000, 1);
+            $resets = $resets->limit(1000, 1)->signUps($signUps);
+        }
+        $mail = static function (string $purpose) use ($app, $control): \Closure {
+            return static function (string $to, string $link) use ($app, $purpose, $control): void {
+                // `link-from-host`: links built from the request's host, which a client forges.
+                if ($control === 'link-from-host') {
+                    $link = str_replace($app->origin(), 'http://'.(request()->headers->get('X-Forwarded-Host') ?? 'localhost'), $link);
+                }
+                $app->mails[] = new SentMail($to, $purpose, $link);
+            };
+        };
+        $linkPage = (string) $reset->url;
+        $guest = ['web', 'guest'];
+        Route::middleware($guest)->get($linkPage, static fn (Request $request) => Pages::render(Page::form(AuthForms::reset('', ''))));
+        Route::middleware($guest)->get($linkPage.'/{token}', static function (Request $request, string $token) use ($control) {
+            $response = PasswordReset::linkPage($request, $token);
+            // `link-cacheable`: a link page a shared cache may keep.
+            if ($control === 'link-cacheable') {
+                $response->headers->set('Cache-Control', 'private, max-age=60');
+            }
+
+            return $response;
+        });
+        Route::middleware(['web', FormValues::class, PageForm::at($linkPage), 'guest'])
+            ->post((string) $reset->endpoint, static function (Request $request) use ($resets, $auth, $linkPage, $control) {
+                // `pending-reset-told`: a wrong token for a pending email answers unlike an unknown one (D187).
+                if ($control === 'pending-reset-told' && DB::connection(CaseApp::CONNECTION)->table(SignUps::TABLE)->where('email', $request->string('email')->lower()->value())->exists()
+                    && ! $request->hasHeader('X-Inertia')) {
+                    try {
+                        return $resets->reset($request, (string) $auth->login->url, $linkPage, $linkPage);
+                    } catch (ValidationException) {
+                        return response()->json(['errors' => ['email' => ['Finish your sign-up first.']]], 422);
+                    }
+                }
+
+                return $resets->reset($request, (string) $auth->login->url, $linkPage, $linkPage);
+            });
+        if ($forgot instanceof stdClass) {
+            Route::middleware($guest)->get((string) $forgot->url, static fn () => Pages::render(Page::form(AuthForms::forgot())));
+            Route::middleware(['web', FormValues::class, PageForm::at((string) $forgot->url), 'guest'])
+                ->post((string) $forgot->endpoint, static function (Request $request) use ($resets, $forgot, $linkPage, $mail, $control, $accounts, $app) {
+                    $email = $request->string('email')->lower()->value();
+                    // `forgot-tells`: an application that says which emails have an account.
+                    if ($control === 'forgot-tells' && ! $accounts()->where('email', $email)->exists()) {
+                        return response()->json(['errors' => ['email' => ['We can\'t find a user with that email address.']], 'message' => 'No account.'], 422);
+                    }
+                    // `reset-for-pending`: an application that mails a reset link to a pending sign-up.
+                    if ($control === 'reset-for-pending' && DB::connection(CaseApp::CONNECTION)->table(SignUps::TABLE)->where('email', $email)->exists()) {
+                        $mail('reset')($email, $app->origin().'/reset-password/pending-'.Str::random(24));
+                    }
+
+                    return $resets->forgot($request, $mail('reset'), (string) $forgot->url, $linkPage);
+                });
+        }
+        if ($register instanceof stdClass) {
+            Route::middleware($guest)->get((string) $register->url, static fn () => Pages::render(Page::form(AuthForms::register())));
+            Route::middleware(['web', FormValues::class, PageForm::at((string) $register->url), 'guest'])
+                ->post((string) $register->endpoint, static function (Request $request) use ($signUps, $auth, $linkPage, $mail, $control, $app) {
+                    // `inertia-sign-up-home`: an application that sends an Inertia sign-up home (D107, D222).
+                    $done = $control === 'inertia-sign-up-home' && $request->hasHeader('X-Inertia') ? (string) $auth->home : (string) $auth->login->url;
+                    $answer = $signUps->register($request, $mail('sign-up'), $done, $linkPage);
+                    // `link-echo`: an application that shows the link in its answer.
+                    if ($control === 'link-echo' && $app->mails !== []) {
+                        $answer = response()->json(['redirect' => (string) $auth->login->url, 'message' => SignUps::SENT.' '.end($app->mails)->link]);
+                    }
+
+                    return $answer;
+                });
+        }
     }
 
     /** D76 item 1: the actor's password, hashed as the application keeps it. */

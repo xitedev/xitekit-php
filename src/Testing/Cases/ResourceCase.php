@@ -50,6 +50,28 @@ final readonly class ResourceCase
         return $case;
     }
 
+    /**
+     * Whether the backend runs the case without the D26 login, reset and sign-up submit limits:
+     * an `auth` case with enumeration pairs (D106), so a throttled answer never stands in for a
+     * refused one, or with recorded mail (D161 item 3).
+     */
+    public function liftsSubmitLimits(): bool
+    {
+        if (! $this->isAuth()) {
+            return false;
+        }
+        if (array_any($this->steps, static fn (stdClass $step): bool => property_exists($step, 'sameAs'))) {
+            return true;
+        }
+        foreach ($this->actors as $name => $actor) {
+            if (is_file("{$this->dir}/expected.{$name}.protocol.json") && Pointer::get($this->effects($name), '/mail')[0]) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Whether the case's subject is `auth`. */
     public function isAuth(): bool
     {
