@@ -353,3 +353,12 @@ README.
 - Spec pin moved to `80edcd7` (spec#89, still 1.4.0): resolve patches with a stray
   non-geographic phone inside a group or repeater are now fixtures, rejected by `Lint`. The
   gitleaks allowlist takes the made-up `xkmcp_pat_` tokens of the D242 fixtures.
+- Auth flows part a (XIT-540): `Laravel\Login` for the `auth.login` submit (a limit per
+  folded email and IP, IPv6 by its /64, counted before the password and failing closed on a
+  store that counts nothing, D178; the same `422` and one hash operation for a wrong password,
+  an unknown email, another spelling of an email and an account without a password, D106; a
+  new session and CSRF token, a cleared history and a full load of the intended page;
+  `withoutRemember()`; Laravel's `Failed` and `Lockout` events), `Login::signedIn()` and
+  `Login::signOut()`. The case runner
+  replays `auth` cases (`Testing\Cases\AuthCases`, `AuthBackend::provision()`): browser
+  restarts keep persistent cookies, `setCookies: "strict"` (D135) is checked.

@@ -36,10 +36,10 @@ use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Testing\Cases\Answer;
+use Xite\Xitekit\Testing\Cases\AuthBackend;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\Jar;
 use Xite\Xitekit\Testing\Cases\Requests;
-use Xite\Xitekit\Testing\Cases\ResourceBackend;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
 /**
@@ -47,7 +47,7 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * endpoints from the adapter's own pieces. `$control` names a deliberate fault, so a test can
  * show the case catches it.
  */
-final class CaseApp implements ResourceBackend
+final class CaseApp implements AuthBackend
 {
     public const string CONNECTION = 'xkcase';
 
@@ -163,9 +163,17 @@ final class CaseApp implements ResourceBackend
                 (new CaseForms($this, $case, $this->control))->register();
             }
         }
+        if ($subject === 'auth') {
+            (new CaseAuth($case, $this->control))->register();
+        }
         if (isset($case->input->signOut)) {
             $this->signOut($case->input->signOut);
         }
+    }
+
+    public function provision(ResourceCase $case, CaseActor $actor): void
+    {
+        CaseAuth::provision($actor);
     }
 
     /** @param list<string> $columns */

@@ -58,7 +58,26 @@ final class ResourceCases
     public static function problems(ResourceBackend $backend, string $dir): array
     {
         CaseFiles::assertValid($backend, $dir);
-        $case = ResourceCase::load($dir);
+
+        return self::run($backend, ResourceCase::load($dir));
+    }
+
+    /**
+     * Replays a loaded case: a resource case, or an `auth` case ({@see AuthCases}) whose actor
+     * the backend provisions before anything runs.
+     *
+     * @internal
+     *
+     * @return list<string>
+     */
+    public static function run(ResourceBackend $backend, ResourceCase $case): array
+    {
+        if ($case->isAuth()) {
+            if (! $backend instanceof AuthBackend) {
+                throw new MalformedCase("{$case->id}: an auth case needs an AuthBackend");
+            }
+            self::authPorted($case);
+        }
         $problems = [];
         $before = Carbon::getTestNow();
         try {
@@ -71,6 +90,10 @@ final class ResourceCases
                     throw new MalformedCase("{$case->id}: expected.{$actor->nameInCase}.protocol.json must list exactly effects.db.{$inbox} (D104)");
                 }
                 $backend->start($case);
+                if ($backend instanceof AuthBackend && $case->isAuth()) {
+                    self::travel($case->clock());
+                    $backend->provision($case, $actor);
+                }
                 $seeded = [];
                 foreach ($effects['db'] as $table => [, $columns]) {
                     $seeded[$table] = $backend->tableRows($table, $columns);
@@ -94,6 +117,30 @@ final class ResourceCases
         }
 
         return $problems;
+    }
+
+    /**
+     * Breaks an auth case that needs a flow this runner does not replay yet: phone accounts
+     * (D111), sign-up (D107), remembered devices (D138), and steps of resource cases.
+     */
+    private static function authPorted(ResourceCase $case): void
+    {
+        $auth = $case->input->auth ?? null;
+        if (! $auth instanceof stdClass) {
+            throw new MalformedCase("{$case->id}: an auth case without input.auth");
+        }
+        foreach (['identifier', 'code', 'codes', 'register', 'rememberDevice'] as $key) {
+            if (property_exists($auth, $key)) {
+                throw new MalformedCase("{$case->id}: this runner does not replay `auth.{$key}` yet");
+            }
+        }
+        foreach ($case->steps as $step) {
+            foreach (['as', 'becomes', 'tamper', 'queryFrom'] as $key) {
+                if (property_exists($step, $key)) {
+                    throw new MalformedCase("{$case->id}: `{$key}` goes in resource cases");
+                }
+            }
+        }
     }
 
     /**
@@ -170,9 +217,15 @@ final class ResourceCases
     {
         $problems = [];
         foreach ($effects['other'] as $kind) {
+            if ($case->isAuth()) {
+                throw new MalformedCase("{$case->id}: this runner does not check effects.{$kind} yet");
+            }
             $problems[] = "effects.{$kind}: the resource runner records no ".($kind === 'sms' ? 'messages' : 'mail');
         }
         if ($effects['audit'] !== null) {
+            if ($case->isAuth()) {
+                throw new MalformedCase("{$case->id}: effects.audit: the auth runner records no audit entries");
+            }
             $got = $backend->auditEntries();
             if (! JsonValue::equal($got, $effects['audit'])) {
                 $problems[] = sprintf('effects: the audit log holds %s, expected %s', JsonValue::show($got), JsonValue::show($effects['audit']));
@@ -180,7 +233,11 @@ final class ResourceCases
         }
         foreach ($effects['db'] as $table => [$want, $columns]) {
             $got = $backend->tableRows($table, $columns);
-            array_push($problems, ...Effects::unlistedProblems($table, $want, $seeded[$table] ?? [], $got));
+            // An auth case compares only the rows it lists: other accounts and pending sign-ups
+            // are the backend's own (D107).
+            if (! $case->isAuth()) {
+                array_push($problems, ...Effects::unlistedProblems($table, $want, $seeded[$table] ?? [], $got));
+            }
             $listed = array_values(array_filter($got, static function (stdClass $row) use ($want): bool {
                 foreach ($want as $listed) {
                     if (Effects::sameValue($listed->id, $row->id ?? null)) {
@@ -298,10 +355,14 @@ final class ResourceCases
                 self::travel($case->clock()->modify("+{$lastAt} seconds"));
             }
             if (($declared->restart ?? null) === true) {
-                $jar = new Jar;
-                if (($case->case->session ?? null) === 'guest') {
+                if ($case->isAuth()) {
+                    // A browser restart: the persistent cookies stay (D126, D138).
+                    $jar->restart();
+                } elseif (($case->case->session ?? null) === 'guest') {
+                    $jar = new Jar;
                     // A guest case has no actor session to start again: a restart drops cookies.
                 } else {
+                    $jar = new Jar;
                     foreach ($backend->signIn($case, $actor) as $answer) {
                         $jar->take($answer->header('Set-Cookie'));
                     }
