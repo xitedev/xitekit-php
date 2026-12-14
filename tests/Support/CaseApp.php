@@ -36,6 +36,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\TwoFactor;
 use Xite\Xitekit\Testing\Cases\Answer;
 use Xite\Xitekit\Testing\Cases\AuthBackend;
 use Xite\Xitekit\Testing\Cases\CaseActor;
@@ -134,8 +135,14 @@ final class CaseApp implements AuthBackend
         });
         Route::middleware('web')->post('/_case/sign-in', static function (Request $request) {
             $id = $request->input('id');
-            Auth::loginUsingId(is_int($id) || is_string($id) ? $id : 0);
+            $user = Auth::loginUsingId(is_int($id) || is_string($id) ? $id : 0);
             $request->session()->regenerate();
+            // An actor's session passed its second factor, as after the challenge.
+            if ($user !== false && Container::getInstance()->bound(TwoFactor::class)) {
+                $twoFactor = Container::getInstance()->make(TwoFactor::class);
+                assert($twoFactor instanceof TwoFactor);
+                $twoFactor->bindSession($request, $user);
+            }
 
             return response()->noContent();
         });

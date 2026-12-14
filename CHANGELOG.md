@@ -398,3 +398,14 @@ README.
   event. Runner: `factor`, `headAs` (D196),
   `pageTitle` (D177), D173 replayed challenge submits. Cases two-factor-challenge, -expiry,
   -attempt-cap, -throttle and -no-bypass pass.
+- Two-factor part b (XIT-541): `TwoFactor::settingsPage()` and `action()` for the
+  `profile.twofactor` actions (D76 item 3): plain JSON only, `no-store`, re-authenticated by the
+  current password (a code for an actor without one, 5 a minute per actor), `403` for an action
+  not offered now; `enable` answers a server-made setup bound to the session and the actor's
+  latest sign-in (D155: a sign-in ends every pending setup), `confirm` caps codes per setup,
+  counts failures toward the actor's lock (D191), stores the accepted step, binds this session
+  to the new factor and ends the others; `recovery-codes` replaces the whole set; `disable`
+  deletes the enrollment. `requiredFor()` (no `disable` offered, the guard confines an actor
+  without an enrollment: pages `302` to the settings, other calls `403`), `settings()`,
+  `allow()`, `issuer()`, `accountNameUsing()`, `bindSession()`. Runner: `factor.uri` (D155).
+  Cases two-factor-settings-actions, -enrollment-guard and -shared-lock pass.

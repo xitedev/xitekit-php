@@ -63,7 +63,10 @@ origin, which mail links use. Pass mail senders that queue.
 Two-factor (D76): bind one `TwoFactor` (over `DatabaseTwoFactorStore`, whose tables come with the
 same migrations) as a container singleton, hand it to `Login::twoFactor()`, serve its challenge
 page and submit (the submit behind `NoStore`), and put `TwoFactorGuard` after `auth` on every
-signed-in route. The cache must be shared and count atomically.
+signed-in route. The settings page (`settingsPage`) and `POST /_xk/profile/two-factor/{action}`
+(`action`) go on signed-in routes too; `requiredFor()` names the actors who must enroll, whom the
+guard confines to the settings (plus `allow()`ed paths) until they do. The cache must be shared
+and count atomically.
 
 ## Scope and non-goals
 

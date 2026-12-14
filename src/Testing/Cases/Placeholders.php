@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Testing\Cases;
 
 use stdClass;
+use Xite\Xitekit\Core\Auth\Totp;
+use Xite\Xitekit\Core\Auth\TotpSecret;
 use Xite\Xitekit\Core\Href;
 
 /**
@@ -23,6 +25,9 @@ final class Placeholders
 
     /** @var array<string, true> D151 item 2: names an `as` step captures, whose fallback is never sent. */
     private array $fromOthers = [];
+
+    /** @var array<string, ?string> D155: `/setup/secret` of the answer each setup URI was captured from */
+    private array $setupSecrets = [];
 
     public function __construct(private readonly string $caseId, stdClass $request)
     {
@@ -45,6 +50,135 @@ final class Placeholders
             throw new MalformedCase("{$this->caseId}: captured {$name} is not in vars");
         }
         $this->captured[$name] = $value;
+    }
+
+    /**
+     * D155: `$name` was captured from `/setup/otpauthUri`, with `/setup/secret` of the same
+     * answer (null when it had none); any other capture of `$name` forgets it.
+     */
+    public function keepSetup(string $name, ?string $secret, bool $isSetup): void
+    {
+        if ($isSetup) {
+            $this->setupSecrets[$name] = $secret;
+        } else {
+            unset($this->setupSecrets[$name]);
+        }
+    }
+
+    /**
+     * D155: `$step` with each body string that is exactly `TOTP` replaced by the code of the
+     * setup its `factor.uri` names, at the step `floor($unixSeconds / 30) + offset`, or why it
+     * cannot be sent. A step without `factor.uri` comes back as it is.
+     */
+    public function totp(stdClass $step, int $unixSeconds): stdClass|string
+    {
+        $id = is_string($step->id ?? null) ? $step->id : '';
+        $factor = $step->factor ?? null;
+        if (! $factor instanceof stdClass || ! is_string($factor->uri ?? null) || ($factor->type ?? null) !== 'totp') {
+            return $step;
+        }
+        $name = $factor->uri;
+        $offset = is_int($factor->offset ?? null) ? $factor->offset : 0;
+        if ($offset < -1 || $offset > 1) {
+            return "{$id}: factor.offset {$offset} is not -1 to 1 with `uri`";
+        }
+        if (! array_key_exists($name, $this->captured) || ! array_key_exists($name, $this->setupSecrets)) {
+            return "{$id}: factor.uri {$name} was never captured from /setup/otpauthUri";
+        }
+        $code = self::setupCode(self::text($this->captured[$name]), $this->setupSecrets[$name], $unixSeconds, $offset);
+        if (! is_array($code)) {
+            return "{$id}: factor.uri {$name}: {$code}";
+        }
+        $replaced = 0;
+        if (property_exists($step, 'body')) {
+            $step->body = self::replaceMarker($step->body, $code[0], $replaced);
+        }
+
+        return $replaced === 0 ? "{$id}: factor.uri {$name} but no `TOTP` value in the body" : $step;
+    }
+
+    /**
+     * The RFC 6238 code of an `otpauth://totp/` URI at `floor($unixSeconds / 30) + $offset`, with
+     * its `algorithm` and `digits`, as a one-item list; or why the URI fails (no secret, not
+     * base32, not `$answerSecret`, a period other than 30, an unknown algorithm or digits).
+     *
+     * @return array{string}|string
+     */
+    public static function setupCode(string $uri, ?string $answerSecret, int $unixSeconds, int $offset): array|string
+    {
+        if (! str_starts_with($uri, 'otpauth://totp/')) {
+            return 'is not an otpauth://totp/ URI';
+        }
+        $rest = explode('#', substr($uri, strlen('otpauth://totp/')), 2)[0];
+        $query = str_contains($rest, '?') ? explode('?', $rest, 2)[1] : '';
+        $params = [];
+        foreach (explode('&', $query) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            [$key, $value] = str_contains($pair, '=') ? explode('=', $pair, 2) : [$pair, ''];
+            // Keys are matched in lower case, so `Period=60` is never left out as unknown.
+            $key = strtolower(self::percentDecoded($key));
+            if (array_key_exists($key, $params)) {
+                return "names `{$key}` twice";
+            }
+            $params[$key] = self::percentDecoded($value);
+        }
+        $text = $params['secret'] ?? null;
+        if ($text === null) {
+            return 'names no secret';
+        }
+        if ($answerSecret !== $text) {
+            return 'its secret is not /setup/secret of its answer';
+        }
+        $secret = TotpSecret::anyLength($text);
+        if ($secret === null) {
+            return 'its secret is not base32';
+        }
+        if (isset($params['period']) && $params['period'] !== (string) Totp::PERIOD) {
+            return "period {$params['period']} is not ".Totp::PERIOD;
+        }
+        $algorithm = match ($params['algorithm'] ?? 'SHA1') {
+            'SHA1' => 'sha1',
+            'SHA256' => 'sha256',
+            'SHA512' => 'sha512',
+            default => null,
+        };
+        if ($algorithm === null) {
+            return 'algorithm '.$params['algorithm'].' is unknown';
+        }
+        $totp = Totp::make()->algorithm($algorithm);
+        $digits = $params['digits'] ?? '6';
+        if ($digits === '8') {
+            $totp = $totp->eightDigits();
+        } elseif ($digits !== '6') {
+            return "digits {$digits} is neither 6 nor 8";
+        }
+        $step = intdiv($unixSeconds, Totp::PERIOD) - ($unixSeconds < 0 && $unixSeconds % Totp::PERIOD !== 0 ? 1 : 0) + $offset;
+        if ($step < 0) {
+            return 'the step is before 1970';
+        }
+
+        return [$totp->code($secret, $step)];
+    }
+
+    private static function replaceMarker(mixed $value, string $code, int &$count): mixed
+    {
+        if ($value === 'TOTP') {
+            $count++;
+
+            return $code;
+        }
+        if (is_array($value)) {
+            return array_map(static fn (mixed $item): mixed => self::replaceMarker($item, $code, $count), $value);
+        }
+        if ($value instanceof stdClass) {
+            foreach (get_object_vars($value) as $key => $item) {
+                $value->{$key} = self::replaceMarker($item, $code, $count);
+            }
+        }
+
+        return $value;
     }
 
     /** D151: `$name` is captured by an `as` step, so its `vars` fallback is never sent. */

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use Illuminate\Container\Container;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -84,6 +86,13 @@ final readonly class CaseAuth
             if ($control !== 'two-factor-skipped') {
                 $flow = $flow->twoFactor($twoFactor);
             }
+            $settings = $auth->settings ?? null;
+            if ($settings instanceof stdClass) {
+                Route::middleware([...$signedIn, NoStore::class])->get((string) $settings->url, static fn (Request $request) => $twoFactor->settingsPage($request));
+                Route::middleware([...$signedIn, NoStore::class])->post((string) $settings->endpoint.'/{action}', static fn (Request $request, string $action) => $twoFactor->action($request, $action));
+                // Another signed-in call the guard confines (D76 item 7).
+                Route::middleware($signedIn)->get('/_xk/notifications', static fn () => new JsonResponse(['items' => []]));
+            }
             $challenge = $auth->challenge;
             Route::middleware(['web', 'guest'])->get((string) $challenge->url, static fn (Request $request) => $twoFactor->challengePage($request));
             Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at((string) $challenge->url), 'guest'])
@@ -111,7 +120,7 @@ final readonly class CaseAuth
 
     /**
      * The two-factor flow of `input.auth.challenge` (D76), on the package's tables, or null. Fault
-     * controls: `code-replay` (a store that takes any step again), `no-attempt-cap`,
+     * controls: `code-replay` (a store that takes any step again), `codes-kept`, `not-confined`, `no-attempt-cap`,
      * `no-actor-throttle`, `challenge-no-expiry`.
      */
     private function twoFactor(stdClass $auth): ?TwoFactor
@@ -125,20 +134,35 @@ final readonly class CaseAuth
             $migration->up();
         }
 
-        return self::twoFactorOf($auth, $this->control);
+        return self::twoFactorOf($this->case, $auth, $this->control);
     }
 
     /** @internal the flow of a case with `input.auth.challenge` */
-    public static function twoFactorOf(stdClass $auth, ?string $control): TwoFactor
+    public static function twoFactorOf(ResourceCase $case, stdClass $auth, ?string $control): TwoFactor
     {
+        // actor.json `twoFactorRequired`: the application's policy for that actor.
+        $required = [];
+        foreach ($case->actors as $actor) {
+            if (($actor->raw->twoFactorRequired ?? false) === true) {
+                $required[] = (string) $actor->id;
+            }
+        }
         $store = new DatabaseTwoFactorStore;
-        if ($control === 'code-replay') {
-            $store = new ReplayingTwoFactorStore($store);
+        if ($control === 'code-replay' || $control === 'codes-kept') {
+            $store = new FaultyTwoFactorStore($store, $control);
         }
         $throttle = $auth->throttle ?? null;
         $flow = TwoFactor::make($store, (string) $auth->login->url, (string) $auth->challenge->url)
             ->lifetime($control === 'challenge-no-expiry' ? 3600 : (int) ($auth->lifetimeSeconds ?? 900))
             ->maxAttempts($control === 'no-attempt-cap' ? 10 : (int) ($auth->maxAttempts ?? 5));
+        $settings = $auth->settings ?? null;
+        if ($settings instanceof stdClass) {
+            $flow = $flow->settings((string) $settings->url)->issuer('Example App');
+        }
+        // `not-confined`: an application that forgot the policy in the guard.
+        if ($control !== 'not-confined') {
+            $flow = $flow->requiredFor(static fn (Authenticatable $user): bool => in_array((string) $user->getAuthIdentifier(), $required, true));
+        }
         if ($throttle instanceof stdClass) {
             $flow = $flow->throttle($control === 'no-actor-throttle' ? 100 : (int) $throttle->maxFailures, (int) $throttle->windowSeconds);
         }
@@ -312,7 +336,7 @@ final readonly class CaseAuth
         if ($auth instanceof stdClass && ($auth->challenge ?? null) instanceof stdClass && $twoFactor instanceof stdClass) {
             $user = CaseAccount::query()->findOrFail($actor->id);
             $codes = is_array($twoFactor->recoveryCodes ?? null) ? array_values(array_filter($twoFactor->recoveryCodes, is_string(...))) : [];
-            self::twoFactorOf($auth, $control)->enrollExisting($user, (string) $twoFactor->secret, $codes);
+            self::twoFactorOf($case, $auth, $control)->enrollExisting($user, (string) $twoFactor->secret, $codes);
         }
     }
 }
