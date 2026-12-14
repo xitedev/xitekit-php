@@ -14,10 +14,10 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies'];
 
     /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['pageTitle', 'setCookies', 'rememberDevice'];
+    private const array LATER = ['pageTitle', 'rememberDevice'];
 
     private function __construct() {}
 
@@ -59,6 +59,15 @@ final class Steps
         $redirectGet = $want === 302 && ($step->method ?? 'GET') === 'GET' && $status === 303;
         if ($status !== $want && ! $redirectGet) {
             return ["{$id}: status {$status}, expected {$want}: ".mb_substr($answer->body, 0, 300)];
+        }
+        // D135: every `Set-Cookie` line of the answer, at the step's case time.
+        if (property_exists($expected, 'setCookies')) {
+            if ($expected->setCookies !== 'strict') {
+                throw new MalformedCase("{$id}: the runner knows `setCookies: \"strict\"` only");
+            }
+            foreach (Cookies::strictProblems($answer->header('Set-Cookie'), Carbon::now()->getTimestamp()) as $problem) {
+                $problems[] = "{$id}: setCookies: {$problem}";
+            }
         }
         if (is_string($expected->location ?? null)) {
             $found = $answer->header('Location')[0] ?? null;
@@ -209,7 +218,7 @@ final class Steps
         if ($method !== 'OPTIONS' && ! $foreignPost && ! $plainVisit && ! $ranged) {
             throw new MalformedCase("{$id}: `statusIn` goes on OPTIONS steps, foreign-origin POSTs, plain Inertia visits and served ranges");
         }
-        foreach (['status', 'body', 'bodyFile', 'schema', 'has', 'capture', 'location', 'file', 'document', 'bodyValues', 'pageTitle'] as $other) {
+        foreach (['status', 'body', 'bodyFile', 'schema', 'has', 'capture', 'location', 'file', 'document', 'bodyValues', 'pageTitle', 'setCookies'] as $other) {
             if ($ranged && $other === 'file') {
                 continue;
             }

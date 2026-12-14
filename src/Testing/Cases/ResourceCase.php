@@ -10,8 +10,9 @@ use JsonException;
 use stdClass;
 
 /**
- * A loaded resource case (every subject but `auth`): its files as decoded JSON (objects as
- * `stdClass`) and its actors. Load it after {@see CaseFiles::assertValid()}.
+ * A loaded case: its files as decoded JSON (objects as `stdClass`) and its actors. Load it after
+ * {@see CaseFiles::assertValid()}: a resource case (every subject but `auth`) with
+ * {@see self::load()}, an `auth` case with {@see self::loadAuth()}.
  */
 final readonly class ResourceCase
 {
@@ -31,12 +32,35 @@ final readonly class ResourceCase
 
     public static function load(string $dir): self
     {
+        $case = self::read($dir);
+        if ($case->isAuth()) {
+            throw new MalformedCase("{$case->id}: an auth case is not a resource case");
+        }
+
+        return $case;
+    }
+
+    public static function loadAuth(string $dir): self
+    {
+        $case = self::read($dir);
+        if (! $case->isAuth()) {
+            throw new MalformedCase("{$case->id}: not an auth case");
+        }
+
+        return $case;
+    }
+
+    /** Whether the case's subject is `auth`. */
+    public function isAuth(): bool
+    {
+        return ($this->case->subject ?? null) === 'auth';
+    }
+
+    private static function read(string $dir): self
+    {
         $dir = rtrim($dir, '/');
         $case = self::object($dir, 'case.json');
         $id = is_string($case->id ?? null) ? $case->id : basename($dir);
-        if (($case->subject ?? null) === 'auth') {
-            throw new MalformedCase("{$id}: an auth case is not a resource case");
-        }
         $request = self::object($dir, 'request.json');
         $steps = is_array($request->steps ?? null) ? array_values(array_filter($request->steps, static fn (mixed $step): bool => $step instanceof stdClass)) : [];
         $actors = [];
