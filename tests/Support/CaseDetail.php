@@ -33,7 +33,9 @@ use Xite\Xitekit\Laravel\ActivityPaging;
 use Xite\Xitekit\Laravel\Answers;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\CursorLifetime;
+use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\SignedMedia;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
@@ -443,7 +445,7 @@ final readonly class CaseDetail
             }
             $built = match ($block->type) {
                 'fields' => ($items = $this->items($actor, $record, $block->fields)) === [] ? null : FieldsBlock::make((string) $block->id)->title((string) $block->title)->item(...$items),
-                'media' => $this->mediaBlock($actor, $block, $id),
+                'media' => $this->mediaBlock($actor, $block, $id, $request),
                 'component' => ComponentBlock::make((string) $block->id, (string) $block->component)->title((string) $block->title)->props($this->props($actor, $record, $block->props)),
                 default => throw new LogicException("the workbench builds no `{$block->type}` detail block"),
             };
@@ -469,7 +471,14 @@ final readonly class CaseDetail
             }
         }
 
-        return Pages::render(Page::detail($detail->authorize($actor->abilities)))->toResponse($request);
+        $page = Pages::render(Page::detail($detail->authorize($actor->abilities)))->toResponse($request);
+
+        // D211: a page of a signed media case is exactly `no-store` (control `signed-cacheable`: stored privately).
+        if (! isset($this->case->input->media->signed)) {
+            return $page;
+        }
+
+        return $this->control === 'signed-cacheable' ? ExactHeaderBag::cacheControl($page, 'private, max-age=600') : SignedMedia::answer($page);
     }
 
     /** A bare refusal (D157), or the framework's `{message}` under `refusal-with-body`. */
@@ -487,16 +496,22 @@ final readonly class CaseDetail
         return array_values(array_filter(array_map(fn (string $name): ?DetailItem => $this->item($actor, $record, $name), $names)));
     }
 
-    /** The record's own files, to an actor holding `media.see`; absent when there are none. */
-    private function mediaBlock(CaseActor $actor, stdClass $block, int $id): ?MediaBlock
+    /**
+     * The record's own files, to an actor holding the block's `see` and `media.see`; absent when there are none. In a
+     * signed case each URL is signed for this actor and login session (D211; control
+     * `blocks-unsigned` sends the endpoint URL with a dead `?expires=0`).
+     */
+    private function mediaBlock(CaseActor $actor, stdClass $block, int $id, Request $request): ?MediaBlock
     {
         $media = $this->case->input->media;
         if ($this->control !== 'blocks-unfiltered' && ! $this->can($actor, $media->see ?? null)) {
             return null;
         }
+        $signer = isset($media->signed) && $this->control !== 'blocks-unsigned' ? CaseMedia::signer($media) : null;
         $items = [];
         foreach (DB::connection(CaseApp::CONNECTION)->table((string) $media->table)->where((string) $media->foreignKey, $id)->orderBy('id')->get() as $file) {
-            $items[] = Media::of((int) $file->id, str_replace('{id}', (string) $file->id, (string) $media->url), name: (string) $file->name, mime: (string) $file->mime);
+            $path = str_replace('{id}', (string) $file->id, (string) $media->url);
+            $items[] = Media::of((int) $file->id, $signer?->url($request, $path) ?? (isset($media->signed) ? $path.'?expires=0' : $path), name: (string) $file->name, mime: (string) $file->mime);
         }
 
         return $items === [] ? null : MediaBlock::make((string) $block->id)->title((string) $block->title)->item(...$items);
