@@ -336,6 +336,14 @@ README.
   dropped media (their files removed only after the transaction commits), attaches consumed
   uploads with the type the upload call detected and stores the sent order; a late library
   refusal or a value over the collection's count answers `422` under the item.
+- Spatie bridges part d3 (XIT-539), each library suggested, not required:
+  `Laravel\Spatie\PermissionSet` (`spatie/laravel-permission`: what a subject holds in the
+  current team and guard, read once; wildcards through the library's matcher, failing closed on
+  malformed names; `viaGate()` for `Gate::before`; `allowAll()`, `none()`),
+  `Laravel\Spatie\TagsField` with `TagScope` (`spatie/laravel-tags`: one namespace in one
+  locale; suggestions none by default; D60 cleaning and a `422` before anything is written;
+  tags the field does not show stay attached) and `Laravel\Spatie\Translatable`
+  (`spatie/laravel-translatable`: D71 values without fallback; empty locales forgotten first).
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload
