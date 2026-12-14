@@ -23,6 +23,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Login;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\PasswordChange;
 use Xite\Xitekit\Laravel\PasswordReset;
 use Xite\Xitekit\Laravel\SignUps;
 use Xite\Xitekit\Testing\Cases\CaseActor;
@@ -74,9 +75,45 @@ final readonly class CaseAuth
                 // `no-login-throttle`: an application that forgot the limit.
                 return ($control === 'no-login-throttle' ? $flow->limit(1000, 1) : $flow)->attempt($request, $home);
             });
-        Route::middleware(['web', 'auth'])->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
+        Route::middleware(['web', 'auth', 'auth.session'])->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
         $this->resets($auth, $lifted);
+        $this->passwordChange($auth);
         Route::getRoutes()->refreshNameLookups();
+    }
+
+    /** `profile.password` (D236) when the case lists it. */
+    private function passwordChange(stdClass $auth): void
+    {
+        $password = $auth->password ?? null;
+        if (! $password instanceof stdClass) {
+            return;
+        }
+        $url = (string) $password->url;
+        $control = $this->control;
+        $signedIn = ['web', 'auth', 'auth.session'];
+        Route::middleware($signedIn)->get($url, static fn () => Pages::render(Page::form(AuthForms::profilePassword())));
+        Route::middleware([...$signedIn, FormValues::class, PageForm::at($url, 'current_password')])
+            ->post((string) $password->endpoint, static function (Request $request) use ($url, $control) {
+                // `password-no-current-check`: an application that takes any current password.
+                if ($control === 'password-no-current-check') {
+                    $user = $request->user();
+                    assert($user instanceof CaseAccount);
+                    $user->forceFill(['password_hash' => Hash::make($request->string('password')->value())])->save();
+
+                    return redirect($url, 303);
+                }
+                // `password-keeps-old`: an application that answers the change but stores nothing.
+                if ($control === 'password-keeps-old') {
+                    return redirect($url, 303);
+                }
+                $answer = PasswordChange::make()->update($request, $url);
+                // `password-keeps-history`: an application that keeps the old credentials' history.
+                if ($control === 'password-keeps-history') {
+                    $request->session()->forget('inertia.clear_history');
+                }
+
+                return $answer;
+            });
     }
 
     /** `auth.forgot`, `auth.reset`, the link page and `auth.register` when the case lists them. */

@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle', 'account-enumeration', 'sign-up-link']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -35,6 +35,9 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'a sign-up answer showing the link' => ['link-echo', 'sign-up-link', 'the answer carries the mailed link linkA1'],
     'a reset link mailed to a pending sign-up' => ['reset-for-pending', 'sign-up-link', 'member: forgot-pending: effects.mail: the fake recorded'],
     'a pending email told apart on reset' => ['pending-reset-told', 'sign-up-link', 'member: finish-reset-unknown: answers'],
+    'a password change without the current password' => ['password-no-current-check', 'password-change', 'member: after-wrong-current: /props/errors/current_password is missing'],
+    'a password change that stores nothing' => ['password-keeps-old', 'password-change', 'member: login-old-password: status 200, expected 422'],
+    'a password change that keeps the history' => ['password-keeps-history', 'password-change', 'member: after-change: /clearHistory'],
     'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 

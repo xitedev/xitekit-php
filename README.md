@@ -51,6 +51,15 @@ does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 | `workbench/` | The test application (orchestra/testbench) |
 | `spec/` | The vendored spec (not in the Composer package) |
 
+## Auth flows
+
+`Login`, `PasswordReset`, `SignUps` and `PasswordChange` in `src/Laravel` serve the auth presets
+behind `FormValues` and `PageForm::at(...)`. Put Laravel's `auth.session` (`AuthenticateSession`)
+on every signed-in route group: a password change or reset ends the actor's other sessions
+through it, and `PasswordChange` refuses to run on a route without it. Publish the sign-up table
+with `php artisan vendor:publish --tag=xitekit-migrations`; set `app.url` to the application's
+origin, which mail links use. Pass mail senders that queue.
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

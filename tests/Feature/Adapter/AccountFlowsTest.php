@@ -65,7 +65,7 @@ beforeEach(function (): void {
     $resets = PasswordReset::make()->signUps($signUps)->limit(2, 60);
     $page = fn () => Pages::render(Page::dashboard(Dashboard::make('page')->authorize([])));
     Route::middleware(['web', 'guest'])->get('/login', $page)->name('login');
-    Route::middleware(['web', 'auth'])->get('/dashboard', $page);
+    Route::middleware(['web', 'auth', 'auth.session'])->get('/dashboard', $page);
     Route::middleware(['web', 'guest'])->get('/reset-password/{token}', fn (Request $request, string $token) => PasswordReset::linkPage($request, $token));
     Route::middleware(['web', FormValues::class, PageForm::at('/forgot-password'), 'guest'])
         ->post('/_xk/auth/forgot-password', fn (Request $request) => $resets->forgot($request, $send('reset')));
@@ -221,4 +221,18 @@ it('keeps a flashed toast past requests that render no page', function (): void 
     $this->get('/ping');
     expect($this->get('/login', ['X-Inertia' => 'true'])->json('props.xk.notify.0.message'))->toBe('Saved.')
         ->and($this->get('/login', ['X-Inertia' => 'true'])->json('props.xk.notify'))->toBeEmpty();
+});
+
+it('ends a signed-in session of the account once a reset changes its password', function () use ($json, $reset, $tokenOf): void {
+    config(['session.driver' => 'array']);
+    Auth::login(User::query()->findOrFail(3));
+    $signedIn = session()->all();
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    Auth::logout();
+    Auth::forgetGuards();
+    $this->flushSession();
+    $this->post('/_xk/auth/forgot-password', ['values' => ['email' => 'member@example.test']], $json);
+    $this->post('/_xk/auth/reset-password', $reset('member@example.test', $tokenOf($this->mails[0][2]), 'Fresh-Pass-6390'), $json)->assertOk();
+    Auth::forgetGuards();
+    $this->flushSession()->withSession($signedIn)->get('/dashboard', ['X-Inertia' => 'true'])->assertRedirect('/login');
 });

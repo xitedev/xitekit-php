@@ -202,10 +202,11 @@ final class Login
         return Answers::signedOut($to);
     }
 
-    private static function sessionGuard(?string $name): SessionGuard
+    /** @internal the session guard `$name` (the default guard when null) */
+    public static function sessionGuard(?string $name): SessionGuard
     {
         $guard = Auth::guard($name);
 
-        return $guard instanceof SessionGuard ? $guard : throw new LogicException('Login needs a session guard');
+        return $guard instanceof SessionGuard ? $guard : throw new LogicException('xitekit: the auth flows need a session guard');
     }
 }
