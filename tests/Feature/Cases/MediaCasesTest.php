@@ -116,3 +116,21 @@ it('breaks a signed media case with an unusable tamper', function (mixed $mode, 
     'an unknown mode' => ['shuffle', '{{png}}'],
     'a url that is no one placeholder' => ['values', '/media/{{png}}'],
 ]);
+
+it('passes the signed media redirect case (D143)', function (): void {
+    expect(ResourceCases::problems(new CaseApp, mediaCase('signed-media-redirect')))->toBe([]);
+});
+
+it('catches a signed media redirect fault', function (string $control, string $problem): void {
+    expect(implode("\n", ResourceCases::problems(new CaseApp($control), mediaCase('signed-media-redirect'))))->toContain($problem);
+})->with([
+    'a temporary URL outliving the signed one' => ['redirect-long-life', 'manager: signed-late: Location expires'],
+    'another file' => ['redirect-other-file', 'manager: signed-png: Location path "/item_media/2/photo.png"'],
+    'no signed disposition' => ['redirect-no-disposition', 'manager: signed-svg: Location response-content-disposition []'],
+    'the storage handed the grant' => ['redirect-grant-to-storage', 'manager: signed-png: status 404, expected 302'],
+    'a cacheable redirect' => ['redirect-cacheable', 'manager: signed-png: header Cache-Control "no-store, private", expected "no-store"'],
+    'the grant forwarded in the Location' => ['redirect-forwards-grant', 'of the request\'s query'],
+    'a refusal redirected' => ['redirect-refusals', 'manager: signed-moved: status 302, expected 404'],
+    'a range streamed by the app' => ['signed-range-served-locally', 'manager: range-png: status 206, expected 302'],
+    'the signature never checked' => ['signed-unchecked', 'manager: range-truncate: status 302, expected 404'],
+]);

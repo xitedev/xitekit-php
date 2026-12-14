@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Testing\Cases;
 
+use Illuminate\Support\Carbon;
 use JsonException;
 use stdClass;
 use Xite\Xitekit\Core\Http\Csp;
@@ -13,10 +14,10 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation'];
 
     /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['pageTitle', 'setCookies', 'rememberDevice', 'temporaryLocation'];
+    private const array LATER = ['pageTitle', 'setCookies', 'rememberDevice'];
 
     private function __construct() {}
 
@@ -64,6 +65,21 @@ final class Steps
             $path = $found === null ? null : self::sameOriginPath($backend->origin(), $found);
             if ($path !== $expected->location) {
                 $problems[] = sprintf('%s: location %s, expected %s', $id, JsonValue::show($found), $expected->location);
+            }
+        }
+        // D143: a signed media redirect goes to a short-lived storage URL, not followed.
+        if (property_exists($expected, 'temporaryLocation')) {
+            if ($want !== 302 || ! in_array($step->method ?? 'GET', ['GET', 'HEAD'], true) || property_exists($expected, 'location')) {
+                throw new MalformedCase("{$id}: `temporaryLocation` goes on a GET or HEAD step expecting 302, without `location`");
+            }
+            if ($status !== 302) {
+                $problems[] = "{$id}: status {$status}, expected 302";
+            }
+            $url = is_string($step->url ?? null) ? $step->url : '';
+            $problems = [...$problems, ...TemporaryLocation::problems($id, $expected->temporaryLocation, $answer->header('Location')[0] ?? null, $url, Carbon::now()->getTimestamp())];
+            // D143 item 3: the `302` has no body.
+            if ($answer->body !== '') {
+                $problems[] = "{$id}: the 302 to the storage has a body";
             }
         }
         $problems = [...$problems, ...self::headerProblems($id, $expected, $answer)];

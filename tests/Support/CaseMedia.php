@@ -8,11 +8,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Media;
+use Xite\Xitekit\Laravel\MediaRedirect;
 use Xite\Xitekit\Laravel\SignedMedia;
+use Xite\Xitekit\Laravel\Tables;
+use Xite\Xitekit\Laravel\TemporaryOverrides;
 use Xite\Xitekit\Laravel\VerifiedMedia;
 use Xite\Xitekit\Testing\Cases\Multipart;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -38,7 +42,10 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * scope and ability checks. Controls: `signed-unchecked`, `signed-long-life` (served up to 20
  * minutes), `signed-referrer`, `signed-json-refusal`, `signed-range-skips-checks`,
  * `signed-range-past-end-before-verify`, `signed-shaped-before-verify` (a suffix or open-ended
- * range served first); `signed-cacheable` and `media-see-alone` live in {@see CaseForms}.
+ * range served first); `signed-cacheable` and `media-see-alone` live in {@see CaseForms}. In
+ * redirect mode (`media.signed.redirect`, D143) a verified URL goes through {@see MediaRedirect}
+ * to the fake storage; controls `redirect-*` (see {@see storageUrl}, {@see redirectFault}),
+ * `redirect-refusals` and `signed-range-served-locally`.
  */
 final readonly class CaseMedia
 {
@@ -96,6 +103,10 @@ final readonly class CaseMedia
             if ($this->control === 'media-json-refusal' && $row === null) {
                 abort(404);
             }
+            // Control: a refusal that still goes to the storage (D143 item 6).
+            if ($this->control === 'redirect-refusals' && $row !== null && ($spec->signed->redirect ?? null) instanceof stdClass) {
+                return new Response('', 302, ['Location' => $this->storageUrl($spec->signed->redirect, $row, Date::now()->getTimestamp() + 30, new TemporaryOverrides(null, (string) $row->mime), $request)]);
+            }
             $refusal = Media::notFound();
             if ($this->control === 'refusal-differs' && $row !== null) {
                 $refusal->headers->set('X-Media-Owner', 'other');
@@ -109,6 +120,20 @@ final readonly class CaseMedia
         assert($row instanceof stdClass);
         if ($range !== null && $this->pastEnd($range, $row) && str_starts_with((string) $this->control, 'range-past-end') && $this->control !== 'range-past-end-part') {
             return $this->unsatisfiable($row);
+        }
+        $redirect = $spec->signed->redirect ?? null;
+        if ($verified !== null && $redirect instanceof stdClass && ! ($this->control === 'signed-range-served-locally' && $range !== null)) {
+            $maxSeconds = is_int($redirect->maxSeconds ?? null) ? $redirect->maxSeconds : 1;
+            try {
+                $moved = MediaRedirect::seconds($maxSeconds)->answer($request, $verified, (string) $row->mime, (string) $row->name,
+                    fn (int $expires, TemporaryOverrides $overrides): string => $this->storageUrl($redirect, $row, $expires, $overrides, $request));
+            } catch (RuntimeException) {
+                // After the access decision every failure is the same refusal (D143 item 6).
+                return Media::notFound();
+            }
+            if ($moved !== null) {
+                return $this->redirectFault($moved, $request);
+            }
         }
         $answer = $verified !== null
             ? SignedMedia::file($this->served($request), $verified, self::bytes($row), (string) $row->mime, (string) $row->name)
@@ -128,6 +153,45 @@ final readonly class CaseMedia
         $minutes = $media->signed->ttlMinutes ?? null;
 
         return SignedMedia::minutes(is_int($minutes) ? $minutes : 1);
+    }
+
+    /**
+     * The fake storage's presigned `GET` of a media row: `{origin}/{table}/{id}/{name}` with the
+     * expiry, the overrides and a fixed signature, as an S3 presigned URL is shaped. Controls:
+     * `redirect-long-life` (a minute from now whatever the signed URL has left),
+     * `redirect-other-file`, `redirect-no-disposition`, `redirect-grant-to-storage` (the request's
+     * query forwarded, which the library refuses).
+     */
+    private function storageUrl(stdClass $redirect, stdClass $row, int $expires, TemporaryOverrides $overrides, Request $request): string
+    {
+        $text = static fn (string $key): string => is_string($redirect->{$key} ?? null) ? $redirect->{$key} : '';
+        if ($this->control === 'redirect-long-life') {
+            $expires = Date::now()->getTimestamp() + 60;
+        }
+        $id = (int) $row->id + ($this->control === 'redirect-other-file' ? 1 : 0);
+        $url = sprintf('%s/%s/%d/%s?%s=%d', $text('origin'), (string) $this->spec()->table, $id, rawurlencode((string) $row->name), rawurlencode($text('expiresParam')), $expires);
+        if ($overrides->contentDisposition !== null && $this->control !== 'redirect-no-disposition') {
+            $url .= '&'.rawurlencode($text('dispositionParam')).'='.rawurlencode($overrides->contentDisposition);
+        }
+        $url .= '&response-content-type='.rawurlencode($overrides->contentType).'&response-cache-control='.rawurlencode($overrides->cacheControl).'&signature=fake';
+        if ($this->control === 'redirect-grant-to-storage' && Tables::raw($request) !== '') {
+            $url .= '&'.Tables::raw($request);
+        }
+
+        return $url;
+    }
+
+    /** `redirect-cacheable` drops the `no-store`; `redirect-forwards-grant` appends the request's query to the `Location`. */
+    private function redirectFault(Response $moved, Request $request): Response
+    {
+        if ($this->control === 'redirect-cacheable') {
+            $moved->headers->remove('Cache-Control');
+        }
+        if ($this->control === 'redirect-forwards-grant') {
+            $moved->headers->set('Location', $moved->headers->get('Location').'&'.Tables::raw($request));
+        }
+
+        return $moved;
     }
 
     /** The range controls that answer a signed URL before it is verified (D217, D221). */
