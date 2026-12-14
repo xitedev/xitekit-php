@@ -31,6 +31,7 @@ use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Notifications\ToastType;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Laravel\Events\PasswordChanged;
 
 /**
  * The `auth.forgot` and `auth.reset` submits and the link page (D106, D158, D187), on
@@ -218,6 +219,7 @@ final class PasswordReset
         $broker->deleteToken($user);
         self::store($user, $password);
         event(new PasswordResetEvent($user));
+        event(new PasswordChanged($user, true));
 
         return self::DONE;
     }

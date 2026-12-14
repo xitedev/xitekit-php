@@ -377,3 +377,11 @@ README.
   whole, visits by component, url, errors, schema, head and toasts, cookie names, the preset's
   message), D158 mail (`AuthBackend::sentMail()`: recipients and purposes per step, links on
   the origin, no answer echoing a link or a link page's token) and auth `jarFrom` (D135).
+- Auth flows part c (XIT-540): `Laravel\PasswordChange` for the `profile.password` submit
+  (D135, D236): a wrong current password is a `422` under `current_password`, attempts limited
+  per actor; a change stores the new hash and remember token, keeps the actor signed in on a new
+  session id and CSRF token (the `Login` event ends the old login session's tokens and handles),
+  clears the browser history, renews this browser's remember-me cookie only when it held a live
+  one, and ends the actor's other sessions on routes that carry Laravel's `AuthenticateSession`
+  (`auth.session`), as a reset does; the submit refuses to run on a route without it. Both fire
+  `Laravel\Events\PasswordChanged`. Case password-change passes.
