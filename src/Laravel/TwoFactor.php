@@ -7,7 +7,9 @@ namespace Xite\Xitekit\Laravel;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -15,11 +17,14 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie as CookieJar;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use InvalidArgumentException;
 use LogicException;
+use RuntimeException;
 use SensitiveParameter;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
@@ -28,8 +33,13 @@ use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Auth\RecoveryCodes;
 use Xite\Xitekit\Core\Auth\Totp;
 use Xite\Xitekit\Core\Auth\TotpSecret;
+use Xite\Xitekit\Core\Auth\TwoFactorAction;
+use Xite\Xitekit\Core\Auth\TwoFactorResponse;
+use Xite\Xitekit\Core\Auth\TwoFactorState;
+use Xite\Xitekit\Core\Auth\TwoFactorStatus;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\Events\TwoFactorChange;
 use Xite\Xitekit\Laravel\Events\TwoFactorChanged;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
@@ -46,6 +56,10 @@ use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
  * Route::middleware(['web', 'guest'])->get('/two-factor-challenge', fn (Request $r) => $twoFactor->challengePage($r));
  * Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at('/two-factor-challenge'), 'guest'])
  *     ->post(AuthForms::TWO_FACTOR, fn (Request $r) => $twoFactor->challenge($r));
+ * Route::middleware(['web', NoStore::class, 'auth', 'auth.session', TwoFactorGuard::class])->group(function () use ($twoFactor) {
+ *     Route::get('/profile/two-factor', fn (Request $r) => $twoFactor->settingsPage($r));
+ *     Route::post(AuthForms::PROFILE_TWO_FACTOR.'/{action}', fn (Request $r, string $action) => $twoFactor->action($r, $action));
+ * });
  * ```
  *
  * A correct password of an enrolled actor signs nothing in: the session id changes and a
@@ -59,7 +73,10 @@ use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
  * opens a challenge. A remember-me sign-in passes only with the companion cookie the challenge
  * issued ({@see self::guard()}).
  *
- * The cache must be shared by every server and count atomically (redis, memcached, database).
+ * The settings actions live under {@see AuthForms::PROFILE_TWO_FACTOR}, which the guard lets a
+ * confined actor reach; mount them there. The cache must be shared by every server, count
+ * atomically and keep its keys (redis, memcached, database): the epoch that ends an actor's other
+ * sessions on a change of the factor lives there.
  */
 final class TwoFactor
 {
@@ -72,12 +89,34 @@ final class TwoFactor
     /** The challenge ended (expired, its attempts spent, the credentials changed). */
     public const string CHALLENGE_EXPIRED = 'Your sign-in has expired. Please sign in again.';
 
+    /** A wrong current password on a settings action, under `current_password`. */
+    public const string PASSWORD_INVALID = 'The password is incorrect.';
+
+    /** A confirm without a live setup of this session and sign-in. */
+    public const string SETUP_EXPIRED = 'Start the setup again.';
+
+    /** How many recovery codes a new set has. */
+    public const int RECOVERY_CODES = 10;
+
     /** @internal the session key of the credentials version a signed-in session passed */
     public const string SESSION_VERSION = '_xk_2fa.version';
 
     private const string SESSION_CHALLENGE = '_xk_2fa.challenge';
 
     private const string SESSION_DEAD = '_xk_2fa.dead';
+
+    private const string SESSION_SETUP = '_xk_2fa.setup';
+
+    private const array ACTIONS = ['enable', 'confirm', 'recovery-codes', 'disable'];
+
+    /** Re-authentications a minute per actor on the settings actions. */
+    private const int REAUTH_PER_MINUTE = 5;
+
+    /** How long an actor's sign-in mark lives without a sign-in renewing it (D155). */
+    private const int SIGNED_IN_MARK_SECONDS = 400 * 24 * 60 * 60;
+
+    /** 32 letters and digits without `l`, `o`, `0` and `1`: 5 bits a character, unbiased from a byte. */
+    private const string RECOVERY_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 
     private const int LOCKOUT_MAX_SECONDS = 4 * 60 * 60;
 
@@ -96,6 +135,19 @@ final class TwoFactor
 
     /** @var (Closure(Authenticatable): bool)|null */
     private ?Closure $active = null;
+
+    /** @var (Closure(Authenticatable): bool)|null */
+    private ?Closure $required = null;
+
+    private string $settingsPage = '/profile/two-factor';
+
+    /** @var list<string> */
+    private array $allowed = [];
+
+    private ?string $issuer = null;
+
+    /** @var (Closure(Authenticatable): string)|null */
+    private ?Closure $accountName = null;
 
     private function __construct(
         private readonly TwoFactorStore $store,
@@ -132,6 +184,74 @@ final class TwoFactor
     {
         $copy = clone $this;
         $copy->active = $active;
+
+        return $copy;
+    }
+
+    /**
+     * The policy that makes an actor use two-factor (a role, a tenant setting): the guard
+     * confines such an actor without an enrollment to the settings, and `disable` is not offered.
+     * No one by default.
+     *
+     * @param  Closure(Authenticatable): bool  $required
+     */
+    public function requiredFor(Closure $required): self
+    {
+        $copy = clone $this;
+        $copy->required = $required;
+
+        return $copy;
+    }
+
+    /** The settings page (`/profile/two-factor` by default) a confined page visit goes to. */
+    public function settings(string $page): self
+    {
+        Check::localHref($page);
+        $copy = clone $this;
+        $copy->settingsPage = $page;
+
+        return $copy;
+    }
+
+    /**
+     * More paths a confined actor may reach besides the settings page and the settings endpoint
+     * (a sign-out, a help page): each path and everything under it.
+     */
+    public function allow(string ...$paths): self
+    {
+        foreach ($paths as $path) {
+            Check::localHref($path);
+            if (rtrim($path, '/') === '' || str_contains($path, '?') || str_contains($path, '#')) {
+                throw new InvalidArgumentException('TwoFactor::allow: a path below the root, without a query or fragment');
+            }
+        }
+        $copy = clone $this;
+        $copy->allowed = [...$this->allowed, ...array_values($paths)];
+
+        return $copy;
+    }
+
+    /** The issuer of the key URI (the authenticator's label): `app.name` by default. */
+    public function issuer(string $issuer): self
+    {
+        if (trim($issuer) === '') {
+            throw new InvalidArgumentException('TwoFactor::issuer: an issuer is not empty');
+        }
+        $copy = clone $this;
+        $copy->issuer = $issuer;
+
+        return $copy;
+    }
+
+    /**
+     * The account the key URI names: the password-reset email by default, else the identifier.
+     *
+     * @param  Closure(Authenticatable): string  $name
+     */
+    public function accountNameUsing(Closure $name): self
+    {
+        $copy = clone $this;
+        $copy->accountName = $name;
 
         return $copy;
     }
@@ -356,6 +476,443 @@ final class TwoFactor
     }
 
     /**
+     * Bind this signed-in session to the actor's current second factor without a challenge, for
+     * a sign-in that proved the factor another way (an application's own flow, a test harness).
+     * Never call it for a session that only proved the password: {@see self::guard()} lets it
+     * pass as if it took the challenge.
+     */
+    public function bindSession(Request $request, Authenticatable $user): void
+    {
+        $request->session()->put(self::SESSION_VERSION, $this->version(self::appKey(), $user, $this->store->enrollment($user)));
+    }
+
+    /**
+     * The `profile.twofactor` settings page of the signed-in actor (D76 item 3), `no-store`: the
+     * state and the actions the policy offers now. An actor without a password re-authenticates
+     * with a code, so has nothing to offer while two-factor is off.
+     *
+     * @throws AuthenticationException for a guest
+     */
+    public function settingsPage(Request $request): Response
+    {
+        $user = $this->signedIn();
+        $state = $this->state($user);
+        // A disabled form keeps the password input, even with nothing to offer (D76).
+        $form = self::hasPassword($user) || $state->status === TwoFactorStatus::Disabled
+            ? AuthForms::profileTwoFactor($state) : AuthForms::profileTwoFactorWithCode($state);
+
+        return self::noStore(Pages::render(Page::form($form), $request)->toResponse($request));
+    }
+
+    /**
+     * `POST /_xk/profile/two-factor/{action}` of the `profile.twofactor` form (D76 item 3, D155,
+     * D191): `enable`, `confirm`, `recovery-codes` or `disable`, plain JSON only, on a signed-in
+     * route behind {@see Http\Middleware\TwoFactorGuard}. Every answer is `no-store`.
+     *
+     * - `400` with `X-Inertia` or without `X-Xitekit: 1`; `404` for another action; `401` for a
+     *   guest; `403` for an action the state and the policy do not offer now.
+     * - `422` under `current_password` (a code under `code` for an actor without a password)
+     *   when the re-authentication fails, 5 a minute per actor, then `429` with `Retry-After`.
+     * - `enable` → `{setup}`: a pending setup bound to the actor, this session and the actor's
+     *   latest sign-in, for `lifetime` seconds and `maxAttempts` confirm codes. A new `enable`
+     *   replaces it; the actor's next sign-in ends it in every session.
+     * - `confirm` `{code}` → `{recoveryCodes}`: two-factor on, remembered devices forgotten,
+     *   this session bound to the new factor and the actor's other sessions ended. `409` without
+     *   a live setup; `422` under `code` for a wrong code, counted toward the actor's lock; `429`
+     *   while the actor is locked.
+     * - `recovery-codes` → `{recoveryCodes}`: a new set replaces every old code.
+     * - `disable` → `{status: "disabled"}`: the enrollment and its devices are deleted.
+     */
+    public function action(Request $request, string $action): Response
+    {
+        return self::noStore($this->acted($request, $action));
+    }
+
+    private function acted(Request $request, string $action): Response
+    {
+        if ($request->hasHeader('X-Inertia') || trim((string) $request->header('X-Xitekit')) !== '1') {
+            return self::refusal(400, 'Bad Request');
+        }
+        if (! in_array($action, self::ACTIONS, true)) {
+            return self::refusal(404, 'Not Found');
+        }
+        $user = Login::sessionGuard($this->guard)->user();
+        if ($user === null) {
+            return self::refusal(401, 'Unauthenticated.');
+        }
+        $state = $this->state($user);
+        $offered = match ($action) {
+            'enable' => $state->offers(TwoFactorAction::Enable),
+            'confirm' => $state->status === TwoFactorStatus::Disabled && self::hasPassword($user),
+            'recovery-codes' => $state->offers(TwoFactorAction::Regenerate),
+            default => $state->offers(TwoFactorAction::Disable),
+        };
+        if (! $offered) {
+            return self::refusal(403, 'This action is unauthorized.');
+        }
+        $values = self::values($request);
+        try {
+            $answer = match ($action) {
+                'enable' => $this->enable($request, $user, $values),
+                'confirm' => $this->confirm($request, $user, $values),
+                'recovery-codes' => $this->regenerate($user, $values),
+                default => $this->disable($request, $user, $values),
+            };
+        } catch (ValidationException $refused) {
+            $errors = $refused->errors();
+            $field = (string) array_key_first($errors);
+            $first = $errors[$field] ?? [];
+            $message = is_array($first) && is_string($first[0] ?? null) ? $first[0] : self::CODE_INVALID;
+            $answer = new JsonResponse(ValidationError::of($field, $message)->message($message), 422);
+        } catch (TooManyRequestsHttpException $refused) {
+            $answer = new JsonResponse(['message' => PageFormAnswers::THROTTLE_BODY], 429);
+            $retry = $refused->getHeaders()['Retry-After'] ?? 1;
+            $answer->headers->set('Retry-After', (string) max(1, is_numeric($retry) ? (int) $retry : 1));
+        }
+
+        return $answer;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function enable(Request $request, Authenticatable $user, #[SensitiveParameter] array $values): Response
+    {
+        $this->reauthenticate($user, $values);
+        $secret = TotpSecret::generate();
+        $answer = TwoFactorResponse::setup($secret->base32(), Totp::make()->otpauthUri($secret, $this->issuerName(), $this->account($user)));
+        $session = $request->session();
+        $old = $session->get(self::SESSION_SETUP);
+        if (is_string($old) && preg_match('/^[0-9a-f]{64}$/D', $old) === 1) {
+            Cache::forget(self::setupKey($old));
+            Cache::forget(self::setupKey($old).':tries');
+        }
+        $id = bin2hex(random_bytes(32));
+        Cache::put(self::setupKey($id), [
+            'user' => $user->getAuthIdentifier(),
+            'secret' => Crypt::encryptString($secret->base32()),
+            'mark' => $this->signedInMark($this->actor($user)),
+            'until' => self::now() + $this->lifetime,
+        ], $this->lifetime);
+        $session->put(self::SESSION_SETUP, $id);
+
+        return new JsonResponse($answer->toArray());
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function confirm(Request $request, Authenticatable $user, #[SensitiveParameter] array $values): Response
+    {
+        $session = $request->session();
+        $id = $session->get(self::SESSION_SETUP);
+        if (! is_string($id) || preg_match('/^[0-9a-f]{64}$/D', $id) !== 1) {
+            $session->forget(self::SESSION_SETUP);
+
+            return self::refusal(409, self::SETUP_EXPIRED);
+        }
+        $actor = $this->actor($user);
+        $code = is_string($values['code'] ?? null) ? trim($values['code']) : '';
+        $confirmed = $this->serialized($actor, function () use ($request, $user, $actor, $id, $code): ?array {
+            $secret = $this->pendingSecret($user, $actor, $id);
+            if ($secret === null) {
+                $this->dropSetup($request, $id);
+
+                return null;
+            }
+            $wait = $this->lockedFor($actor);
+            if ($wait !== null) {
+                throw new TooManyRequestsHttpException($wait);
+            }
+            $triesKey = self::setupKey($id).':tries';
+            $tries = self::intIn($triesKey) + 1;
+            Cache::put($triesKey, $tries, $this->lifetime);
+            if ($tries > $this->maxAttempts) {
+                $this->dropSetup($request, $id);
+
+                return null;
+            }
+            $step = Totp::make()->verify($secret, $code, self::now());
+            if ($step === null) {
+                if ($tries >= $this->maxAttempts) {
+                    $this->dropSetup($request, $id);
+                }
+                if ($this->failed($actor)) {
+                    self::changed($user, TwoFactorChange::LockedOut);
+                }
+
+                throw ValidationException::withMessages(['code' => self::CODE_INVALID]);
+            }
+            // D191: an accepted code clears the failures; a lock in force stays.
+            Cache::forget(self::failsKey($actor).':strikes');
+            $this->dropSetup($request, $id);
+            // Two sessions with a setup each: only the first confirm enables (no dead codes shown).
+            if ($this->store->enrollment($user) !== null) {
+                return null;
+            }
+            $codes = self::newRecoveryCodes();
+            $this->store->enable($user, $secret, $step, array_map(fn (string $code): string => $this->recoveryHash(self::appKey(), $actor, $code), $codes));
+            $this->store->forgetDevices($user);
+            $this->rotate($actor);
+
+            return [$secret, $codes];
+        });
+        if ($confirmed === null) {
+            return self::refusal(409, self::SETUP_EXPIRED);
+        }
+        [$secret, $codes] = $confirmed;
+        $this->rebind($request, $user, new Enrollment($secret, count($codes)));
+        self::changed($user, TwoFactorChange::Enabled);
+
+        return new JsonResponse(TwoFactorResponse::recoveryCodes($codes)->toArray());
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function regenerate(Authenticatable $user, #[SensitiveParameter] array $values): Response
+    {
+        $this->reauthenticate($user, $values);
+        $actor = $this->actor($user);
+        $codes = self::newRecoveryCodes();
+        $this->store->replaceRecoveryCodes($user, array_map(fn (string $code): string => $this->recoveryHash(self::appKey(), $actor, $code), $codes));
+        $this->store->forgetDevices($user);
+        self::changed($user, TwoFactorChange::RecoveryCodesRegenerated);
+
+        return new JsonResponse(TwoFactorResponse::recoveryCodes($codes)->toArray());
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function disable(Request $request, Authenticatable $user, #[SensitiveParameter] array $values): Response
+    {
+        $this->reauthenticate($user, $values);
+        $this->store->disable($user);
+        $this->store->forgetDevices($user);
+        $this->rotate($this->actor($user));
+        $session = $request->session()->get(self::SESSION_SETUP);
+        if (is_string($session) && preg_match('/^[0-9a-f]{64}$/D', $session) === 1) {
+            $this->dropSetup($request, $session);
+        }
+        $this->rebind($request, $user, null);
+        self::changed($user, TwoFactorChange::Disabled);
+
+        return new JsonResponse(TwoFactorResponse::disabled()->toArray());
+    }
+
+    /**
+     * The secret of this session's pending setup `$id` while it is the actor's, unexpired and
+     * made since the actor's latest sign-in (D155); null otherwise.
+     */
+    private function pendingSecret(Authenticatable $user, string $actor, string $id): ?TotpSecret
+    {
+        $pending = Cache::get(self::setupKey($id));
+        $mark = Cache::get(self::markKey($actor));
+        if (! is_array($pending) || ($pending['user'] ?? null) !== $user->getAuthIdentifier()
+            || ! is_int($pending['until'] ?? null) || $pending['until'] <= self::now()
+            || ! is_string($pending['mark'] ?? null) || ! is_string($mark) || ! hash_equals($mark, $pending['mark'])
+            || ! is_string($pending['secret'] ?? null)) {
+            return null;
+        }
+        try {
+            return TotpSecret::fromBase32(Crypt::decryptString($pending['secret']));
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function dropSetup(Request $request, string $id): void
+    {
+        Cache::forget(self::setupKey($id));
+        Cache::forget(self::setupKey($id).':tries');
+        $request->session()->forget(self::SESSION_SETUP);
+    }
+
+    /**
+     * The actor's sign-in mark, made now when there is none (never replaced here: a new sign-in's
+     * mark stays). It is not renewed, since a read-then-write could undo a concurrent sign-in's
+     * mark; a mark that expires (400 days without a sign-in) or a flushed cache only ends the
+     * pending setups (fails closed).
+     */
+    private function signedInMark(string $actor): string
+    {
+        Cache::add(self::markKey($actor), bin2hex(random_bytes(16)), self::SIGNED_IN_MARK_SECONDS);
+        $mark = Cache::get(self::markKey($actor));
+        if (! is_string($mark)) {
+            throw new LogicException('TwoFactor: the cache keeps no sign-in mark');
+        }
+
+        return $mark;
+    }
+
+    /**
+     * Re-authenticate a settings action: the current password, or a TOTP code for an actor
+     * without one. At most 5 a minute per actor, reserved before the check.
+     *
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function reauthenticate(Authenticatable $user, #[SensitiveParameter] array $values): void
+    {
+        $actor = $this->actor($user);
+        if (self::hasPassword($user)) {
+            $key = 'xitekit:2fa:reauth:'.hash('sha256', $actor);
+            SignUps::limitOnce($key, self::REAUTH_PER_MINUTE, 60);
+            $password = is_string($values['current_password'] ?? null) ? $values['current_password'] : '';
+            try {
+                $proved = $password !== '' && strlen($password) <= 4096 && Hash::check($password, $user->getAuthPassword());
+            } catch (RuntimeException) {
+                // A hash of another algorithm under `hashing.*.verify`.
+                $proved = false;
+            }
+            if (! $proved) {
+                throw ValidationException::withMessages(['current_password' => self::PASSWORD_INVALID]);
+            }
+            RateLimiter::clear($key);
+
+            return;
+        }
+        $enrollment = $this->store->enrollment($user) ?? throw new LogicException('TwoFactor: no code re-authenticates an actor without two-factor');
+        $code = is_string($values['code'] ?? null) ? trim($values['code']) : '';
+        if ($code === '') {
+            throw ValidationException::withMessages(['code' => self::CODE_REQUIRED]);
+        }
+        $this->serialized($actor, function () use ($actor, $user, $enrollment, $code): void {
+            $wait = $this->lockedFor($actor);
+            if ($wait !== null) {
+                throw new TooManyRequestsHttpException($wait);
+            }
+            // D76 item 3: `code` is a TOTP code or a recovery code; a refusal stays under `code`.
+            try {
+                $this->check($actor, $user, $enrollment, preg_match('/^[0-9\s]+$/D', $code) === 1 ? 'code' : 'recovery_code', $code);
+            } catch (ValidationException) {
+                throw ValidationException::withMessages(['code' => self::CODE_INVALID]);
+            }
+        });
+    }
+
+    /**
+     * After a change of the factor: every other session of the actor and every pending setup ends
+     * (a new epoch, a new sign-in mark), and this session passes `$enrollment` (the factor it just
+     * proved, or none); its remember-me companion follows.
+     */
+    private function rebind(Request $request, Authenticatable $user, ?Enrollment $enrollment): void
+    {
+        $request->session()->put(self::SESSION_VERSION, $this->version(self::appKey(), $user, $enrollment));
+        if ($request->cookies->has(self::REMEMBER_COOKIE)) {
+            CookieJar::queue(CookieJar::forever(self::REMEMBER_COOKIE, $this->companion(self::appKey(), $user, $enrollment)));
+        }
+    }
+
+    /** A new epoch (every session bound before ends) and a new sign-in mark (every pending setup ends). */
+    private function rotate(string $actor): void
+    {
+        Cache::forever(self::epochKey($actor), bin2hex(random_bytes(16)));
+        Cache::put(self::markKey($actor), bin2hex(random_bytes(16)), self::SIGNED_IN_MARK_SECONDS);
+    }
+
+    private function state(Authenticatable $user): TwoFactorState
+    {
+        $enrollment = $this->store->enrollment($user);
+        if ($enrollment === null) {
+            // Passwordless enrollment is spec open question 27: nothing is offered.
+            return self::hasPassword($user) ? TwoFactorState::disabled() : TwoFactorState::disabledWithoutActions();
+        }
+
+        return TwoFactorState::enabled(min($enrollment->recoveryCodesLeft, RecoveryCodes::MAX), ! $this->requires($user));
+    }
+
+    private function requires(Authenticatable $user): bool
+    {
+        return $this->required !== null && ($this->required)($user) === true;
+    }
+
+    /** @throws AuthenticationException */
+    private function signedIn(): Authenticatable
+    {
+        return Login::sessionGuard($this->guard)->user() ?? throw new AuthenticationException('Unauthenticated.', [$this->guard]);
+    }
+
+    private static function hasPassword(Authenticatable $user): bool
+    {
+        // A social or passwordless account keeps NULL (or nothing) as its password.
+        $password = $user->getAuthPassword();
+
+        return is_string($password) && $password !== ''; // @phpstan-ignore function.alreadyNarrowedType
+    }
+
+    private function issuerName(): string
+    {
+        $name = $this->issuer ?? config('app.name');
+
+        return is_string($name) && trim($name) !== '' ? $name : 'Laravel';
+    }
+
+    private function account(Authenticatable $user): string
+    {
+        if ($this->accountName !== null) {
+            return ($this->accountName)($user);
+        }
+        if ($user instanceof CanResetPassword) {
+            return $user->getEmailForPasswordReset();
+        }
+        $id = $user->getAuthIdentifier();
+
+        return is_scalar($id) ? (string) $id : '';
+    }
+
+    /**
+     * A new set of {@see self::RECOVERY_CODES} codes, `xxxxx-xxxxx` (50 bits each), each with a
+     * letter and a digit.
+     *
+     * @return list<string>
+     */
+    private static function newRecoveryCodes(): array
+    {
+        $codes = [];
+        while (count($codes) < self::RECOVERY_CODES) {
+            $chars = '';
+            foreach (str_split(random_bytes(10)) as $byte) {
+                $chars .= self::RECOVERY_ALPHABET[ord($byte) & 31];
+            }
+            $code = substr($chars, 0, 5).'-'.substr($chars, 5);
+            if (preg_match('/[a-z]/', $code) === 1 && preg_match('/[0-9]/', $code) === 1 && ! in_array($code, $codes, true)) {
+                $codes[] = $code;
+            }
+        }
+
+        return $codes;
+    }
+
+    /**
+     * The `values` of a plain-JSON body, or the body itself.
+     *
+     * @return array<string, mixed>
+     */
+    private static function values(Request $request): array
+    {
+        $body = $request->isJson() ? $request->json()->all() : $request->all();
+        $values = $body['values'] ?? $body;
+
+        return is_array($values) ? array_filter($values, is_string(...), ARRAY_FILTER_USE_KEY) : [];
+    }
+
+    private static function refusal(int $status, string $message): JsonResponse
+    {
+        return new JsonResponse(['message' => $message], $status);
+    }
+
+    /**
      * The check of every signed-in request ({@see Http\Middleware\TwoFactorGuard}): a session
      * must have passed the actor's current second factor. A session signed in before the actor
      * enrolled, or bound to a factor since replaced, ends (only this session: `401`, or the
@@ -396,8 +953,31 @@ final class TwoFactor
             }
         }
         $session->put(self::SESSION_VERSION, $this->version(self::appKey(), $user, $enrollment));
+        if ($enrollment === null && ! $this->allows('/'.ltrim($request->path(), '/')) && $this->requires($user)) {
+            return $this->confined($request);
+        }
 
         return $next($request);
+    }
+
+    /** Whether a confined actor may reach `$path`: the settings page and endpoint, and `allow`ed paths. */
+    private function allows(string $path): bool
+    {
+        $under = static function (string $base) use ($path): bool {
+            $base = rtrim(explode('?', $base, 2)[0], '/');
+
+            return $path === $base || str_starts_with($path, $base.'/');
+        };
+
+        return $path === explode('?', $this->settingsPage, 2)[0] || $under(AuthForms::PROFILE_TWO_FACTOR) || array_any($this->allowed, $under);
+    }
+
+    /** A page visit goes to the settings page; any other call gets `403`. Both `no-store`. */
+    private function confined(Request $request): Response
+    {
+        $page = $request->isMethod('GET') && Client::of($request) !== Client::Json;
+
+        return self::noStore($page ? new RedirectResponse($this->settingsPage, 302) : self::refusal(403, 'This action is unauthorized.'));
     }
 
     /**
@@ -431,9 +1011,11 @@ final class TwoFactor
 
     private function complete(Request $request, Authenticatable $user, bool $remember, string $target, ?Enrollment $enrollment): Response
     {
+        // D155: a pending setup of any session ends with this sign-in.
+        Cache::put(self::markKey($this->actor($user)), bin2hex(random_bytes(16)), self::SIGNED_IN_MARK_SECONDS);
         Login::sessionGuard($this->guard)->login($user, $remember);
         $session = $request->session();
-        $session->forget([self::SESSION_CHALLENGE, self::SESSION_DEAD]);
+        $session->forget([self::SESSION_CHALLENGE, self::SESSION_DEAD, self::SESSION_SETUP]);
         $session->put(self::SESSION_VERSION, $this->version(self::appKey(), $user, $enrollment));
         if ($remember) {
             // The login may have issued the actor's first remember token: read it as stored now.
@@ -575,10 +1157,13 @@ final class TwoFactor
         return hash_hmac('sha256', Sealing::framed(['xitekit.2fa.credentials', $this->actor($user), $user->getAuthPassword(), $enrollment->secret->base32()]), $key);
     }
 
-    /** What a signed-in session passed: the secret, or none. */
+    /** What a signed-in session passed: the secret, or none, in the actor's epoch (a confirm or disable starts a new one). */
     private function version(string $key, Authenticatable $user, ?Enrollment $enrollment): string
     {
-        return hash_hmac('sha256', Sealing::framed(['xitekit.2fa.version', $this->actor($user), $enrollment?->secret->base32() ?? '']), $key);
+        $actor = $this->actor($user);
+        $epoch = Cache::get(self::epochKey($actor));
+
+        return hash_hmac('sha256', Sealing::framed(['xitekit.2fa.version', $actor, is_string($epoch) ? $epoch : '', $enrollment?->secret->base32() ?? '']), $key);
     }
 
     /** The companion of a remember-me cookie: the factor it passed and the remember token. */
@@ -651,6 +1236,21 @@ final class TwoFactor
     private static function challengeKey(string $id): string
     {
         return 'xitekit:2fa:challenge:'.$id;
+    }
+
+    private static function setupKey(string $id): string
+    {
+        return 'xitekit:2fa:setup:'.$id;
+    }
+
+    private static function epochKey(string $actor): string
+    {
+        return 'xitekit:2fa:epoch:'.hash('sha256', $actor);
+    }
+
+    private static function markKey(string $actor): string
+    {
+        return 'xitekit:2fa:signed-in:'.hash('sha256', $actor);
     }
 
     private static function failsKey(string $actor): string

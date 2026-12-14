@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass', 'two-factor-settings-actions', 'two-factor-enrollment-guard', 'two-factor-shared-lock']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -44,6 +44,9 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'codes without the per-actor limit' => ['no-actor-throttle', 'two-factor-throttle', 'member: valid-throttled: status 200, expected 429'],
     'a challenge past its lifetime' => ['challenge-no-expiry', 'two-factor-expiry', 'member: code-late: status 200, expected 422'],
     'a remember-me session without the guard' => ['no-two-factor-guard', 'two-factor-no-bypass', 'member: home-after-second-restart: /clearHistory is missing'],
+    'a required actor not confined' => ['not-confined', 'two-factor-enrollment-guard', 'member: home-confined: status 200, expected 302'],
+    'a setup without its confirm cap' => ['no-attempt-cap', 'two-factor-enrollment-guard', 'member: confirm-b-capped: status 200, expected 409'],
+    'old recovery codes kept on regenerate' => ['codes-kept', 'two-factor-settings-actions', 'member: old-recovery-code: status 200, expected 422'],
     'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 

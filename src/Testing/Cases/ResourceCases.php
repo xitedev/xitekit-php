@@ -147,7 +147,7 @@ final class ResourceCases
 
     /**
      * A step's `factor` (D76, D155) only describes the code the case wrote into its body for the
-     * case clock; `factor.uri` (a code of a setup the case enabled) is not ported yet. `headAs`
+     * case clock, or with `factor.uri` the code of a setup the case enabled (D155). `headAs`
      * (D196) names an earlier step.
      */
     private static function factorChecked(ResourceCase $case, stdClass $step): void
@@ -172,8 +172,8 @@ final class ResourceCases
                 throw new MalformedCase("{$case->id}: {$id}: factor.{$key} is not a key the case DSL defines, or not an integer");
             }
         }
-        if (property_exists($factor, 'uri')) {
-            throw new MalformedCase("{$case->id}: {$id}: this runner does not replay `factor.uri` yet");
+        if (property_exists($factor, 'uri') && (! is_string($factor->uri) || $factor->type !== 'totp' || ! is_string($case->request->vars->{$factor->uri} ?? null))) {
+            throw new MalformedCase("{$case->id}: {$id}: factor.uri names no var of a totp code");
         }
         if (! property_exists($step, 'body')) {
             throw new MalformedCase("{$case->id}: {$id}: a `factor` step sends a code");
@@ -435,6 +435,9 @@ final class ResourceCases
                 $backend->changeAccess($case, $actor, $case->actor($declared->becomes));
             }
             $step = $placeholders->step($declared);
+            if (! is_string($step)) {
+                $step = $placeholders->totp($step, Carbon::now()->getTimestamp());
+            }
             if (is_string($step)) {
                 $problems[] = $step;
 
@@ -870,6 +873,8 @@ final class ResourceCases
                 continue;
             }
             $placeholders->keep((string) $name, $value);
+            $secret = $from === '/setup/otpauthUri' && $body instanceof stdClass && ($body->setup ?? null) instanceof stdClass && is_string($body->setup->secret ?? null) ? $body->setup->secret : null;
+            $placeholders->keepSetup((string) $name, $secret, $from === '/setup/otpauthUri');
             $kept[] = [$value, $from];
         }
 

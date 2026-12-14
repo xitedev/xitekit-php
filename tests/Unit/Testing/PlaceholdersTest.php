@@ -105,3 +105,30 @@ it('refuses captures of names outside vars and vars that are not strings', funct
     expect(fn () => phStore()->keep('other', 'x'))->toThrow(MalformedCase::class, 'not in vars')
         ->and(fn () => new Placeholders('case', json_decode('{"vars": {"a": 1}}')))->toThrow(MalformedCase::class, 'not a string');
 });
+
+it('sends the code of a captured setup URI only (D155)', function (): void {
+    $placeholders = new Placeholders('case', (object) ['vars' => (object) ['uriA' => 'otpauth://totp/x?secret=AAAAAAAA']]);
+    $step = fn (): stdClass => json_decode('{"id":"confirm","factor":{"type":"totp","uri":"uriA","offset":0},"body":{"values":{"code":"TOTP"}}}');
+    expect($placeholders->totp($step(), 59))->toBe('confirm: factor.uri uriA was never captured from /setup/otpauthUri');
+    $secret = str_repeat('GEZDGNBVGY3TQOJQ', 2);
+    $placeholders->keep('uriA', "otpauth://totp/x?secret={$secret}");
+    $placeholders->keepSetup('uriA', null, false);
+    expect($placeholders->totp($step(), 59))->toBeString();
+    $placeholders->keepSetup('uriA', substr($secret, 0, -1).'A', true);
+    expect($placeholders->totp($step(), 59))->toContain('its secret is not /setup/secret of its answer');
+    $placeholders->keepSetup('uriA', $secret, true);
+    $sent = $placeholders->totp($step(), 59);
+    expect($sent)->toBeInstanceOf(stdClass::class)
+        ->and($sent->body->values->code)->toBe('287082');
+    $noMarker = $step();
+    $noMarker->body->values->code = '123456';
+    $wrong = json_decode('{"id":"w","factor":{"type":"wrong"},"body":{"values":{"code":"TOTP"}}}');
+    $far = $step();
+    $far->factor->offset = 2;
+    expect($placeholders->totp($noMarker, 59))->toBeString()
+        ->and($placeholders->totp($wrong, 59))->toBe($wrong)
+        ->and($placeholders->totp($far, 59))->toBeString()
+        ->and(Placeholders::setupCode("otpauth://totp/x?secret={$secret}&period=60", $secret, 59, 0))->toBe('period 60 is not 30')
+        ->and(Placeholders::setupCode("otpauth://totp/x?secret={$secret}&secret={$secret}", $secret, 59, 0))->toBe('names `secret` twice')
+        ->and(Placeholders::setupCode("otpauth://totp/x?secret={$secret}&digits=7", $secret, 59, 0))->toBe('digits 7 is neither 6 nor 8');
+});

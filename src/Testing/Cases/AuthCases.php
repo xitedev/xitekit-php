@@ -12,8 +12,9 @@ namespace Xite\Xitekit\Testing\Cases;
  * Beyond the resource runner: `restart` is a browser restart (only persistent cookies stay),
  * `setCookies: "strict"` checks every `Set-Cookie` line of the answer (D135), and `effects.db`
  * compares only the rows it lists, `headAs` (D196) and `pageTitle` (D177) check the challenge
- * page, and a `factor` step sends the code the case wrote for its clock. Text messages,
- * `account`, `deviceOf`, `factor.uri` and `rememberDevice` break the case with
+ * page, and a `factor` step sends the code the case wrote for its clock, or with `factor.uri`
+ * the code of a setup it captured (D155). Text messages, `account`, `deviceOf` and
+ * `rememberDevice` break the case with
  * {@see MalformedCase} until the task that needs them ports them from the reference runner.
  */
 final class AuthCases

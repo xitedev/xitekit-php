@@ -9,10 +9,13 @@ use Xite\Xitekit\Core\Auth\TotpSecret;
 use Xite\Xitekit\Laravel\TwoFactor\Enrollment;
 use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
 
-/** A faulty store that takes any TOTP step again (no replay check), for the `code-replay` control. */
-final readonly class ReplayingTwoFactorStore implements TwoFactorStore
+/**
+ * A faulty store for the case controls: `code-replay` takes any TOTP step again (no replay
+ * check), `codes-kept` keeps the old recovery codes when a new set is made.
+ */
+final readonly class FaultyTwoFactorStore implements TwoFactorStore
 {
-    public function __construct(private TwoFactorStore $store) {}
+    public function __construct(private TwoFactorStore $store, private string $fault) {}
 
     public function enrollment(Authenticatable $user): ?Enrollment
     {
@@ -31,9 +34,9 @@ final readonly class ReplayingTwoFactorStore implements TwoFactorStore
 
     public function acceptStep(Authenticatable $user, int $step): bool
     {
-        $this->store->acceptStep($user, $step);
+        $accepted = $this->store->acceptStep($user, $step);
 
-        return true;
+        return $this->fault === 'code-replay' || $accepted;
     }
 
     public function consumeRecoveryCode(Authenticatable $user, array $candidates): bool
@@ -43,6 +46,9 @@ final readonly class ReplayingTwoFactorStore implements TwoFactorStore
 
     public function replaceRecoveryCodes(Authenticatable $user, array $hashes): void
     {
+        if ($this->fault === 'codes-kept') {
+            return;
+        }
         $this->store->replaceRecoveryCodes($user, $hashes);
     }
 

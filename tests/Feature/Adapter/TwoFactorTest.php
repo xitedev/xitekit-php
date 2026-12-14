@@ -13,8 +13,10 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Workbench\App\Models\User;
+use Xite\Xitekit\Core\Auth\RecoveryCodes;
 use Xite\Xitekit\Core\Auth\Totp;
 use Xite\Xitekit\Core\Auth\TotpSecret;
+use Xite\Xitekit\Core\Auth\TwoFactorResponse;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Page;
@@ -47,6 +49,11 @@ function tfPass(): string
 function tfValues(string $email, bool $remember = false): array
 {
     return ['values' => ['email' => $email, 'password' => tfPass(), 'remember' => $remember]];
+}
+
+function tfWrong(): string
+{
+    return 'Synthetic-Wrong-1111';
 }
 
 function tfCodes(): array
@@ -89,7 +96,8 @@ beforeEach(function (): void {
     Pages::shareUsing(fn () => SharedProps::guest('en')->translation('auth.field.code', 'Code')->translation('auth.field.recovery_code', 'Recovery code')
         ->translation('auth.field.email', 'Email')->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me'));
     $twoFactor = TwoFactor::make(new DatabaseTwoFactorStore, '/login')->lifetime(300)->throttle(3, 60)
-        ->activeWhen(fn ($user) => $user->getAuthIdentifier() !== 5);
+        ->activeWhen(fn ($user) => $user->getAuthIdentifier() !== 5)
+        ->requiredFor(fn ($user) => $user->getAuthIdentifier() === 6)->allow('/logout');
     app()->instance(TwoFactor::class, $twoFactor);
     $twoFactor->enrollExisting(User::query()->findOrFail(3), tfSecret(), tfCodes());
     $page = fn () => Pages::render(Page::dashboard(Dashboard::make('page')->authorize([])));
@@ -100,6 +108,15 @@ beforeEach(function (): void {
     Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at('/two-factor-challenge'), 'guest'])
         ->post('/_xk/auth/two-factor', fn (Request $request) => $twoFactor->challenge($request));
     Route::middleware(['web', 'auth', TwoFactorGuard::class])->get('/dashboard', $page);
+    Route::middleware(['web', 'auth', TwoFactorGuard::class])->get('/logout', fn () => response()->noContent());
+    Route::middleware(['web', NoStore::class, 'auth', TwoFactorGuard::class])->get('/profile/two-factor', fn (Request $request) => $twoFactor->settingsPage($request));
+    Route::middleware(['web', NoStore::class, TwoFactorGuard::class])->post('/_xk/profile/two-factor/{action}', fn (Request $request, string $action) => $twoFactor->action($request, $action));
+    // A sign-in that proved the second factor another way.
+    Route::middleware(['web', 'auth'])->get('/_test/bind', function (Request $request) use ($twoFactor) {
+        $twoFactor->bindSession($request, $request->user());
+
+        return response()->noContent();
+    });
     Route::getRoutes()->refreshNameLookups();
     $this->withoutMiddleware(EnforcedCsrf::class);
 });
@@ -232,4 +249,171 @@ it('ends a challenge of an account deactivated after its password', function ():
     $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode()]], ['X-Xitekit' => '1'])
         ->assertStatus(422)->assertHeader('Cache-Control', 'no-store')->assertJsonPath('errors.code', [TwoFactor::CHALLENGE_EXPIRED]);
     expect(Auth::id())->toBeNull();
+});
+
+function tfSettings(object $test, string $action, array $values, array $headers = ['X-Xitekit' => '1'])
+{
+    return $test->postJson('/_xk/profile/two-factor/'.$action, ['values' => $values], $headers);
+}
+
+function tfSetupCode(array $setup, int $offset = 0): string
+{
+    $secret = TotpSecret::fromBase32($setup['secret']);
+    assert($secret !== null);
+
+    return Totp::make()->code($secret, Totp::stepAt(Carbon::now()->getTimestamp()) + $offset);
+}
+
+it('turns two-factor on with the server secret and binds only this session', function (): void {
+    Event::fake([TwoFactorChanged::class]);
+    Auth::login(User::query()->findOrFail(4));
+    $this->get('/profile/two-factor', ['X-Inertia' => 'true'])->assertOk()->assertHeader('Cache-Control', 'no-store')
+        ->assertJsonPath('props.schema.twoFactor.actions', ['enable']);
+    tfSettings($this, 'confirm', ['code' => '000000'])->assertStatus(409)->assertJsonPath('message', TwoFactor::SETUP_EXPIRED);
+    tfSettings($this, 'enable', ['current_password' => tfWrong()])
+        ->assertStatus(422)->assertHeader('Cache-Control', 'no-store')->assertJsonPath('errors.current_password', [TwoFactor::PASSWORD_INVALID]);
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->assertHeader('Cache-Control', 'no-store')->json('setup');
+    expect(TwoFactorResponse::setupProblem($setup['secret'], $setup['otpauthUri']))->toBeNull()
+        ->and($setup['otpauthUri'])->toContain(':plain%40example.test?');
+    tfSettings($this, 'confirm', ['code' => '000000'])->assertStatus(422)->assertJsonPath('errors.code', [TwoFactor::CODE_INVALID]);
+    $codes = tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertOk()->json('recoveryCodes');
+    expect($codes)->toHaveCount(TwoFactor::RECOVERY_CODES)
+        ->and(RecoveryCodes::problem($codes))->toBeNull()
+        ->and(app(TwoFactor::class)->store()->enrollment(User::query()->findOrFail(4))?->recoveryCodesLeft)->toBe(TwoFactor::RECOVERY_CODES);
+    Event::assertDispatched(TwoFactorChanged::class, fn (TwoFactorChanged $event) => $event->change === TwoFactorChange::Enabled);
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertStatus(403);
+    // Another session of the actor holds the version it passed before: it ends.
+    session()->put(TwoFactor::SESSION_VERSION, 'passed-before-the-change');
+    $this->get('/dashboard', ['Accept' => 'application/json'])->assertStatus(401);
+});
+
+it('ends a pending setup with the next sign-in and with its lifetime', function (): void {
+    Auth::login(User::query()->findOrFail(4));
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->json('setup');
+    $pending = session('_xk_2fa.setup');
+    Auth::guard()->logout();
+    $this->post('/_xk/auth/login', tfValues('plain@example.test'), ['X-Xitekit' => '1'])->assertOk()->assertJsonPath('redirect', '/dashboard');
+    expect(Auth::id())->toBe(4);
+    // Even with the old setup id put back, the sign-in ended it (D155).
+    session()->put('_xk_2fa.setup', $pending);
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertStatus(409);
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->json('setup');
+    Carbon::setTestNow(Carbon::now()->addSeconds(301));
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertStatus(409);
+    expect(app(TwoFactor::class)->store()->enrollment(User::query()->findOrFail(4)))->toBeNull();
+});
+
+it('refuses settings calls that are not plain JSON, not offered or unknown', function (): void {
+    tfSettings($this, 'enable', ['current_password' => tfPass()])->assertStatus(401);
+    Auth::login(User::query()->findOrFail(4));
+    tfSettings($this, 'enable', ['current_password' => tfPass()], ['X-Xitekit' => '1', 'X-Inertia' => 'true'])->assertStatus(400);
+    tfSettings($this, 'enable', ['current_password' => tfPass()], ['X-Xitekit' => '0'])->assertStatus(400);
+    tfSettings($this, 'remove', ['current_password' => tfPass()])->assertStatus(404)->assertHeader('Cache-Control', 'no-store');
+    tfSettings($this, 'disable', ['current_password' => tfPass()])->assertStatus(403)->assertHeader('Cache-Control', 'no-store');
+    tfSettings($this, 'recovery-codes', ['current_password' => tfPass()])->assertStatus(403);
+    expect(app(TwoFactor::class)->store()->enrollment(User::query()->findOrFail(4)))->toBeNull();
+});
+
+it('limits re-authentication per actor', function (): void {
+    Auth::login(User::query()->findOrFail(4));
+    foreach (range(1, 5) as $wrong) {
+        tfSettings($this, 'enable', ['current_password' => tfWrong()])->assertStatus(422);
+    }
+    $throttled = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertStatus(429)->assertHeader('Cache-Control', 'no-store');
+    expect((int) $throttled->headers->get('Retry-After'))->toBeGreaterThan(0);
+});
+
+it('confines an actor the policy requires until the confirm', function (): void {
+    DB::table('users')->insert(['id' => 6, 'name' => 'Required User', 'email' => 'required@example.test', 'password' => Hash::make(tfPass())]);
+    Auth::login(User::query()->findOrFail(6));
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertStatus(302)->assertHeader('Location', '/profile/two-factor')->assertHeader('Cache-Control', 'no-store');
+    $this->get('/dashboard', ['X-Xitekit' => '1'])->assertStatus(403)->assertHeader('Cache-Control', 'no-store');
+    $this->get('/logout')->assertNoContent();
+    $this->get('/profile/two-factor', ['X-Inertia' => 'true'])->assertOk();
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->json('setup');
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertOk();
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $this->get('/profile/two-factor', ['X-Inertia' => 'true'])->assertJsonPath('props.schema.twoFactor.actions', ['regenerate']);
+    tfSettings($this, 'disable', ['current_password' => tfPass()])->assertStatus(403);
+});
+
+it('regenerates the codes and turns two-factor off with the password', function (): void {
+    Event::fake([TwoFactorChanged::class]);
+    tfLogin($this);
+    $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode()]], ['X-Xitekit' => '1'])->assertOk();
+    $codes = tfSettings($this, 'recovery-codes', ['current_password' => tfPass()])->assertOk()->json('recoveryCodes');
+    expect(array_intersect($codes, tfCodes()))->toBe([])
+        ->and(DB::table(DatabaseTwoFactorStore::CODES)->count())->toBe(TwoFactor::RECOVERY_CODES);
+    tfSettings($this, 'disable', ['current_password' => tfWrong()])->assertStatus(422);
+    tfSettings($this, 'disable', ['current_password' => tfPass()])->assertOk()->assertJsonPath('status', 'disabled');
+    expect(DB::table(DatabaseTwoFactorStore::TABLE)->count())->toBe(0)
+        ->and(DB::table(DatabaseTwoFactorStore::CODES)->count())->toBe(0);
+    Event::assertDispatched(TwoFactorChanged::class, fn (TwoFactorChanged $event) => $event->change === TwoFactorChange::RecoveryCodesRegenerated);
+    Event::assertDispatched(TwoFactorChanged::class, fn (TwoFactorChanged $event) => $event->change === TwoFactorChange::Disabled);
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+});
+
+it('re-authenticates an actor without a password by a code', function (): void {
+    DB::table('users')->insert(['id' => 7, 'name' => 'Social User', 'email' => 'social@example.test', 'password' => '']);
+    $user = User::query()->findOrFail(7);
+    app(TwoFactor::class)->enrollExisting($user, tfSecret(), tfCodes());
+    Auth::login($user);
+    $this->get('/_test/bind')->assertNoContent();
+    $this->get('/profile/two-factor', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.schema.fields.0.name', 'code');
+    tfSettings($this, 'recovery-codes', ['code' => ''])->assertStatus(422)->assertJsonPath('errors.code', [TwoFactor::CODE_REQUIRED]);
+    tfSettings($this, 'recovery-codes', ['code' => '000000'])->assertStatus(422)->assertJsonPath('errors.code', [TwoFactor::CODE_INVALID]);
+    tfSettings($this, 'recovery-codes', ['code' => tfCode()])->assertOk();
+    // The step is taken: the same code never re-authenticates again.
+    tfSettings($this, 'recovery-codes', ['code' => tfCode()])->assertStatus(422);
+    // A recovery code re-authenticates too (D76 item 3), once.
+    tfSettings($this, 'disable', ['code' => 'Q4W8E-R2T6Y'])->assertStatus(422)->assertJsonPath('errors.code', [TwoFactor::CODE_INVALID]);
+});
+
+it('treats a NULL password as none', function (): void {
+    Schema::table('users', fn (Blueprint $table) => $table->string('password')->nullable()->change());
+    DB::table('users')->insert(['id' => 8, 'name' => 'Linked User', 'email' => 'linked@example.test', 'password' => null]);
+    Auth::login(User::query()->findOrFail(8));
+    $this->get('/profile/two-factor', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.schema.twoFactor.actions', []);
+    tfSettings($this, 'enable', ['current_password' => tfPass()])->assertStatus(403);
+});
+
+it('takes a recovery code as the re-authentication of an actor without a password', function (): void {
+    DB::table('users')->insert(['id' => 7, 'name' => 'Social User', 'email' => 'social@example.test', 'password' => '']);
+    $user = User::query()->findOrFail(7);
+    app(TwoFactor::class)->enrollExisting($user, tfSecret(), tfCodes());
+    Auth::login($user);
+    $this->get('/_test/bind')->assertNoContent();
+    tfSettings($this, 'disable', ['code' => 'Q4W8E-R2T6Y'])->assertOk()->assertJsonPath('status', 'disabled');
+});
+
+it('locks confirm codes with the challenge codes of the actor', function (): void {
+    Auth::login(User::query()->findOrFail(4));
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->json('setup');
+    foreach (range(1, 3) as $wrong) {
+        tfSettings($this, 'confirm', ['code' => '000000'])->assertStatus(422);
+    }
+    $locked = tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertStatus(429)->assertHeader('Cache-Control', 'no-store');
+    expect((int) $locked->headers->get('Retry-After'))->toBe(60)
+        ->and(app(TwoFactor::class)->store()->enrollment(User::query()->findOrFail(4)))->toBeNull();
+    Carbon::setTestNow(Carbon::now()->addSeconds(61));
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertOk();
+});
+
+it('ends a session bound before the factor changed, also after disable', function (): void {
+    Auth::login(User::query()->findOrFail(4));
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $before = session(TwoFactor::SESSION_VERSION);
+    $setup = tfSettings($this, 'enable', ['current_password' => tfPass()])->assertOk()->json('setup');
+    tfSettings($this, 'confirm', ['code' => tfSetupCode($setup)])->assertOk();
+    tfSettings($this, 'disable', ['current_password' => tfPass()])->assertOk();
+    $this->get('/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    // The session of another device, bound before two-factor was turned on, stays ended.
+    session()->put(TwoFactor::SESSION_VERSION, $before);
+    $this->get('/dashboard', ['Accept' => 'application/json'])->assertStatus(401);
+});
+
+it('refuses an allowed path that would open everything', function (): void {
+    expect(fn () => app(TwoFactor::class)->allow('/'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => app(TwoFactor::class)->allow('/help?x=1'))->toThrow(InvalidArgumentException::class);
 });
