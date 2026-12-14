@@ -15,7 +15,7 @@ final class CaseAccount extends Authenticatable
 
     protected $authPasswordName = 'password_hash';
 
-    protected $rememberTokenName = '';
+    protected $rememberTokenName = 'remember_token';
 
     public $timestamps = false;
 

@@ -86,6 +86,11 @@ final class Jar
         return false;
     }
 
+    public function isEmpty(): bool
+    {
+        return $this->cookies === [];
+    }
+
     /** A browser restart (D126): only persistent cookies stay. */
     public function restart(): void
     {

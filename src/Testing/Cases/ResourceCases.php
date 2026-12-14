@@ -30,7 +30,7 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs', 'tamper', 'queryFrom'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs', 'tamper', 'queryFrom', 'factor', 'headAs'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
@@ -136,11 +136,47 @@ final class ResourceCases
             }
         }
         foreach ($case->steps as $step) {
+            self::factorChecked($case, $step);
             foreach (['as', 'becomes', 'tamper', 'queryFrom'] as $key) {
                 if (property_exists($step, $key)) {
                     throw new MalformedCase("{$case->id}: `{$key}` goes in resource cases");
                 }
             }
+        }
+    }
+
+    /**
+     * A step's `factor` (D76, D155) only describes the code the case wrote into its body for the
+     * case clock; `factor.uri` (a code of a setup the case enabled) is not ported yet. `headAs`
+     * (D196) names an earlier step.
+     */
+    private static function factorChecked(ResourceCase $case, stdClass $step): void
+    {
+        $id = is_string($step->id ?? null) ? $step->id : '?';
+        if (property_exists($step, 'headAs')) {
+            $at = array_search($step, $case->steps, true);
+            $named = is_string($step->headAs) && $step->headAs !== '' ? array_search($step->headAs, array_map(static fn (stdClass $other): mixed => $other->id ?? null, $case->steps), true) : false;
+            if (! is_int($at) || ! is_int($named) || $named >= $at) {
+                throw new MalformedCase("{$case->id}: {$id}: headAs names no earlier step");
+            }
+        }
+        if (! property_exists($step, 'factor')) {
+            return;
+        }
+        $factor = $step->factor;
+        if (! $factor instanceof stdClass || ! in_array($factor->type ?? null, ['totp', 'recovery', 'wrong'], true)) {
+            throw new MalformedCase("{$case->id}: {$id}: factor is not a totp, recovery or wrong code");
+        }
+        foreach (get_object_vars($factor) as $key => $value) {
+            if (! in_array($key, ['type', 'offset', 'index', 'uri'], true) || (in_array($key, ['offset', 'index'], true) && ! is_int($value))) {
+                throw new MalformedCase("{$case->id}: {$id}: factor.{$key} is not a key the case DSL defines, or not an integer");
+            }
+        }
+        if (property_exists($factor, 'uri')) {
+            throw new MalformedCase("{$case->id}: {$id}: this runner does not replay `factor.uri` yet");
+        }
+        if (! property_exists($step, 'body')) {
+            throw new MalformedCase("{$case->id}: {$id}: a `factor` step sends a code");
         }
     }
 
@@ -347,6 +383,8 @@ final class ResourceCases
         // D106: an auth case's answers as its pairs compare them, and the account last named.
         /** @var array<string, AuthAnswer> $authAnswers */
         $authAnswers = [];
+        /** @var array<string, Answer> $rawAnswers */
+        $rawAnswers = [];
         $lastNamed = null;
         /** @var array<string, array{Wire, list<string>}> $pairWires */
         $pairWires = [];
@@ -365,6 +403,9 @@ final class ResourceCases
             foreach (array_keys(get_object_vars($declared)) as $key) {
                 if (! in_array($key, self::STEP_KEYS, true)) {
                     throw new MalformedCase("{$case->id}: {$id}: this runner does not send `{$key}` steps yet");
+                }
+                if (! $auth && in_array($key, ['factor', 'headAs'], true)) {
+                    throw new MalformedCase("{$case->id}: {$id}: `{$key}` goes in auth cases");
                 }
             }
             if (isset($declared->at)) {
@@ -408,16 +449,24 @@ final class ResourceCases
             if (is_string($step->jarFrom ?? null)) {
                 $from = $step->jarFrom;
                 $named = array_find($case->steps, static fn (stdClass $other): bool => ($other->id ?? null) === $from);
+                // D173: a challenge submit may name an earlier submit, a replayed client-side session.
+                [, $challengeEndpoint] = Pointer::get($case->input, '/auth/challenge/endpoint');
+                $replayed = $auth && ($step->method ?? 'GET') === 'POST' && is_string($challengeEndpoint) && ($step->url ?? null) === $challengeEndpoint;
+                if ($replayed && (! $named instanceof stdClass || ($named->method ?? null) !== 'POST' || ($named->url ?? null) !== $challengeEndpoint)) {
+                    throw new MalformedCase("{$case->id}: {$id}: a replayed challenge submit names an earlier challenge submit (D173)");
+                }
                 if ($auth) {
-                    // D135: the cookies from before a sign-in; a replayed challenge submit (D173) is not ported.
-                    if (($step->method ?? 'GET') !== 'GET') {
-                        throw new MalformedCase("{$case->id}: {$id}: this runner does not replay `jarFrom` submits yet");
+                    // D135: the cookies from before a sign-in.
+                    if (($step->method ?? 'GET') !== 'GET' && ! $replayed) {
+                        throw new MalformedCase("{$case->id}: {$id}: a `jarFrom` submit goes only to the two-factor challenge (D173)");
                     }
                 } elseif ($signOut === null || ! $named instanceof stdClass || ($named->method ?? null) !== 'POST' || ($named->url ?? null) !== $signOut) {
                     throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no sign-out step of a case with `signOut`");
                 }
                 $earlier = $jarsBefore[$from] ?? throw new MalformedCase("{$case->id}: {$id}: `jarFrom` names no earlier step");
-                if ($auth && ! $jar->replaced($earlier)) {
+                if ($replayed && $earlier->isEmpty()) {
+                    $problems[] = "{$id}: the `jarFrom` snapshot is empty";
+                } elseif ($auth && ! $replayed && ! $jar->replaced($earlier)) {
                     $problems[] = "{$id}: the `jarFrom` snapshot holds no session cookie the sign-in replaced";
                 }
             }
@@ -517,6 +566,10 @@ final class ResourceCases
                 }
                 $mine = AuthAnswer::of($answer, Cookies::twinNames($answer->header('Set-Cookie'), Carbon::now()->getTimestamp()), $lastNamed);
                 $authAnswers[$id] = $mine;
+                if (is_string($declared->headAs ?? null)) {
+                    array_push($problems, ...AuthPages::headAsProblems($id, $declared->headAs, $answer, $rawAnswers[$declared->headAs] ?? null));
+                }
+                $rawAnswers[$id] = $answer;
                 $pairStep = property_exists($declared, 'sameAs') || array_any($case->steps, static fn (stdClass $other): bool => ($other->sameAs ?? null) === $id);
                 if (is_string($declared->sameAs ?? null)) {
                     $twin = $declared->sameAs;

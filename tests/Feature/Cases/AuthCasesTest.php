@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -38,6 +38,12 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'a password change without the current password' => ['password-no-current-check', 'password-change', 'member: after-wrong-current: /props/errors/current_password is missing'],
     'a password change that stores nothing' => ['password-keeps-old', 'password-change', 'member: login-old-password: status 200, expected 422'],
     'a password change that keeps the history' => ['password-keeps-history', 'password-change', 'member: after-change: /clearHistory'],
+    'a password that skips the challenge' => ['two-factor-skipped', 'two-factor-challenge', 'member: login: redirect "/dashboard", expected "/two-factor-challenge"'],
+    'a TOTP step taken twice' => ['code-replay', 'two-factor-challenge', 'member: code-replayed: status 200, expected 422'],
+    'a challenge without its attempt cap' => ['no-attempt-cap', 'two-factor-attempt-cap', 'member: valid-after-cap-replayed: status 200, expected 422'],
+    'codes without the per-actor limit' => ['no-actor-throttle', 'two-factor-throttle', 'member: valid-throttled: status 200, expected 429'],
+    'a challenge past its lifetime' => ['challenge-no-expiry', 'two-factor-expiry', 'member: code-late: status 200, expected 422'],
+    'a remember-me session without the guard' => ['no-two-factor-guard', 'two-factor-no-bypass', 'member: home-after-second-restart: /clearHistory is missing'],
     'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 
@@ -57,7 +63,16 @@ it('breaks an auth case whose step or expected entry it does not check yet', fun
     $as = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
         $request->steps[0]->as = 'member';
     }));
-    foreach ([$deviceOf, $cookies, $mail, $phone, $as] as $dir) {
+    $uri = editedCase('two-factor-challenge', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
+        $request->steps[7]->factor->uri = 'uriA';
+    }));
+    $jarSubmit = editedCase('two-factor-challenge', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
+        $request->steps[14]->jarFrom = 'login';
+    }));
+    $headAs = editedCase('two-factor-challenge', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
+        $request->steps[5]->headAs = 'nowhere';
+    }));
+    foreach ([$deviceOf, $cookies, $mail, $phone, $as, $uri, $jarSubmit, $headAs] as $dir) {
         expect(fn () => AuthCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
     }
 });

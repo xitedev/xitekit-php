@@ -14,10 +14,10 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle'];
 
     /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['pageTitle', 'rememberDevice'];
+    private const array LATER = ['rememberDevice'];
 
     private function __construct() {}
 
@@ -48,6 +48,13 @@ final class Steps
                 && array_all(['body', 'bodyFile', 'file', 'document'], static fn (string $key): bool => ! property_exists($expected, $key));
             if (! $alone) {
                 throw new MalformedCase("{$id}: `bodyValues` goes on a schema-only `200` step");
+            }
+        }
+        if (property_exists($expected, 'pageTitle')) {
+            $alone = ($expected->status ?? null) === 200 && $schema === 'page.schema.json' && is_string($expected->pageTitle)
+                && array_all(['body', 'bodyFile', 'file', 'document'], static fn (string $key): bool => ! property_exists($expected, $key));
+            if (! $alone) {
+                throw new MalformedCase("{$id}: `pageTitle` goes on a schema-only `200` page step");
             }
         }
         $problems = [];
@@ -137,6 +144,9 @@ final class Steps
             if (! $found || ! JsonValue::equal($at, $value)) {
                 $problems[] = sprintf('%s: %s is %s, expected %s', $id, $pointer, $found ? JsonValue::show($at) : 'missing', JsonValue::show($value));
             }
+        }
+        if (is_string($expected->pageTitle ?? null)) {
+            array_push($problems, ...AuthPages::titleProblems($id, $actual, $expected->pageTitle));
         }
         if (Bodies::comparesPayload($step, $schema)) {
             if (! $actual instanceof stdClass || ($actual->component ?? null) !== 'Xitekit') {

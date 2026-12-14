@@ -59,6 +59,8 @@ final class Login
 
     private bool $remember = true;
 
+    private ?TwoFactor $twoFactor = null;
+
     private function __construct(
         private readonly int $maxAttempts,
         private readonly int $decaySeconds,
@@ -83,6 +85,7 @@ final class Login
 
         $copy = new self($maxAttempts, $decaySeconds, $this->guard);
         $copy->remember = $this->remember;
+        $copy->twoFactor = $this->twoFactor;
 
         return $copy;
     }
@@ -92,6 +95,23 @@ final class Login
     {
         $copy = clone $this;
         $copy->remember = false;
+
+        return $copy;
+    }
+
+    /**
+     * Hand a correct password of an enrolled actor to `$twoFactor`'s challenge instead of signing
+     * in (D76 item 2).
+     *
+     * @throws InvalidArgumentException when the two flows use different guards
+     */
+    public function twoFactor(TwoFactor $twoFactor): self
+    {
+        if (($this->guard ?? Auth::getDefaultDriver()) !== $twoFactor->guardName()) {
+            throw new InvalidArgumentException('Login::twoFactor: the login and the challenge use different guards');
+        }
+        $copy = clone $this;
+        $copy->twoFactor = $twoFactor;
 
         return $copy;
     }
@@ -132,7 +152,11 @@ final class Login
         }
         RateLimiter::clear($key);
         $provider->rehashPasswordIfRequired($user, ['password' => $password]);
-        $guard->login($user, $this->remember && (bool) ($values['remember'] ?? false));
+        $remember = $this->remember && (bool) ($values['remember'] ?? false);
+        if ($this->twoFactor !== null) {
+            return $this->twoFactor->signIn($request, $user, $remember, Pages::intended($request, $home));
+        }
+        $guard->login($user, $remember);
 
         return self::signedIn($request, Pages::intended($request, $home));
     }

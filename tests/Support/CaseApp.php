@@ -24,6 +24,7 @@ use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormPreset;
+use Xite\Xitekit\Core\Layout\Head;
 use Xite\Xitekit\Core\Layout\Layout;
 use Xite\Xitekit\Core\Layout\LayoutKind;
 use Xite\Xitekit\Core\Layout\SharedProps;
@@ -127,7 +128,9 @@ final class CaseApp implements AuthBackend
                 ? SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(SharedUser::make((int) $user->getKey(), (string) $user->getAttribute('name')))
                 : SharedProps::guest('en')->translation('auth.field.email', 'Email')
                     ->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me')
-                    ->translation('auth.field.name', 'Name');
+                    ->translation('auth.field.name', 'Name')->translation('auth.field.code', 'Code')
+                    ->translation('auth.field.recovery_code', 'Recovery code')
+                    ->head(Head::make()->appName('Example App'));
         });
         Route::middleware('web')->post('/_case/sign-in', static function (Request $request) {
             $id = $request->input('id');
@@ -179,7 +182,7 @@ final class CaseApp implements AuthBackend
 
     public function provision(ResourceCase $case, CaseActor $actor): void
     {
-        CaseAuth::provision($actor);
+        CaseAuth::provision($case, $actor, $this->control);
     }
 
     public function sentMail(): array

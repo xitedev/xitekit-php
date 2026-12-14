@@ -20,12 +20,16 @@ use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
+use Xite\Xitekit\Laravel\Http\Middleware\NoStore;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
+use Xite\Xitekit\Laravel\Http\Middleware\TwoFactorGuard;
 use Xite\Xitekit\Laravel\Login;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\PasswordChange;
 use Xite\Xitekit\Laravel\PasswordReset;
 use Xite\Xitekit\Laravel\SignUps;
+use Xite\Xitekit\Laravel\TwoFactor;
+use Xite\Xitekit\Laravel\TwoFactor\DatabaseTwoFactorStore;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 use Xite\Xitekit\Testing\Cases\SentMail;
@@ -48,6 +52,13 @@ final readonly class CaseAuth
             'session.secure' => $this->control !== 'insecure-cookies',
             'session.same_site' => 'lax',
         ]);
+        // The seeds keep no remember token; a remember-me sign-in stores one.
+        $schema = DB::connection(CaseApp::CONNECTION)->getSchemaBuilder();
+        if (! $schema->hasColumn('users', 'remember_token')) {
+            $schema->table('users', static function (Blueprint $table): void {
+                $table->rememberToken();
+            });
+        }
         $home = (string) $auth->home;
         $login = $auth->login;
         $throttle = $auth->loginThrottle ?? null;
@@ -61,6 +72,23 @@ final readonly class CaseAuth
             $flow = $flow->limit(1000, 1);
         }
         $control = $this->control;
+        $twoFactor = $this->twoFactor($auth);
+        $signedIn = ['web', 'auth', 'auth.session'];
+        if ($twoFactor !== null) {
+            Container::getInstance()->instance(TwoFactor::class, $twoFactor);
+            // `no-two-factor-guard`: signed-in routes without the guard.
+            if ($control !== 'no-two-factor-guard') {
+                $signedIn[] = TwoFactorGuard::class;
+            }
+            // `two-factor-skipped`: an application that signs a correct password straight in.
+            if ($control !== 'two-factor-skipped') {
+                $flow = $flow->twoFactor($twoFactor);
+            }
+            $challenge = $auth->challenge;
+            Route::middleware(['web', 'guest'])->get((string) $challenge->url, static fn (Request $request) => $twoFactor->challengePage($request));
+            Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at((string) $challenge->url), 'guest'])
+                ->post((string) $challenge->endpoint, static fn (Request $request) => $twoFactor->challenge($request));
+        }
         Route::middleware(['web', 'guest'])->get((string) $login->url, static fn () => Pages::render(Page::form(AuthForms::login())))->name('login');
         Route::middleware(['web', FormValues::class, PageForm::at((string) $login->url), 'guest'])
             ->post((string) $login->endpoint, static function (Request $request) use ($flow, $home, $control) {
@@ -75,10 +103,47 @@ final readonly class CaseAuth
                 // `no-login-throttle`: an application that forgot the limit.
                 return ($control === 'no-login-throttle' ? $flow->limit(1000, 1) : $flow)->attempt($request, $home);
             });
-        Route::middleware(['web', 'auth', 'auth.session'])->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
+        Route::middleware($signedIn)->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
         $this->resets($auth, $lifted);
         $this->passwordChange($auth);
         Route::getRoutes()->refreshNameLookups();
+    }
+
+    /**
+     * The two-factor flow of `input.auth.challenge` (D76), on the package's tables, or null. Fault
+     * controls: `code-replay` (a store that takes any step again), `no-attempt-cap`,
+     * `no-actor-throttle`, `challenge-no-expiry`.
+     */
+    private function twoFactor(stdClass $auth): ?TwoFactor
+    {
+        if (! ($auth->challenge ?? null) instanceof stdClass) {
+            return null;
+        }
+        $schema = DB::connection(CaseApp::CONNECTION)->getSchemaBuilder();
+        if (! $schema->hasTable(DatabaseTwoFactorStore::TABLE)) {
+            $migration = require __DIR__.'/../../database/migrations/0000_00_00_000001_create_xitekit_two_factor_tables.php';
+            $migration->up();
+        }
+
+        return self::twoFactorOf($auth, $this->control);
+    }
+
+    /** @internal the flow of a case with `input.auth.challenge` */
+    public static function twoFactorOf(stdClass $auth, ?string $control): TwoFactor
+    {
+        $store = new DatabaseTwoFactorStore;
+        if ($control === 'code-replay') {
+            $store = new ReplayingTwoFactorStore($store);
+        }
+        $throttle = $auth->throttle ?? null;
+        $flow = TwoFactor::make($store, (string) $auth->login->url, (string) $auth->challenge->url)
+            ->lifetime($control === 'challenge-no-expiry' ? 3600 : (int) ($auth->lifetimeSeconds ?? 900))
+            ->maxAttempts($control === 'no-attempt-cap' ? 10 : (int) ($auth->maxAttempts ?? 5));
+        if ($throttle instanceof stdClass) {
+            $flow = $flow->throttle($control === 'no-actor-throttle' ? 100 : (int) $throttle->maxFailures, (int) $throttle->windowSeconds);
+        }
+
+        return $flow;
     }
 
     /** `profile.password` (D236) when the case lists it. */
@@ -230,10 +295,24 @@ final readonly class CaseAuth
         }
     }
 
-    /** D76 item 1: the actor's password, hashed as the application keeps it. */
-    public static function provision(CaseActor $actor): void
+    /**
+     * D76 item 1: the actor's password, hashed as the application keeps it, its reset token and
+     * its confirmed second factor.
+     */
+    public static function provision(ResourceCase $case, CaseActor $actor, ?string $control): void
     {
-        DB::connection(CaseApp::CONNECTION)->table('users')->where('id', $actor->id)
-            ->update(['password_hash' => Hash::make((string) $actor->password)]);
+        $db = DB::connection(CaseApp::CONNECTION);
+        $db->table('users')->where('id', $actor->id)->update(['password_hash' => Hash::make((string) $actor->password)]);
+        $token = $actor->raw->resetToken ?? null;
+        if (is_string($token) && $db->getSchemaBuilder()->hasTable('password_reset_tokens')) {
+            $db->table('password_reset_tokens')->insert(['email' => $actor->email, 'token' => Hash::make($token), 'created_at' => Carbon::now()]);
+        }
+        $auth = $case->input->auth ?? null;
+        $twoFactor = $actor->raw->twoFactor ?? null;
+        if ($auth instanceof stdClass && ($auth->challenge ?? null) instanceof stdClass && $twoFactor instanceof stdClass) {
+            $user = CaseAccount::query()->findOrFail($actor->id);
+            $codes = is_array($twoFactor->recoveryCodes ?? null) ? array_values(array_filter($twoFactor->recoveryCodes, is_string(...))) : [];
+            self::twoFactorOf($auth, $control)->enrollExisting($user, (string) $twoFactor->secret, $codes);
+        }
     }
 }
