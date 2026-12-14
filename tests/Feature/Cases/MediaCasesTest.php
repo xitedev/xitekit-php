@@ -134,3 +134,22 @@ it('catches a signed media redirect fault', function (string $control, string $p
     'a range streamed by the app' => ['signed-range-served-locally', 'manager: range-png: status 206, expected 302'],
     'the signature never checked' => ['signed-unchecked', 'manager: range-truncate: status 302, expected 404'],
 ]);
+
+it('passes the signed media cells and blocks cases (D210, D211)', function (string $name): void {
+    expect(ResourceCases::problems(new CaseApp, mediaCase($name)))->toBe([]);
+})->with(['signed-media-cells', 'signed-media-blocks']);
+
+it('catches a signed media cells or blocks fault', function (string $name, string $control, string $problem): void {
+    expect(implode("\n", ResourceCases::problems(new CaseApp($control), mediaCase($name))))->toContain($problem);
+})->with([
+    'rows answer cacheable' => ['signed-media-cells', 'rows-stored', 'manager: list: header Cache-Control "private, max-age=600", expected "no-store"'],
+    'unsigned cells' => ['signed-media-cells', 'cells-unsigned', 'manager: signed-png: status 404, expected 200'],
+    'unsigned blocks' => ['signed-media-blocks', 'blocks-unsigned', 'manager: signed-png: status 404, expected 200'],
+    'blocks without media.see' => ['signed-media-blocks', 'blocks-unfiltered', 'viewer: page: body'],
+    'cells without media.see' => ['signed-media-cells', 'blocks-unfiltered', 'viewer: page /items: leak: the body leaks `photo.png`'],
+    'cells without the column see' => ['signed-media-cells', 'no-see', 'readonly: page /items: leak: the body leaks `photo.png`'],
+    'cells of another team' => ['signed-media-cells', 'unscoped', 'manager: page /items: leak: the body leaks `gamma.png`'],
+    'detail page cacheable' => ['signed-media-blocks', 'signed-cacheable', 'manager: page: header Cache-Control "private, max-age=600", expected "no-store"'],
+    'blocks without both abilities' => ['signed-media-blocks', 'blocks-unfiltered', 'readonly: page: body'],
+    'a page of another team' => ['signed-media-blocks', 'unscoped', 'manager: page-outside: status 200, expected 404'],
+]);

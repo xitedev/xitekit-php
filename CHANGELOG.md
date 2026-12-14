@@ -323,6 +323,10 @@ README.
   storage's error message. `TemporaryOverrides` carries the type, `no-store` and the attachment
   disposition to sign (`s3()` gives the presigned `GET` options). The runner checks
   `temporaryLocation`. signed-media-redirect passes, with its fault controls.
+- Signed media cells and blocks part d1 (XIT-539, D210, D211): the workbench signs the URLs of
+  media cells and media blocks through `SignedMedia` and answers those tables, rows and detail
+  pages exactly `no-store`; every case with `input.media` registers the media endpoint.
+  signed-media-cells and signed-media-blocks pass, with their fault controls.
 - Spec pin moved to `b5af3c3` (XIT-516, still 1.4.0): form and resolve upload values take kept
   `{id}` or well-formed upload `{token}` items (D69 item 9), never one bare item on a list field,
   at most `maxFiles`; resolve patches of upload fields are checked and bad ones left out; upload

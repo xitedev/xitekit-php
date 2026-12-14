@@ -42,7 +42,8 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * scope and ability checks. Controls: `signed-unchecked`, `signed-long-life` (served up to 20
  * minutes), `signed-referrer`, `signed-json-refusal`, `signed-range-skips-checks`,
  * `signed-range-past-end-before-verify`, `signed-shaped-before-verify` (a suffix or open-ended
- * range served first); `signed-cacheable` and `media-see-alone` live in {@see CaseForms}. In
+ * range served first); `signed-cacheable` and `media-see-alone` live in {@see CaseForms} (and
+ * `signed-cacheable` in {@see CaseDetail}). In
  * redirect mode (`media.signed.redirect`, D143) a verified URL goes through {@see MediaRedirect}
  * to the fake storage; controls `redirect-*` (see {@see storageUrl}, {@see redirectFault}),
  * `redirect-refusals` and `signed-range-served-locally`.

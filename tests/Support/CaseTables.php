@@ -57,6 +57,7 @@ use Xite\Xitekit\Laravel\InvalidTableQuery;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Runs;
+use Xite\Xitekit\Laravel\SignedMedia;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -72,6 +73,9 @@ use Xite\Xitekit\Testing\Cases\ResourceCase;
  * `see` gate, `searches-masked` searches the declared fields whatever the actor sees,
  * `sorts-masked` sorts by a masked column past the query, `no-query-errors` renders a visit
  * without its query errors, `drops-invalid` answers a JSON call with invalid filters dropped, `grants-cors` grants the request's origin on the selection call.
+ *
+ * Signed media cells (D210): `cells-unsigned` sends the endpoint URL with a dead `?expires=0`,
+ * `rows-stored` lets the table answers be stored privately.
  */
 final readonly class CaseTables
 {
@@ -413,7 +417,7 @@ final readonly class CaseTables
         $buttons = $table->rowButtonKeys();
         $rows = [];
         foreach (array_slice($listed, $query->offset(), $query->perPage) as $record) {
-            $row = $this->cells($table, $actor, $record);
+            $row = $this->cells($table, $actor, $record, $request);
             if ($buttons !== []) {
                 $row->buttons(...array_values(array_filter($buttons, fn (string $key): bool => $this->rowAllows($key, $record))));
             }
@@ -441,10 +445,10 @@ final readonly class CaseTables
         if (Client::of($request) !== Client::Json) {
             $page = Page::table($table, $table->visibleData($data));
 
-            return Pages::render($this->control === 'no-query-errors' ? $page : $page->queryErrors($query))->toResponse($request);
+            return $this->signedAnswer(Pages::render($this->control === 'no-query-errors' ? $page : $page->queryErrors($query))->toResponse($request));
         }
 
-        return new JsonResponse($table->visibleData($data));
+        return $this->signedAnswer(new JsonResponse($table->visibleData($data)));
     }
 
     /**
@@ -642,7 +646,7 @@ final readonly class CaseTables
     }
 
     /** @param array<string, int|string|null> $record */
-    private function cells(Table $table, CaseActor $actor, array $record): Row
+    private function cells(Table $table, CaseActor $actor, array $record, Request $request): Row
     {
         $key = $record[(string) $this->case->input->resource->key] ?? null;
         $row = Row::of(is_int($key) ? $key : throw new LogicException('the workbench lists integer keys only'));
@@ -653,7 +657,7 @@ final readonly class CaseTables
                 continue;
             }
             if ($column->type === 'media') {
-                $cell = $this->mediaCell($key);
+                $cell = $this->mediaCell($key, $request);
                 if ($cell !== null) {
                     $row->cell($name, $cell);
                 }
@@ -680,19 +684,36 @@ final readonly class CaseTables
         return $row;
     }
 
+    /** D210: an answer of a signed media cells case is exactly `no-store` (control `rows-stored`: stored privately). */
+    private function signedAnswer(Response $answer): Response
+    {
+        if (! isset($this->case->input->media->signed)) {
+            return $answer;
+        }
+
+        return $this->control === 'rows-stored' ? ExactHeaderBag::cacheControl($answer, 'private, max-age=600') : SignedMedia::answer($answer);
+    }
+
     /** D165 item 2: whether the actor holds the case's `media.see` (control `blocks-unfiltered`: always). */
     private function mediaSee(CaseActor $actor): bool
     {
         return $this->control === 'blocks-unfiltered' || $this->can($actor, $this->case->input->media->see ?? null);
     }
 
-    /** D165 item 2: the row's own media in id order at the checked endpoint; none is no cell. */
-    private function mediaCell(int $key): ?Cell
+    /**
+     * D165 item 2: the row's own media in id order at the checked endpoint; none is no cell. In a
+     * signed case each URL is signed for this actor and login session (D210; control
+     * `cells-unsigned` sends the endpoint URL with a dead `?expires=0`).
+     */
+    private function mediaCell(int $key, Request $request): ?Cell
     {
         $media = $this->case->input->media;
+        $signer = isset($media->signed) && $this->control !== 'cells-unsigned' ? CaseMedia::signer($media) : null;
+        $unsigned = isset($media->signed) && $this->control === 'cells-unsigned';
         $items = [];
         foreach (DB::connection(CaseApp::CONNECTION)->table((string) $media->table)->where((string) $media->foreignKey, $key)->orderBy('id')->get() as $file) {
-            $items[] = Media::of((int) $file->id, str_replace('{id}', (string) $file->id, (string) $media->url), null, (string) $file->name, (string) $file->mime);
+            $path = str_replace('{id}', (string) $file->id, (string) $media->url);
+            $items[] = Media::of((int) $file->id, $signer?->url($request, $path) ?? ($unsigned ? $path.'?expires=0' : $path), null, (string) $file->name, (string) $file->mime);
         }
 
         return $items === [] ? null : Cell::empty()->media($items);
