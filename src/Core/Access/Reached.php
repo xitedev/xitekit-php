@@ -32,4 +32,19 @@ final readonly class Reached
     {
         return new self($key, $record);
     }
+
+    /**
+     * The same reached key with a record derived from this one (its Eloquent model, a media
+     * owner). Derive only from the reached record, never from the request: what it leads to
+     * counts as reached through the scope.
+     *
+     * @template T
+     *
+     * @param  callable(TRecord): T  $derive
+     * @return self<T>
+     */
+    public function map(callable $derive): self
+    {
+        return new self($this->key, $derive($this->record));
+    }
 }
