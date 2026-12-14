@@ -141,13 +141,16 @@ final class Column
         return $column;
     }
 
-    public static function media(string $name, Display $display): self
+    /** A `media` column, shown as `$display` or as the renderer's default when null. */
+    public static function media(string $name, ?Display $display = null): self
     {
-        if (! in_array($display, [Display::Image, Display::Gallery, Display::File], true)) {
+        if ($display !== null && ! in_array($display, [Display::Image, Display::Gallery, Display::File], true)) {
             throw new InvalidArgumentException("`display: {$display->value}` does not fit a media column");
         }
         $column = new self(ColumnType::Media, $name);
-        $column->own['display'] = $display->value;
+        if ($display !== null) {
+            $column->own['display'] = $display->value;
+        }
 
         return $column;
     }

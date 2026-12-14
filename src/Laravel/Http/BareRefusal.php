@@ -33,6 +33,17 @@ final class BareRefusal extends Response
         return $this;
     }
 
+    /**
+     * Under php-fpm or mod_php, PHP itself sends `Content-Type: text/html` from
+     * `default_mimetype` for an answer without one; a bare refusal has no type.
+     */
+    public function sendHeaders(?int $statusCode = null): static
+    {
+        ini_set('default_mimetype', '');
+
+        return parent::sendHeaders($statusCode);
+    }
+
     public function setContent(?string $content): static
     {
         if ($content !== null && $content !== '') {

@@ -13,10 +13,10 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file'];
 
     /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['file', 'pageTitle', 'setCookies', 'rememberDevice', 'temporaryLocation'];
+    private const array LATER = ['pageTitle', 'setCookies', 'rememberDevice', 'temporaryLocation'];
 
     private function __construct() {}
 
@@ -83,6 +83,19 @@ final class Steps
 
             return $problems;
         }
+        // `file {kind}` (D130): the body is that synthetic file, byte for byte.
+        if (property_exists($expected, 'file')) {
+            foreach (['body', 'bodyFile', 'schema', 'has', 'capture'] as $other) {
+                if (property_exists($expected, $other)) {
+                    throw new MalformedCase("{$id}: `file` goes with no `{$other}`");
+                }
+            }
+            if ($expected->file instanceof stdClass && isset($expected->file->range)) {
+                throw new MalformedCase("{$id}: `file.range` goes only with `statusIn`");
+            }
+
+            return [...$problems, ...Files::wholeProblems($id, Files::kind($id, $expected->file), $answer)];
+        }
         $has = is_array($expected->has ?? null) ? array_values(array_filter($expected->has, is_string(...))) : null;
         if ($schema === null && ! $hasBody && $has === null) {
             $bare = self::bareBodyProblem($id, $status, $answer->body);
@@ -137,27 +150,53 @@ final class Steps
     /**
      * `statusIn` (D133, D163, D199): an `OPTIONS` step, a credentialed `POST` from a foreign
      * `Origin` (exactly `[200, 403]`) or a plain Inertia visit (exactly `[200, 302, 303]`),
-     * checked on status and headers only. Served ranges come with the media task.
+     * checked on status and headers only, or a served `Range` of a media file (D214, D216,
+     * D218, D220), whose body is checked too.
      *
      * @return list<string>
      */
     private static function statusIn(ResourceBackend $backend, string $id, stdClass $step, stdClass $expected, Answer $answer): array
     {
-        if (isset($expected->file)) {
-            throw new MalformedCase("{$id}: this runner does not check served ranges yet");
-        }
         $method = $step->method ?? 'GET';
         $headers = $step->headers ?? null;
         $headers = $headers instanceof stdClass ? get_object_vars($headers) : [];
+        $stepHeader = static function (string $wanted) use ($headers): mixed {
+            $name = array_find(array_keys($headers), static fn (string|int $name): bool => strcasecmp((string) $name, $wanted) === 0);
+
+            return $name === null ? null : $headers[$name];
+        };
+        // D214: `[200, 206]` with `file.range` on a served `Range` of a media file; D216, D218:
+        // `[200, 416]` when the range starts past the end of the file or is reversed.
+        $range = null;
+        $kind = null;
+        $size = 0;
+        if (property_exists($expected, 'file')) {
+            $kind = Files::kind($id, $expected->file);
+            $size = strlen(Multipart::file($kind));
+            $range = $expected->file instanceof stdClass ? ($expected->file->range ?? null) : null;
+            if (! $range instanceof stdClass || ! is_int($range->start ?? null) || ! is_int($range->end ?? null) || $range->start < 0 || $range->end < 0) {
+                throw new MalformedCase("{$id}: `file.range` has integer `start` and `end`");
+            }
+        }
+        $bounds = $range === null ? null : [$range->start, $range->end];
+        $pastEnd = $bounds !== null && ($bounds[0] > $bounds[1] || $bounds[0] >= $size);
+        $rangeHeader = $stepHeader('Range');
+        $ranged = $bounds !== null && $method === 'GET' && is_string($rangeHeader);
+        if ($bounds !== null && (! $ranged || $stepHeader('If-Range') !== null || Files::askedRange((string) $rangeHeader, $size) !== $bounds)) {
+            throw new MalformedCase("{$id}: `file.range` goes on a GET step whose Range header asks for that range");
+        }
         $foreignPost = $method === 'POST' && array_any(array_keys($headers), static fn (string|int $name): bool => strcasecmp((string) $name, 'Origin') === 0
             && is_string($headers[$name]) && $headers[$name] !== $backend->origin());
         $url = is_string($step->url ?? null) ? $step->url : '';
         $plainVisit = $method === 'GET' && $headers === ['X-Inertia' => 'true']
             && strpbrk($url, '?#') === false && ! str_starts_with($url, '/_xk/');
-        if ($method !== 'OPTIONS' && ! $foreignPost && ! $plainVisit) {
+        if ($method !== 'OPTIONS' && ! $foreignPost && ! $plainVisit && ! $ranged) {
             throw new MalformedCase("{$id}: `statusIn` goes on OPTIONS steps, foreign-origin POSTs, plain Inertia visits and served ranges");
         }
-        foreach (['status', 'body', 'bodyFile', 'schema', 'has', 'capture', 'location', 'document', 'bodyValues', 'pageTitle'] as $other) {
+        foreach (['status', 'body', 'bodyFile', 'schema', 'has', 'capture', 'location', 'file', 'document', 'bodyValues', 'pageTitle'] as $other) {
+            if ($ranged && $other === 'file') {
+                continue;
+            }
             if (property_exists($expected, $other)) {
                 throw new MalformedCase("{$id}: `statusIn` goes with no `{$other}`");
             }
@@ -166,8 +205,17 @@ final class Steps
         $listed = array_values(array_filter($allowed, is_int(...)));
         sort($listed);
         if (count($listed) < 2 || count($listed) !== count($allowed)
-            || ! array_all($listed, static fn (int $want): bool => in_array($want, [200, 204, 302, 303, 400, 403, 404, 405], true))) {
-            throw new MalformedCase("{$id}: `statusIn` lists two or more of 200, 204, 302, 303, 400, 403, 404, 405");
+            || ! array_all($listed, static fn (int $want): bool => in_array($want, [200, 204, 206, 302, 303, 400, 403, 404, 405, 416], true))) {
+            throw new MalformedCase("{$id}: `statusIn` lists two or more of 200, 204, 206, 302, 303, 400, 403, 404, 405, 416");
+        }
+        if ($ranged && $pastEnd && $listed !== [200, 416]) {
+            throw new MalformedCase("{$id}: `statusIn` on a served range past the end or reversed is exactly [200, 416]");
+        }
+        if ($ranged && ! $pastEnd && $listed !== [200, 206]) {
+            throw new MalformedCase("{$id}: `statusIn` on a served range is exactly [200, 206]");
+        }
+        if (! $ranged && (in_array(206, $listed, true) || in_array(416, $listed, true))) {
+            throw new MalformedCase("{$id}: `statusIn` lists 206 or 416 only on a served range");
         }
         if ($foreignPost && $listed !== [200, 403]) {
             throw new MalformedCase("{$id}: `statusIn` on a foreign-origin POST is exactly [200, 403]");
@@ -183,6 +231,16 @@ final class Steps
             $bare = self::bareBodyProblem($id, $answer->status, $answer->body);
             if ($bare !== null) {
                 $problems[] = $bare;
+            }
+        }
+        if ($kind !== null) {
+            // D216: of the step's headers only a pinned-absent `Access-Control-Allow-Origin`
+            // applies to a 416.
+            if ($pastEnd && $answer->status === 416) {
+                return [...$problems, ...Files::unsatisfiableProblems($id, $expected, $size, $answer)];
+            }
+            if ($answer->status === 200 || ($answer->status === 206 && ! $pastEnd)) {
+                $problems = [...$problems, ...Files::rangeProblems($id, $kind, $bounds, $answer)];
             }
         }
 

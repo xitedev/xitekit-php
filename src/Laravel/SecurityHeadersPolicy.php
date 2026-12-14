@@ -245,7 +245,8 @@ final readonly class SecurityHeadersPolicy
         $replaceIf = static fn (bool $weaker): string => $weaker ? 'replace' : 'keep';
 
         return match ($name) {
-            'content-security-policy' => in_array($ours, $existing, true) ? 'keep' : 'add',
+            // A served upload's sandbox policy allows nothing: a page policy beside it adds nothing.
+            'content-security-policy' => in_array($ours, $existing, true) || $existing === [Untrusted::FILE_CSP] ? 'keep' : 'add',
             'cache-control' => (static function () use ($joined, $replaceIf): string {
                 $set = self::directives($joined, ',');
 
