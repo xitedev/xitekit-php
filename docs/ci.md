@@ -1,8 +1,8 @@
 # CI and local checks
 
 `scripts/check-all.sh` is the merge gate: every change runs it before it is pushed. The
-workflow `.github/workflows/ci.yml` runs the same checks only when a maintainer starts it
-(`workflow_dispatch`); pushes and pull requests trigger nothing.
+workflow `.github/workflows/ci.yml` runs the same checks on every push to `main`, on pull
+requests into `main` from branches of this repository, and by hand (`workflow_dispatch`).
 
 ## Local tools
 
@@ -20,8 +20,8 @@ same-host check; pin the hash in the workflow once it is confirmed from a second
 
 ## Workflow
 
-The runner host needs Docker (container jobs). Only maintainers start runs, on any branch they
-choose, so the workflow holds no secrets and the runner group should allow this repository
+The runner host needs Docker (container jobs). Fork pull requests are skipped by the job's fork guard
+(`github.event.pull_request.head.repo.full_name == github.repository`), so the workflow holds no secrets and the runner group should allow this repository
 only.
 
 One job in the self-hosted runners (`runs-on: [self-hosted, linux, x64]`), inside the official

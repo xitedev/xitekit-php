@@ -25,7 +25,7 @@ released yet; the plan is `docs/backlog.md`.
 | `spec.lock`, `spec/` | The pinned spec, byte for byte |
 | `scripts/` | `check-all.sh` and the checks it runs, `sync-spec.sh`, `check-spec.sh` |
 | `docs/backlog.md` | Task index (PHP-n with XIT-NNN) and briefs |
-| `docs/ci.md` | Local gate, manual workflow, cloud recipe |
+| `docs/ci.md` | Local gate, CI workflow, cloud recipe |
 
 ## Commands
 
@@ -51,7 +51,7 @@ bash scripts/sync-spec.sh --from ../xitekit-spec   # repin after editing spec.lo
    one. Conventional Commits in English with the number in the title, squash-merged.
 6. **Review before merge.** `scripts/check-all.sh`, then an independent review of the diff
    (a security review for security tasks); record the outcome in the PR body.
-7. **CI is manual.** Never start the workflow per change (`docs/ci.md`).
+7. **CI runs on push.** Pushes to `main` and pull requests start `CI`; never start it by hand (`docs/ci.md`).
 8. **Docs move with code.** README, `CHANGELOG.md`, the backlog row.
 
 ## Never
