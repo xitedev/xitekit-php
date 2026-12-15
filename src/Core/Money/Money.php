@@ -10,6 +10,7 @@ use IntlException;
 use InvalidArgumentException;
 use JsonSerializable;
 use NumberFormatter;
+use ResourceBundle;
 use stdClass;
 use ValueError;
 
@@ -213,6 +214,7 @@ final readonly class Money implements JsonSerializable
         if ($text === false || $count($text) !== strlen($digits)) {
             return $rounded->toString().' '.$this->currency->code;
         }
+        $text = self::withMinimumGrouping($text, $locale, $intDigits, $formatter);
         $zero = mb_ord($formatter->getSymbol(NumberFormatter::ZERO_DIGIT_SYMBOL) ?: '0', 'UTF-8');
         $next = 0;
 
@@ -223,6 +225,30 @@ final readonly class Money implements JsonSerializable
             },
             $text,
         );
+    }
+
+    /**
+     * CLDR `minimumGroupingDigits` (2 in `ka`: `1234,50 ₾` but `12 345,50 ₾`), which the legacy
+     * NumberFormatter API ignores: with fewer integer digits than the grouping size plus that
+     * minimum, the grouping separator is left out, as `Intl.NumberFormat` writes it.
+     */
+    private static function withMinimumGrouping(string $text, string $locale, int $intDigits, NumberFormatter $formatter): string
+    {
+        $bundle = ResourceBundle::create($locale, null);
+        $elements = $bundle instanceof ResourceBundle ? $bundle->get('NumberElements') : null;
+        $minimum = $elements instanceof ResourceBundle ? $elements->get('minimumGroupingDigits') : null;
+        $minimum = is_string($minimum) || is_int($minimum) ? (int) $minimum : 1;
+        $size = $formatter->getAttribute(NumberFormatter::GROUPING_SIZE);
+        $size = is_int($size) && $size > 0 ? $size : 3;
+        if ($minimum <= 1 || $intDigits >= $size + $minimum) {
+            return $text;
+        }
+        $separator = $formatter->getSymbol(NumberFormatter::MONETARY_GROUPING_SEPARATOR_SYMBOL);
+        if ($separator === false || $separator === '') {
+            return $text;
+        }
+
+        return (string) preg_replace('/(?<=\p{Nd})'.preg_quote($separator, '/').'(?=\p{Nd})/u', '', $text);
     }
 
     /** The amount text: `"12.50"`. */
