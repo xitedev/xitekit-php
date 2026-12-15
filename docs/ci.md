@@ -26,7 +26,9 @@ only.
 
 One job in the self-hosted runners (`runs-on: [self-hosted, linux, x64]`), inside the official
 `php:8.5-cli` image pinned by digest, extensions built with `docker-php-ext-install` from the
-image's own sources plus the system libraries they need. Rules as in the other xitekit
+image's own sources plus the system libraries they need. `intl` is built against ICU 78.3 (CLDR 48.0), the official unicode-org binary
+release checked against a pinned sha256, because the spec's money vectors record that version
+and Debian's ICU 76 formats some currencies with other fraction digits (HUF). Rules as in the other xitekit
 repositories: no secrets, `contents: read`, `persist-credentials: false`, third-party actions
 pinned by full commit SHA, a timeout on every job, a superseded run cancelled.
 

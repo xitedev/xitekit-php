@@ -48,8 +48,17 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update
-          apt-get install -y --no-install-recommends unzip ripgrep libicu-dev libzip-dev libpq-dev
+          apt-get install -y --no-install-recommends unzip ripgrep libzip-dev libpq-dev
+          # ICU 78.3 (CLDR 48.0), the version the spec's money/phone vectors record (fixtures
+          # money/format case.json): the official unicode-org build, sha256-pinned, into /usr/local,
+          # so intl is built against it instead of Debian's libicu76 (CLDR 46: other HUF digits).
+          curl -fsSL -o /tmp/icu.tgz https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-Ubuntu22.04-x64.tgz
+          echo "9c8abe58a20cf82ea22341d8125272094f7fca2414173cbc2d8742feb84566a2  /tmp/icu.tgz" | sha256sum -c -
+          tar -xzf /tmp/icu.tgz -C / --strip-components=1 icu/usr/local
+          rm /tmp/icu.tgz
+          ldconfig
           docker-php-ext-install -j"$(nproc)" intl zip bcmath exif pdo_pgsql pdo_mysql
+          test "$(php -r 'echo INTL_ICU_VERSION;')" = 78.3
       - name: Composer
         run: |
           set -euo pipefail
