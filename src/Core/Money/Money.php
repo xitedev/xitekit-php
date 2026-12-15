@@ -239,12 +239,12 @@ final readonly class Money implements JsonSerializable
         $minimum = $elements instanceof ResourceBundle ? $elements->get('minimumGroupingDigits') : null;
         $minimum = is_string($minimum) || is_int($minimum) ? (int) $minimum : 1;
         $size = $formatter->getAttribute(NumberFormatter::GROUPING_SIZE);
-        $size = is_int($size) && $size > 0 ? $size : 3;
+        $size = $size > 0 ? (int) $size : 3;
         if ($minimum <= 1 || $intDigits >= $size + $minimum) {
             return $text;
         }
         $separator = $formatter->getSymbol(NumberFormatter::MONETARY_GROUPING_SEPARATOR_SYMBOL);
-        if ($separator === false || $separator === '') {
+        if ($separator === '') {
             return $text;
         }
 
