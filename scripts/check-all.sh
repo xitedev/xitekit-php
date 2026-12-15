@@ -58,7 +58,7 @@ if [ "${XK_SKIP_GITLEAKS:-}" != 1 ]; then
   need gitleaks "gitleaks 8.28.0, see docs/ci.md"
   [ "$(gitleaks version | sed 's/^v//')" = 8.28.0 ] || { echo "check-all: gitleaks 8.28.0 expected" >&2; exit 1; }
   step gitleaks
-  gitleaks detect --source . --redact --exit-code 1
-  gitleaks dir . --redact --exit-code 1
+  gitleaks detect --source . --verbose --redact --exit-code 1
+  gitleaks dir . --verbose --redact --exit-code 1
 fi
 printf '\ncheck-all: every check passed\n'
