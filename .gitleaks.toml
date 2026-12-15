@@ -53,3 +53,11 @@ regexes = [
 [[allowlists]]
 description = "Composer dependencies, not part of the repository"
 paths = ['''^vendor/''']
+
+# Tool caches, never committed (`.gitignore`): PHPStan's compiled DI container dumps the process
+# environment, and in the CI image that holds GPG_KEYS, the public fingerprints of the PHP
+# release managers' keys, which generic-api-key matches. The caches are generated from the
+# tracked sources, which both scans already cover.
+[[allowlists]]
+description = "PHPStan and PHPUnit caches, generated and git-ignored"
+paths = ['''^\.phpstan\.cache/''', '''^\.phpunit\.cache/''']
