@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           apt-get update
           apt-get install -y --no-install-recommends unzip ripgrep libicu-dev libzip-dev libpq-dev
-          docker-php-ext-install -j"$(nproc)" intl zip bcmath pdo_pgsql pdo_mysql
+          docker-php-ext-install -j"$(nproc)" intl zip bcmath exif pdo_pgsql pdo_mysql
       - name: Composer
         run: |
           set -euo pipefail

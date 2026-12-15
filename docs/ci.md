@@ -6,7 +6,7 @@ requests into `main` from branches of this repository, and by hand (`workflow_di
 
 ## Local tools
 
-PHP 8.5 with `intl`, `mbstring`, `pdo_sqlite`, `pdo_pgsql`, `pdo_mysql`, `bcmath`, `zip`;
+PHP 8.5 with `intl`, `mbstring`, `pdo_sqlite`, `pdo_pgsql`, `pdo_mysql`, `bcmath`, `zip`, `exif` (spatie/laravel-medialibrary);
 Composer 2; `ripgrep`; gitleaks 8.28.0 (or `XK_SKIP_GITLEAKS=1`). `XK_PHP` names a wrapper
 that runs the PHP steps elsewhere (for example in a container), `XK_TEST_FILTER` narrows the
 tests while iterating, `XITEKIT_SPEC_DIR` points `check-spec.sh` at a local spec checkout.
@@ -36,7 +36,7 @@ Every job of `ci.yml` runs in its container; nothing is shared with the host or 
 except what the GitHub runner itself bind-mounts into every job container: the work directory
 (`/__w`, with the checkout, `_temp`, `_actions` and the tool cache `_tool`), the job's
 `HOME` (`/github/home`) and `/var/run/docker.sock`. The workflows keep their own state off
-those mounts: `GIT_CONFIG_GLOBAL`, `XDG_CACHE_HOME`, `COMPOSER_HOME` point into the container's `/tmp/xk`, so
+those mounts: `GIT_CONFIG_GLOBAL`, `XDG_CACHE_HOME`, `COMPOSER_HOME` point into the container's `/tmp`, so
 `git config --global` (the `safe.directory` step), caches and tools vanish with the
 container. The checkout is cleaned (`git clean -ffdx`) by `actions/checkout` at the start of
 every job. The Docker socket mount is added by the runner and cannot be removed from a
