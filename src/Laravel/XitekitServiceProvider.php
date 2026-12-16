@@ -20,6 +20,7 @@ use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Laravel\Events\PasswordChanged;
@@ -35,6 +36,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\RobotsTag;
 use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
+use Xite\Xitekit\Laravel\Social\SocialAuth;
 
 final class XitekitServiceProvider extends ServiceProvider
 {
@@ -130,6 +132,17 @@ final class XitekitServiceProvider extends ServiceProvider
         Event::listen([PasswordChanged::class, PasswordReset::class, OtherDeviceLogout::class], function (PasswordChanged|PasswordReset|OtherDeviceLogout $event): void {
             if ($this->app->bound(TwoFactor::class)) {
                 $this->app->make(TwoFactor::class)->forgetDevices($event->user);
+            }
+        });
+        // D215 item 7: a password reset removes the actor's provider links.
+        Event::listen([PasswordChanged::class, PasswordReset::class], function (PasswordChanged|PasswordReset $event): void {
+            if (($event instanceof PasswordReset || $event->byReset) && $this->app->bound(SocialAuth::class)) {
+                try {
+                    $this->app->make(SocialAuth::class)->forgetLinks($event->user);
+                } catch (\Throwable) {
+                    // The reset is done; a store failure must not turn it into an error page.
+                    Log::error('xitekit: the provider links of a reset account were not removed');
+                }
             }
         });
         Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');

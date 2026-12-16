@@ -435,3 +435,16 @@ README.
   `AuthBackend::sentCodes()` is new: test adapters implementing `AuthBackend` must add it.
   Runner: auth cases with `identifier: "phone"`, `effects.sms`, code twins in pairs, no code
   sent by a refused CSRF step. Case phone-enumeration passes.
+- Sign-in through a provider part b (XIT-542, D215, a port of xitekit-rs `social.rs`):
+  `Laravel\Social\SocialAuth` over the application's `SocialAccounts`, with `Provider::google()`
+  and `Provider::telegram()` configured from `services.{id}`. The package runs the OpenID Connect
+  code flow itself: a single-use flow record per start (10 minutes, bound to the session; a link
+  also to the actor and the login session), state, PKCE S256 and a Google nonce, ID token claim
+  checks (`iss`, `aud`/`azp`, `exp`, `iat`, `sub`), Telegram tokens verified against its keys
+  (RS256 of 2048 bits or more, or ES256; `crit` refused; keys refetched at most once a minute).
+  Every refused sign-in answers the same `303` to the login page; the reason goes to the log and
+  `SocialAccounts::onEvent()`. A found actor goes through `TwoFactor::signIn()`; Telegram needs
+  two-factor. `profile.social` state, form and `link`/`unlink` actions (re-authenticated, ending
+  the other sessions); a password reset removes the links. `TwoFactor::endOtherSessions()`,
+  `reauthentication()`, `sessionPassed()` and `challengesAt()` are new. A link needs a session
+  that passed the current factor and the actor's credentials as of the link request.

@@ -82,6 +82,15 @@ code sign-in, sign-up and forgot forms, `verify()` on the code page (then sign i
 `PageForm::at(...)` and `NoStore`. A phone password login checks one hash for every number and
 answers `Login::FAILED` alike. The cache must be shared and count atomically.
 
+Sign-in through a provider (D215): extend `Social\SocialAccounts` over a links table (unique
+`(provider, subject)` and `(actor, provider)`), set `services.google` / `services.telegram`
+(`client_id`, `client_secret`, absolute `redirect`) and bind one
+`SocialAuth::make(accounts, twoFactor, '/login', '/profile/social', '/dashboard')` with
+`->provider(Provider::google('/auth/google/redirect'))` as a container singleton. Serve
+`start()` and `callback()` on `web` routes, `settingsForm()` and `action()` on signed-in ones,
+and add `...$social->providers()` to the login form. The session cookie must be `SameSite=Lax`;
+the cache keeps Telegram's signing keys, so no other tenant may write to it.
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It
