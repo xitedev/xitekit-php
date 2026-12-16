@@ -624,6 +624,75 @@ final class TwoFactor
         return self::noStore($this->acted($request, $action));
     }
 
+    /**
+     * Ends every other session of `$user` (a new epoch: sessions bound before it end at the
+     * guard, remember-me companions included) and forgets the remembered devices; this session
+     * stays signed in on the new epoch. For security changes outside this class, such as linking
+     * or unlinking a sign-in provider (D215 item 6).
+     */
+    public function endOtherSessions(Request $request, Authenticatable $user): void
+    {
+        $this->rotate($this->actor($user));
+        $this->store->forgetDevices($user);
+        $this->rebind($request, $user, $this->store->enrollment($user));
+    }
+
+    /**
+     * The re-authentication of another settings action (the current password, or a code for an
+     * actor without one, under the same per-actor limits): null when proved, otherwise the
+     * plain-JSON `422` or `429` answer.
+     */
+    public function reauthentication(Request $request, Authenticatable $user): ?Response
+    {
+        if (! self::hasPassword($user) && $this->store->enrollment($user) === null) {
+            // Neither a password nor a factor proves this actor: nothing re-authenticates.
+            return self::refusal(403, 'This action is unauthorized.');
+        }
+        try {
+            $this->reauthenticate($user, self::values($request));
+        } catch (ValidationException|TooManyRequestsHttpException $refused) {
+            return self::refusedAnswer($refused);
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether this session passed the actor's current second factor in the current epoch (what
+     * {@see Http\Middleware\TwoFactorGuard} checks): false for a session another session's
+     * change, a confirm or a disable ended.
+     */
+    public function sessionPassed(Request $request, Authenticatable $user): bool
+    {
+        $bound = $request->session()->get(self::SESSION_VERSION);
+        $enrollment = $this->store->enrollment($user);
+
+        return is_string($bound) && $this->anyKey(fn (string $key): string => $this->version($key, $user, $enrollment), $bound);
+    }
+
+    /** Whether `$location` (a redirect of {@see self::signIn()}) is the challenge page. */
+    public function challengesAt(string $location): bool
+    {
+        return $location === $this->challengePage;
+    }
+
+    private static function refusedAnswer(ValidationException|TooManyRequestsHttpException $refused): JsonResponse
+    {
+        if ($refused instanceof ValidationException) {
+            $errors = $refused->errors();
+            $field = (string) array_key_first($errors);
+            $first = $errors[$field] ?? [];
+            $message = is_array($first) && is_string($first[0] ?? null) ? $first[0] : self::CODE_INVALID;
+
+            return new JsonResponse(ValidationError::of($field, $message)->message($message), 422);
+        }
+        $answer = new JsonResponse(['message' => PageFormAnswers::THROTTLE_BODY], 429);
+        $retry = $refused->getHeaders()['Retry-After'] ?? 1;
+        $answer->headers->set('Retry-After', (string) max(1, is_numeric($retry) ? (int) $retry : 1));
+
+        return $answer;
+    }
+
     private function acted(Request $request, string $action): Response
     {
         if ($request->hasHeader('X-Inertia') || trim((string) $request->header('X-Xitekit')) !== '1') {
@@ -654,16 +723,8 @@ final class TwoFactor
                 'recovery-codes' => $this->regenerate($user, $values),
                 default => $this->disable($request, $user, $values),
             };
-        } catch (ValidationException $refused) {
-            $errors = $refused->errors();
-            $field = (string) array_key_first($errors);
-            $first = $errors[$field] ?? [];
-            $message = is_array($first) && is_string($first[0] ?? null) ? $first[0] : self::CODE_INVALID;
-            $answer = new JsonResponse(ValidationError::of($field, $message)->message($message), 422);
-        } catch (TooManyRequestsHttpException $refused) {
-            $answer = new JsonResponse(['message' => PageFormAnswers::THROTTLE_BODY], 429);
-            $retry = $refused->getHeaders()['Retry-After'] ?? 1;
-            $answer->headers->set('Retry-After', (string) max(1, is_numeric($retry) ? (int) $retry : 1));
+        } catch (ValidationException|TooManyRequestsHttpException $refused) {
+            $answer = self::refusedAnswer($refused);
         }
 
         return $answer;
