@@ -15,6 +15,7 @@ run() { ${XK_PHP:-} "$@"; }
 
 need rg "install ripgrep"
 need git "install git"
+need perl "install perl (check-agents)"
 
 step php
 run php -r 'version_compare(PHP_VERSION, "8.5.0", ">=") || exit(1); echo PHP_VERSION, " ICU ", INTL_ICU_VERSION, PHP_EOL;'
@@ -35,6 +36,8 @@ else
 fi
 step check-spec
 bash scripts/check-spec.sh ${XITEKIT_SPEC_DIR:+--from "$XITEKIT_SPEC_DIR"}
+step check-agents
+bash scripts/check-agents.sh ${XITEKIT_SPEC_DIR:+--from "$XITEKIT_SPEC_DIR"}
 step scrub
 bash scripts/check-scrub.sh
 step license

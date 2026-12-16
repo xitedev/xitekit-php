@@ -107,7 +107,7 @@ it('passes every spec access case and keeps the schemas closed', function (strin
 
 it('reports a case with its since and the spec version (D139)', function (): void {
     expect(CaseFiles::report('access/x', (object) ['since' => '1.0.0'], ['a: one', 'b: two']))
-        ->toBe("access/x (since 1.0.0; spec 1.4.0):\na: one\nb: two");
+        ->toBe("access/x (since 1.0.0; spec 1.6.0):\na: one\nb: two");
 });
 
 it('keeps only persistent cookies over a restart', function (): void {

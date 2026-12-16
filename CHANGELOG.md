@@ -448,3 +448,16 @@ README.
   the other sessions); a password reset removes the links. `TwoFactor::endOtherSessions()`,
   `reauthentication()`, `sessionPassed()` and `challengesAt()` are new. A link needs a session
   that passed the current factor and the actor's credentials as of the link request.
+
+- Conformance close-out (XIT-543): spec repinned to 1.6.0 (`b098b06`). D244 idle-session
+  warning: `SharedProps::idleSession()` with `Core\Layout\SessionSettings` (`xk.session`, sent only to a signed-in actor on an
+  `app` page) and `SessionStatus`, `IdleTimeout::sessionSettings()` with the new
+  `xitekit.idle.warn_seconds`, and `SessionEndpoint` for `GET` (passive, `no-store`) and `POST
+  {prefix}/session` (the keep-alive, always activity, also under a passive path). The
+  notifications poll, `GET {prefix}/session` and the channel authorization endpoint
+  (`xitekit.idle.channel_auth`, default `/broadcasting/auth`) never extend an idle session;
+  `RunChannels` marks its requests passive. `access/column-hidden-stack-child` now runs, and a
+  test fails when an access case of the pinned spec runs nowhere. The access cases run on
+  PostgreSQL and MySQL with `XK_TEST_DATABASE_URL` (`docs/ci.md`). Agent docs: `docs/agents/`
+  (commands, contract map D35–D244, building apps, security checklist, how-tos) and
+  `scripts/check-agents.sh` in `scripts/check-all.sh`.

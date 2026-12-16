@@ -23,6 +23,8 @@ use Xite\Xitekit\Core\Layout\MenuMethod;
 use Xite\Xitekit\Core\Layout\PageChrome;
 use Xite\Xitekit\Core\Layout\PageTab;
 use Xite\Xitekit\Core\Layout\Robots;
+use Xite\Xitekit\Core\Layout\SessionSettings;
+use Xite\Xitekit\Core\Layout\SessionStatus;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Layout\SharedUser;
 use Xite\Xitekit\Core\Layout\TopbarItem;
@@ -104,6 +106,8 @@ describe('shared props', function (): void {
         'guest' => ['guest', fn (): SharedProps => SharedProps::make('uk')->user(null)],
         'user without layout' => ['user-without-layout', fn (): SharedProps => SharedProps::make('uk')->user(SharedUser::make(1, 'Admin User')->email('admin@example.com'))],
         'app palette' => ['app-palette', fn (): SharedProps => SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())->palette(PaletteSettings::search())],
+        'app session' => ['app-session', fn (): SharedProps => SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())->palette(PaletteSettings::search())
+            ->idleSession(SessionSettings::make(1800, 120))],
         'app tabs' => ['app-tabs-user-menu-datetime', fn (): SharedProps => SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())
             ->palette(PaletteSettings::search())->page(spProfileTabs())->userMenu(spUserMenu())->datetime(spKyiv())],
         'auth page' => ['auth-page', fn (): SharedProps => SharedProps::guest('en')->layout(Layout::of(LayoutKind::Guest)->showLocaleSwitcher(true))->forKind(LayoutKind::Auth)
@@ -148,6 +152,22 @@ describe('shared props', function (): void {
             ->and($guest->toArray()['layout']['brand'])->toBe(['title' => 'Acme'])
             ->and($onGuestLayout->toArray())->not->toHaveKeys(['userMenu', 'palette'])
             ->and($onGuestLayout->toArray()['layout']['brand'])->toBe(['title' => 'Acme']);
+    });
+
+    it('sends xk.session only to a signed-in actor on an app page (D244)', function (): void {
+        $signedIn = SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())->idleSession(SessionSettings::make(900));
+
+        expect($signedIn->toArray()['session'])->toBe(['idleSeconds' => 900])
+            ->and((clone $signedIn)->user(null)->toArray())->not->toHaveKey('session')
+            ->and((clone $signedIn)->forKind(LayoutKind::Auth)->toArray())->not->toHaveKey('session')
+            ->and((clone $signedIn)->forKind(LayoutKind::Guest)->toArray())->not->toHaveKey('session')
+            ->and((clone $signedIn)->idleSession(null)->toArray())->not->toHaveKey('session')
+            ->and(SessionSettings::admits(900, 30))->toBeTrue()
+            ->and(SessionSettings::admits(86400, 600))->toBeTrue()
+            ->and(SessionSettings::admits(899))->toBeFalse()
+            ->and(SessionSettings::admits(1800, 601))->toBeFalse()
+            ->and(json_encode(new SessionStatus(90000)))->toBe('{"remaining":86400}')
+            ->and(json_encode(new SessionStatus(-5)))->toBe('{"remaining":0}');
     });
 
     it('keeps signed-in parts off auth pages and notifications off guests', function (): void {

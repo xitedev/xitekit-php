@@ -133,7 +133,12 @@ final readonly class CaseTables
 
     private function column(string $name): ?stdClass
     {
-        return array_find($this->spec()->columns, static fn (stdClass $column): bool => $column->name === $name);
+        $columns = [];
+        foreach ($this->spec()->columns as $column) {
+            $columns = [...$columns, $column, ...($column->columns ?? [])];
+        }
+
+        return array_find($columns, static fn (stdClass $column): bool => $column->name === $name);
     }
 
     /** The stored column a table column reads. */
@@ -177,6 +182,62 @@ final readonly class CaseTables
         return $rows;
     }
 
+    /** One case column for `$actor`, `null` when it is left out (a media column without `media.see`). */
+    private function built(stdClass $column, CaseActor $actor, bool $declared, bool $see): ?Column
+    {
+        $name = (string) $column->name;
+        $built = match ($column->type) {
+            'text' => Column::text($name, isset($column->format) ? TextFormat::from((string) $column->format) : null),
+            'badge' => Column::badge($name),
+            'actions' => Column::actions($name),
+            'drag_handle' => Column::dragHandle($name),
+            'relation' => match (true) {
+                ($column->count ?? false) === true => Column::relationCount($name),
+                ($column->many ?? false) === true => Column::relationMany($name, self::manyLimit($column)),
+                default => Column::relation($name),
+            },
+            // D165 item 2: only with `media.see` too; the column's own `see` gates it below.
+            'media' => $this->mediaSee($actor) ? Column::media($name) : null,
+            'stack' => Column::stack($name, ...array_values(array_filter(array_map(
+                fn (stdClass $child): ?Column => $this->built($child, $actor, $declared, $see),
+                $column->columns,
+            )))),
+            default => throw new LogicException("the workbench builds no `{$column->type}` columns yet"),
+        };
+        if ($built === null) {
+            return null;
+        }
+        if (is_string($column->title ?? null)) {
+            $built->title($column->title);
+        }
+        if (isset($column->sensitive)) {
+            $built->sensitive();
+        }
+        if ($see && is_string($column->see ?? null)) {
+            $built->can($column->see);
+        }
+        $mask = $this->maskedFor($column, $actor, $declared);
+        if ($mask !== null) {
+            $built->masked($mask);
+            if ($declared ? isset($column->sensitive->reveal) : $this->can($actor, $column->sensitive->reveal ?? null)) {
+                $built->revealable();
+            }
+        } else {
+            if (($column->sortable ?? false) === true) {
+                $built->sortable();
+            }
+            if (($column->filterable ?? false) === true) {
+                $built->filterable();
+            }
+            // On an engine table only the engine fields are searchable (D124 item 4).
+            if (($column->searchable ?? false) === true && ($this->engineFields() === null || in_array($name, $this->engineFields(), true))) {
+                $built->searchable();
+            }
+        }
+
+        return $built;
+    }
+
     /**
      * The case table for `$actor`, authorized: select filters list the values of the actor's own
      * rows, a column or filter with `see` is gated with `can()`, a masked column is never
@@ -197,52 +258,10 @@ final readonly class CaseTables
         $see = $this->control !== 'no-see';
         $table = Table::make((string) $spec->id)->endpoint((string) $spec->endpoint)->title((string) $spec->title);
         foreach ($spec->columns as $column) {
-            $name = (string) $column->name;
-            $built = match ($column->type) {
-                'text' => Column::text($name, isset($column->format) ? TextFormat::from((string) $column->format) : null),
-                'badge' => Column::badge($name),
-                'actions' => Column::actions($name),
-                'drag_handle' => Column::dragHandle($name),
-                'relation' => match (true) {
-                    ($column->count ?? false) === true => Column::relationCount($name),
-                    ($column->many ?? false) === true => Column::relationMany($name, self::manyLimit($column)),
-                    default => Column::relation($name),
-                },
-                // D165 item 2: only with `media.see` too; the column's own `see` gates it below.
-                'media' => $this->mediaSee($actor) ? Column::media($name) : null,
-                default => throw new LogicException("the workbench builds no `{$column->type}` columns yet"),
-            };
-            if ($built === null) {
-                continue;
+            $built = $this->built($column, $actor, $declared, $see);
+            if ($built !== null) {
+                $table->column($built);
             }
-            if (is_string($column->title ?? null)) {
-                $built->title($column->title);
-            }
-            if (isset($column->sensitive)) {
-                $built->sensitive();
-            }
-            if ($see && is_string($column->see ?? null)) {
-                $built->can($column->see);
-            }
-            $mask = $this->maskedFor($column, $actor, $declared);
-            if ($mask !== null) {
-                $built->masked($mask);
-                if ($declared ? isset($column->sensitive->reveal) : $this->can($actor, $column->sensitive->reveal ?? null)) {
-                    $built->revealable();
-                }
-            } else {
-                if (($column->sortable ?? false) === true) {
-                    $built->sortable();
-                }
-                if (($column->filterable ?? false) === true) {
-                    $built->filterable();
-                }
-                // On an engine table only the engine fields are searchable (D124 item 4).
-                if (($column->searchable ?? false) === true && ($this->engineFields() === null || in_array($name, $this->engineFields(), true))) {
-                    $built->searchable();
-                }
-            }
-            $table->column($built);
         }
         foreach ($spec->filters ?? [] as $filter) {
             $over = (string) $filter->column;
@@ -650,8 +669,19 @@ final readonly class CaseTables
     {
         $key = $record[(string) $this->case->input->resource->key] ?? null;
         $row = Row::of(is_int($key) ? $key : throw new LogicException('the workbench lists integer keys only'));
-        $sent = array_map(static fn (Column $column): string => $column->name, array_filter($table->columns(), static fn (Column $column): bool => $column->isSent()));
+        $sent = [];
+        foreach ($table->columns() as $column) {
+            foreach ([$column, ...$column->children()] as $part) {
+                if ($column->isSent() && ($part->isSent() || $this->control === 'stack-cells-unfiltered')) {
+                    $sent[] = $part->name;
+                }
+            }
+        }
+        $columns = [];
         foreach ($this->spec()->columns as $column) {
+            $columns = [...$columns, ...($column->type === 'stack' ? $column->columns : [$column])];
+        }
+        foreach ($columns as $column) {
             $name = (string) $column->name;
             if (! in_array($name, $sent, true) || in_array($column->type, ['actions', 'drag_handle'], true)) {
                 continue;

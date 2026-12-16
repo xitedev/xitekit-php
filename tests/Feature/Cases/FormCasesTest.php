@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\DB;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Testing\Cases\Jar;
 use Xite\Xitekit\Testing\Cases\MalformedCase;
@@ -141,6 +142,12 @@ it('takes back a key in a child field only when it is one of the options (D73 it
     }
     $answer = Requests::send((object) ['method' => 'PUT', 'url' => '/_xk/form/items.edit/1', 'headers' => (object) ['Accept' => 'application/json', 'X-Xitekit' => '1'],
         'body' => (object) ['values' => (object) ['name' => 'Alpha Widget', 'team_id' => $team], 'updatedAt' => '2026-12-01T09:00:00Z']], $jar, null, $app->origin());
+    if ($status === 500 && DB::connection(CaseApp::CONNECTION)->getDriverName() === 'mysql') {
+        // MySQL ignores an inline `REFERENCES`: the trusted key is written.
+        expect($answer->status)->toBe(200)->and($app->tableRows('items', ['id', 'team_id'])[0]->team_id)->toBe(999);
+
+        return;
+    }
     expect($answer->status)->toBe($status);
     if ($status === 422) {
         expect(json_decode($answer->body, true)['errors'])->toBe(['team_id' => ['Team is invalid.']])
@@ -149,7 +156,7 @@ it('takes back a key in a child field only when it is one of the options (D73 it
 })->with([
     'an option' => [null, 20, 200],
     'no option' => [null, 999, 422],
-    // Without the check only the database's foreign key stops it.
+    // Without the check only the database's foreign key stops it (none on MySQL).
     'any key trusted' => ['trusts-child-key', 999, 500],
 ]);
 

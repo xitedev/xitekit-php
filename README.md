@@ -8,8 +8,8 @@ in [`docs/backlog.md`](docs/backlog.md). Until 1.0.0 the API changes without not
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 
-- Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.4.0`, pinned in
-  [`spec.lock`](spec.lock) to commit `80edcd7` and vendored under `spec/` (tests only). Refresh
+- Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.6.0`, pinned in
+  [`spec.lock`](spec.lock) to commit `b098b06` and vendored under `spec/` (tests only). Refresh
   with `scripts/sync-spec.sh`, check with `scripts/check-spec.sh`.
 - Renderer: [xitekit-vue](https://github.com/xitedev/xitekit-vue) (`@xitedev/xitekit` on npm).
 - Requirements: PHP 8.5, Laravel 13, `inertiajs/inertia-laravel` 3, the `intl` and `mbstring`
@@ -17,20 +17,22 @@ coding agents: [`AGENTS.md`](AGENTS.md).
 
 ## Conformance
 
-1.0.0 ships when the package **runs the cases** of the spec it pins (`docs/case-dsl.md` of the
-spec, "Runner profile"): every case under `fixtures/access/` with every actor it lists, on
-SQLite, PostgreSQL and MySQL, never skipped. Until then it claims no conformance.
+The package **runs the cases** of the spec it pins (`docs/case-dsl.md` of the spec, "Runner
+profile"): all 60 cases under `fixtures/access/` with every actor they list, on SQLite,
+PostgreSQL and MySQL, never skipped (`tests/Feature/Cases`, `docs/ci.md` "Database matrix").
+Agents: [`docs/agents/`](docs/agents/), with a contract map from every spec decision to code
+and tests.
 
 | xitekit-php | Spec | Conforms to |
 |-------------|------|-------------|
-| — | `1.4.0` | not yet |
+| `main` (1.0.0 not yet tagged) | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 
 ## Compatibility
 
 xitekit-php versions by compatibility with the spec (the table above), not by laravel-rust; so
 does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 `docs/compatibility.md`, "Version policy"). The xitekit packages by spec version, as of
-2026-12-13:
+2026-12-16:
 
 | Spec | xitekit-rs | `@xitedev/xitekit` (vue) | xitekit-php |
 |------|------------|--------------------------|-------------|
@@ -38,8 +40,9 @@ does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 | `1.1.0` | `1.2.0` | `1.1.0`, `1.2.2` | — |
 | `1.2.0` | `1.3.0` | — | — |
 | `1.3.0` | `1.4.0` | — | — |
-| `1.4.0` | `1.5.0` | `1.3.0` | in development (`spec.lock` `1.4.0`, commit `80edcd7`) |
+| `1.4.0` | `1.5.0` | `1.3.0` | — |
 | `1.5.0` | `1.6.0`, `1.6.1` | `1.4.0` | — |
+| `1.6.0` | `1.6.2`, `1.6.3` | `1.5.0` | in development (`spec.lock` `1.6.0`, commit `b098b06`) |
 
 ## Layout
 
@@ -90,6 +93,12 @@ Sign-in through a provider (D215): extend `Social\SocialAccounts` over a links t
 `start()` and `callback()` on `web` routes, `settingsForm()` and `action()` on signed-in ones,
 and add `...$social->providers()` to the login form. The session cookie must be `SameSite=Lax`;
 the cache keeps Telegram's signing keys, so no other tenant may write to it.
+
+Idle sessions (D161, D244): set `xitekit.idle.minutes`; refreshed widget URLs go in
+`passive_paths`. For the renderer's warning, share `->idleSession(IdleTimeout::sessionSettings())`
+(15 minutes to 24 hours; `warn_seconds` sets the lead) and route `GET` and `POST /_xk/session`
+to `SessionEndpoint::status` and `keepAlive` in the `web` group. Turning the window on signs
+out every open session at its next background request.
 
 ## Scope and non-goals
 

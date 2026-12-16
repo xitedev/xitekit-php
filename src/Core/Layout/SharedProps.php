@@ -20,7 +20,7 @@ use Xite\Xitekit\Core\Validate;
  * (D65): set {@see Layout::of()} with {@see LayoutKind::App} where the app shell is needed.
  *
  * When sent, the signed-in-only parts are dropped unless a user is signed in on an `app` page:
- * `userMenu` (D86), `palette` (D79) and `layout.brand.version` (D89); `notifications` (its
+ * `userMenu` (D86), `palette` (D79), `session` (D244) and `layout.brand.version` (D89); `notifications` (its
  * private channel) goes only to a signed-in actor. `head.robots: index`
  * needs a `guest` layout (D125).
  */
@@ -56,6 +56,8 @@ final class SharedProps
     private ?DatetimeSettings $datetime = null;
 
     private ?Head $head = null;
+
+    private ?SessionSettings $session = null;
 
     private function __construct(private readonly string $locale) {}
 
@@ -196,6 +198,17 @@ final class SharedProps
         return $this;
     }
 
+    /**
+     * The idle-session warning (D244); sent only to a signed-in actor on an app page. `null`
+     * (the adapter's answer for a window outside 15 minutes to 24 hours) sends none.
+     */
+    public function idleSession(?SessionSettings $session): self
+    {
+        $this->session = $session;
+
+        return $this;
+    }
+
     /** The document head (D125): the app's here, the page's laid over it with {@see Head::over()}. */
     public function head(Head $head): self
     {
@@ -260,6 +273,9 @@ final class SharedProps
         }
         if ($this->datetime !== null) {
             $wire['datetime'] = (object) $this->datetime->toArray();
+        }
+        if ($signedInApp && $this->session !== null) {
+            $wire['session'] = $this->session->toArray();
         }
         if ($this->head !== null) {
             $wire['head'] = (object) $this->head->toArray();

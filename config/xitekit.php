@@ -24,12 +24,18 @@ return [
     // The idle-session window (D161): a login session ends after `minutes` (1 to 1440) without a
     // request that extends it; `null` keeps it off. Refreshing widget URLs never extend it: list
     // them in `passive_paths` (a path ending in `/` covers its subtree) or put the route behind
-    // the `xitekit.passive` middleware.
+    // the `xitekit.passive` middleware. The notifications poll, `GET {prefix}/session` and
+    // `channel_auth` (`null` when there is none) are always passive (D244). `warn_seconds` (30 to
+    // 600, `null` = the renderer's 120) is how long before the end IdleTimeout::sessionSettings()
+    // asks the renderer to warn. Turning the window on signs out every open session at its next
+    // background request (no last-activity mark yet).
     'idle' => [
         'minutes' => null,
         'login' => '/login',
         'passive_paths' => [],
         'keep_remember_me' => false,
+        'warn_seconds' => null,
+        'channel_auth' => '/broadcasting/auth',
     ],
 
     // SecurityHeaders (D74, D133). Leave a key out for its default; `null` switches a header
