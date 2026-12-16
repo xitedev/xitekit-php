@@ -6,6 +6,13 @@ README.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+First release. Conforms to xitekit-spec 1.6.0 (pinned at `b098b06`): every one of its 60
+access cases runs with every actor it lists, on SQLite, PostgreSQL and MySQL. PHP 8.5,
+Laravel 13, inertia-laravel 3. The MCP presets of spec 1.5.0 (`auth.consent`, `profile.mcp`,
+D241–D243) are refused until a later release.
+
 - Package work started (2026-12-13; it was deferred on 2026-12-07): Composer package
   `xitedev/xitekit` for PHP 8.5 and Laravel 13, the testbench workbench, spec 1.4.0 pinned and
   vendored, local checks (`scripts/check-all.sh`) and the task backlog (XIT-530).
@@ -461,3 +468,7 @@ README.
   PostgreSQL and MySQL with `XK_TEST_DATABASE_URL` (`docs/ci.md`). Agent docs: `docs/agents/`
   (commands, contract map D35–D244, building apps, security checklist, how-tos) and
   `scripts/check-agents.sh` in `scripts/check-all.sh`.
+- Release preparation (XIT-544): `scripts/check-release.sh` (dated CHANGELOG heading, README
+  conformance row, spec version, no `version` in `composer.json`, only package files in the
+  archive), `docs/release.md`, and the test suite's `memory_limit` set to 1G in
+  `phpunit.xml.dist` (the CI image's 128M default stopped the suite).

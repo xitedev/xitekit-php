@@ -20,6 +20,8 @@
         </include>
     </source>
     <php>
+        <!-- The whole suite runs in one process; php:8.5-cli defaults to 128M. -->
+        <ini name="memory_limit" value="1G"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
         <env name="DB_CONNECTION" value="sqlite"/>
