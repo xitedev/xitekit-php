@@ -409,3 +409,16 @@ README.
   without an enrollment: pages `302` to the settings, other calls `403`), `settings()`,
   `allow()`, `issuer()`, `accountNameUsing()`, `bindSession()`. Runner: `factor.uri` (D155).
   Cases two-factor-settings-actions, -enrollment-guard and -shared-lock pass.
+- Two-factor part c (XIT-541): `TwoFactor::rememberDevice(days, cookie)` (D76 item 5, D138):
+  the challenge offers `remember_device`; a TOTP code (never a recovery code) sets an opaque
+  token, stored hashed for 1 to 30 days, in a `__Host-` cookie (`Secure`, `HttpOnly`,
+  `SameSite=Lax`, `Path=/`, `Expires` and `Max-Age` on the application clock, kept out of
+  cookie encryption, read from the raw `Cookie` header); the actor's correct password then
+  skips the challenge. The stored hash is keyed by the actor's credentials (password hash and
+  secret), so any password write, a rehash by "log out other sessions" and a new factor end
+  it without an event; new codes, `disable`, `PasswordChanged`, `PasswordReset` and
+  `OtherDeviceLogout` also delete the rows (`forgetDevices()`). The store prunes expired rows
+  and keeps 10 live devices per actor. `AuthBackend::changeAccount()` is new: test adapters
+  implementing `AuthBackend` must add it. Runner: `rememberDevice` checks, `deviceOf` logins,
+  `account` changes between sessions (D172, `AuthBackend::changeAccount`), the kept device
+  cookie, device pairs. Cases two-factor-remember-device and two-factor-setup pass.

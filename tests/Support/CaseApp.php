@@ -85,6 +85,7 @@ final class CaseApp implements AuthBackend
 
     public function start(ResourceCase $case): void
     {
+        $this->passwords = [];
         config([
             'database.default' => self::CONNECTION,
             'database.connections.'.self::CONNECTION => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true],
@@ -217,6 +218,18 @@ final class CaseApp implements AuthBackend
     public function audit(array $entry): void
     {
         $this->audit[] = $entry;
+    }
+
+    /** @var array<string, string> the passwords `account` steps set, by actor id */
+    private array $passwords = [];
+
+    public function changeAccount(ResourceCase $case, CaseActor $actor, stdClass $change): void
+    {
+        $id = (string) $actor->id;
+        CaseAuth::changeAccount($actor, $change, $this->passwords[$id] ?? (string) $actor->password);
+        if ($change->change === 'password') {
+            $this->passwords[$id] = (string) $change->password;
+        }
     }
 
     /** @return list<Answer> */

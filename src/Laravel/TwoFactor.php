@@ -9,6 +9,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,7 @@ use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\ValidationError;
 use Xite\Xitekit\Laravel\Events\TwoFactorChange;
 use Xite\Xitekit\Laravel\Events\TwoFactorChanged;
+use Xite\Xitekit\Laravel\Http\DeviceCookie;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\TwoFactor\Enrollment;
 use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
@@ -146,6 +148,9 @@ final class TwoFactor
 
     private ?string $issuer = null;
 
+    /** @var array{string, int}|null the remember-device cookie and its days */
+    private ?array $device = null;
+
     /** @var (Closure(Authenticatable): string)|null */
     private ?Closure $accountName = null;
 
@@ -229,6 +234,34 @@ final class TwoFactor
         $copy->allowed = [...$this->allowed, ...array_values($paths)];
 
         return $copy;
+    }
+
+    /**
+     * Offer remember-device on the challenge (D76 item 5, D138): a TOTP code sent with
+     * `remember_device` sets `$cookie` (`__Host-` by default: `Secure`, `HttpOnly`, `SameSite=Lax`,
+     * `Path=/`), an opaque token stored hashed for `$days` (1 to 30) and bound to the actor. With it
+     * the actor's correct password skips the challenge; a recovery code never sets it. A new
+     * factor, new recovery codes, `disable`, a password change or reset and "log out other
+     * sessions" end every remembered device of the actor.
+     */
+    public function rememberDevice(int $days, string $cookie = '__Host-xk_device'): self
+    {
+        if ($days < 1 || $days > 30 || preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $cookie) !== 1 || $cookie === self::REMEMBER_COOKIE) {
+            throw new InvalidArgumentException('TwoFactor::rememberDevice: 1 to 30 days and a plain cookie name');
+        }
+        // An opaque random token, stored hashed: encrypting it adds nothing, and keeping it out
+        // of EncryptCookies keeps the one clock of {@see DeviceCookie}.
+        EncryptCookies::except($cookie);
+        $copy = clone $this;
+        $copy->device = [$cookie, $days];
+
+        return $copy;
+    }
+
+    /** Ends every remembered device of `$user` (also wired to password and session events). */
+    public function forgetDevices(Authenticatable $user): void
+    {
+        $this->store->forgetDevices($user);
     }
 
     /** The issuer of the key URI (the authenticator's label): `app.name` by default. */
@@ -340,8 +373,8 @@ final class TwoFactor
     {
         Check::localHref($target);
         $enrollment = $this->store->enrollment($user);
-        if ($enrollment === null) {
-            return $this->complete($request, $user, $remember, $target, null);
+        if ($enrollment === null || $this->rememberedDevice($request, $user, $enrollment)) {
+            return $this->complete($request, $user, $remember, $target, $enrollment);
         }
         $session = $request->session();
         $session->regenerate(true);
@@ -377,6 +410,9 @@ final class TwoFactor
             return self::noStore($redirect);
         }
         $form = AuthForms::twoFactor();
+        if ($this->device !== null) {
+            $form = $form->rememberDevice();
+        }
         if ($live[3]->recoveryCodesLeft === 0) {
             $form = $form->withoutField('recovery_code');
         }
@@ -459,12 +495,12 @@ final class TwoFactor
             Cache::forget(self::challengeKey($id));
             Cache::forget($triesKey);
 
-            return [$challenge, $user];
+            return [$challenge, $user, $code !== ''];
         });
         if ($done === null) {
             return $this->expired($request);
         }
-        [$challenge, $user] = $done;
+        [$challenge, $user, $byTotp] = $done;
         // The factor may have changed while the code was checked.
         $enrollment = $this->store->enrollment($user);
         $bound = $request->attributes->get('xitekit.2fa.version');
@@ -472,7 +508,67 @@ final class TwoFactor
             return $this->expired($request);
         }
 
-        return $this->complete($request, $user, $challenge['remember'], $challenge['target'], $enrollment);
+        $response = $this->complete($request, $user, $challenge['remember'], $challenge['target'], $enrollment);
+        // D76 item 5: only a TOTP code remembers the device, never a recovery code.
+        if ($byTotp && $this->device !== null && (self::values($request)['remember_device'] ?? null) === true) {
+            [$cookie, $days] = $this->device;
+            $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $now = self::now();
+            // Bound to the credentials just checked: a password change landing now kills it anyway.
+            $this->store->rememberDevice($user, $this->deviceHash($token, $user, $enrollment), $now + $days * 86400);
+            $response->headers->setCookie(new DeviceCookie($cookie, $token, $now, $days * 86400));
+            self::changed($user, TwoFactorChange::DeviceRemembered);
+        }
+
+        return $response;
+    }
+
+    /**
+     * Whether the request carries a live remember-device token of `$user` (D138). The token is
+     * read from the raw `Cookie` header: cookie decryption may have run before this flow was
+     * built and dropped the plain value. Its stored hash is keyed by the actor's credentials
+     * (password hash and secret), so a password change or reset, a rehash by "log out other
+     * sessions" and a new factor end it even where no event reaches {@see forgetDevices()}.
+     */
+    private function rememberedDevice(Request $request, Authenticatable $user, Enrollment $enrollment): bool
+    {
+        if ($this->device === null) {
+            return false;
+        }
+        $token = self::rawCookie($request, $this->device[0]);
+
+        return $token !== null && preg_match('/^[A-Za-z0-9_-]{43}$/D', $token) === 1
+            && $this->store->deviceRemembered($user, $this->deviceHash($token, $user, $enrollment));
+    }
+
+    private function deviceHash(string $token, Authenticatable $user, Enrollment $enrollment): string
+    {
+        return hash_hmac('sha256', Sealing::framed(['xitekit.2fa.device', $token]), $this->credentials(self::appKey(), $user, $enrollment));
+    }
+
+    /**
+     * The one value of cookie `$name` in the raw header (none when repeated); a request built
+     * without one (a sub-request, a test kernel) gives its cookie bag's plain string.
+     */
+    private static function rawCookie(Request $request, string $name): ?string
+    {
+        if (! $request->headers->has('Cookie')) {
+            $value = $request->cookies->all()[$name] ?? null;
+
+            return is_string($value) ? $value : null;
+        }
+        $found = null;
+        foreach (explode(';', (string) $request->headers->get('Cookie', '')) as $pair) {
+            $parts = explode('=', trim($pair), 2);
+            if (count($parts) === 2 && $parts[0] === $name) {
+                if ($found !== null) {
+                    return null;
+                }
+                $found = $parts[1];
+            }
+        }
+
+        return $found;
     }
 
     /**

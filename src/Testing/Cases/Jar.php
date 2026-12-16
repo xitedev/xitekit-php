@@ -86,6 +86,13 @@ final class Jar
         return false;
     }
 
+    /** Sets one cookie, as a browser holding it would send it. */
+    public function put(string $name, string $value, bool $persistent): void
+    {
+        $this->cookies = array_values(array_filter($this->cookies, static fn (array $cookie): bool => $cookie['name'] !== $name));
+        $this->cookies[] = ['name' => $name, 'value' => $value, 'persistent' => $persistent];
+    }
+
     public function isEmpty(): bool
     {
         return $this->cookies === [];

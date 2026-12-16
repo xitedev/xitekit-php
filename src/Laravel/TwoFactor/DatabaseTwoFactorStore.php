@@ -104,9 +104,19 @@ final readonly class DatabaseTwoFactorStore implements TwoFactorStore
         });
     }
 
+    /** The live devices kept per actor: a new one drops the oldest past this. */
+    public const int DEVICES_PER_ACTOR = 10;
+
     public function rememberDevice(Authenticatable $user, string $tokenHash, int $expiresAt): void
     {
-        $this->table(self::DEVICES)->insert(['owner' => $this->owner($user), 'token_hash' => $tokenHash, 'expires_at' => $expiresAt]);
+        $owner = $this->owner($user);
+        $this->db()->transaction(function () use ($owner, $tokenHash, $expiresAt): void {
+            $this->table(self::DEVICES)->where('owner', $owner)->where('expires_at', '<=', Carbon::now()->getTimestamp())->delete();
+            $this->table(self::DEVICES)->insert(['owner' => $owner, 'token_hash' => $tokenHash, 'expires_at' => $expiresAt]);
+            $kept = $this->table(self::DEVICES)->where('owner', $owner)
+                ->orderByDesc('expires_at')->orderByDesc('token_hash')->limit(self::DEVICES_PER_ACTOR)->pluck('token_hash')->all();
+            $this->table(self::DEVICES)->where('owner', $owner)->whereNotIn('token_hash', $kept)->delete();
+        });
     }
 
     public function deviceRemembered(Authenticatable $user, string $tokenHash): bool

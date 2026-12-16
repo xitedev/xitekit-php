@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\Events\OtherDeviceLogout;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -20,6 +22,7 @@ use Xite\Xitekit\Core\Auth\TwoFactorResponse;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\Layout\SharedProps;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Laravel\Events\PasswordChanged;
 use Xite\Xitekit\Laravel\Events\TwoFactorChange;
 use Xite\Xitekit\Laravel\Events\TwoFactorChanged;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
@@ -94,7 +97,7 @@ beforeEach(function (): void {
     ]);
     AdapterApp::install();
     Pages::shareUsing(fn () => SharedProps::guest('en')->translation('auth.field.code', 'Code')->translation('auth.field.recovery_code', 'Recovery code')
-        ->translation('auth.field.email', 'Email')->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me'));
+        ->translation('auth.field.email', 'Email')->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me')->translation('auth.field.remember_device', 'Remember this device'));
     $twoFactor = TwoFactor::make(new DatabaseTwoFactorStore, '/login')->lifetime(300)->throttle(3, 60)
         ->activeWhen(fn ($user) => $user->getAuthIdentifier() !== 5)
         ->requiredFor(fn ($user) => $user->getAuthIdentifier() === 6)->allow('/logout');
@@ -417,3 +420,103 @@ it('refuses an allowed path that would open everything', function (): void {
     expect(fn () => app(TwoFactor::class)->allow('/'))->toThrow(InvalidArgumentException::class)
         ->and(fn () => app(TwoFactor::class)->allow('/help?x=1'))->toThrow(InvalidArgumentException::class);
 });
+
+function tfRememberingDevice(): TwoFactor
+{
+    $twoFactor = app(TwoFactor::class)->rememberDevice(1);
+    app()->instance(TwoFactor::class, $twoFactor);
+    Route::middleware(['web', FormValues::class, PageForm::at('/login'), 'guest'])
+        ->post('/_xk/auth/login', fn (Request $request) => Login::make()->twoFactor($twoFactor)->attempt($request, '/dashboard'));
+    Route::middleware(['web', 'guest'])->get('/two-factor-challenge', fn (Request $request) => $twoFactor->challengePage($request));
+    Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at('/two-factor-challenge'), 'guest'])
+        ->post('/_xk/auth/two-factor', fn (Request $request) => $twoFactor->challenge($request));
+    Route::getRoutes()->refreshNameLookups();
+
+    return $twoFactor;
+}
+
+it('remembers a device only for a TOTP code and skips the challenge with it', function (): void {
+    tfRememberingDevice();
+    tfLogin($this);
+    $this->get('/two-factor-challenge', ['X-Inertia' => 'true'])->assertOk()->assertSee('remember_device');
+    $this->post('/_xk/auth/two-factor', ['values' => ['recovery_code' => 'q4w8e-r2t6y', 'remember_device' => true]], ['X-Xitekit' => '1'])
+        ->assertOk()->assertCookieMissing('__Host-xk_device');
+    Auth::guard()->logout();
+    tfLogin($this);
+    $answer = $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode(), 'remember_device' => true]], ['X-Xitekit' => '1'])->assertOk();
+    $line = collect($answer->headers->all('set-cookie'))->first(fn (string $line) => str_starts_with($line, '__Host-xk_device='));
+    expect($line)->toContain('Max-Age=86400')->toContain('path=/')->toContain('secure')->toContain('httponly')->toContain('samesite=lax')
+        ->not->toContain('domain=');
+    $token = $answer->getCookie('__Host-xk_device', false)->getValue();
+    expect($token)->toMatch('/^[A-Za-z0-9_-]{43}$/');
+    expect(DB::table(DatabaseTwoFactorStore::DEVICES)->value('token_hash'))->not->toBe($token);
+    Auth::guard()->logout();
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', ['values' => ['email' => 'member@example.test', 'password' => tfWrong()]], ['X-Xitekit' => '1'])
+        ->assertStatus(422);
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', tfValues('member@example.test'), ['X-Xitekit' => '1'])
+        ->assertOk()->assertJsonPath('redirect', '/dashboard');
+    expect(Auth::id())->toBe(3);
+    Auth::guard()->logout();
+    // The token expires with its day.
+    Carbon::setTestNow(Carbon::now()->addDay()->addSecond());
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', tfValues('member@example.test'), ['X-Xitekit' => '1'])
+        ->assertOk()->assertJsonPath('redirect', '/two-factor-challenge');
+});
+
+it('forgets remembered devices on a password change, a reset and other-session logout', function (string $event): void {
+    tfRememberingDevice();
+    tfLogin($this);
+    $token = $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode(), 'remember_device' => true]], ['X-Xitekit' => '1'])
+        ->getCookie('__Host-xk_device', false)->getValue();
+    Auth::guard()->logout();
+    $user = User::query()->findOrFail(3);
+    event(match ($event) {
+        'changed' => new PasswordChanged($user, false),
+        'reset' => new PasswordReset($user),
+        default => new OtherDeviceLogout('web', $user),
+    });
+    expect(DB::table(DatabaseTwoFactorStore::DEVICES)->count())->toBe(0);
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', tfValues('member@example.test'), ['X-Xitekit' => '1'])
+        ->assertOk()->assertJsonPath('redirect', '/two-factor-challenge');
+})->with(['changed', 'reset', 'other-sessions']);
+
+it('refuses a remember-device lifetime out of range or a clashing cookie name', function (int $days, string $cookie): void {
+    expect(fn () => app(TwoFactor::class)->rememberDevice($days, $cookie))->toThrow(InvalidArgumentException::class);
+})->with([[0, '__Host-xk_device'], [31, '__Host-xk_device'], [1, 'bad name'], [1, 'xk_2fa_remember']]);
+
+it('honours a device cookie with a lazily built flow and never for another actor', function (): void {
+    $twoFactor = tfRememberingDevice();
+    tfLogin($this);
+    $token = $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode(), 'remember_device' => true]], ['X-Xitekit' => '1'])
+        ->getCookie('__Host-xk_device', false)->getValue();
+    Auth::guard()->logout();
+    $twoFactor->enrollExisting(User::query()->findOrFail(4), tfSecret(), tfCodes());
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', tfValues('plain@example.test'), ['X-Xitekit' => '1'])
+        ->assertOk()->assertJsonPath('redirect', '/two-factor-challenge');
+    // A raw header the cookie middleware could not decrypt: read as sent.
+    $this->call('POST', '/_xk/auth/login', [], [], [], ['HTTP_X_XITEKIT' => '1', 'HTTP_COOKIE' => '__Host-xk_device='.$token, 'CONTENT_TYPE' => 'application/json'], (string) json_encode(tfValues('member@example.test')))
+        ->assertOk()->assertJsonPath('redirect', '/dashboard');
+    Auth::guard()->logout();
+    // A repeated cookie is none.
+    $this->call('POST', '/_xk/auth/login', [], [], [], ['HTTP_X_XITEKIT' => '1', 'HTTP_COOKIE' => '__Host-xk_device='.$token.'; __Host-xk_device='.$token, 'CONTENT_TYPE' => 'application/json'], (string) json_encode(tfValues('member@example.test')))
+        ->assertOk()->assertJsonPath('redirect', '/two-factor-challenge');
+});
+
+it('ends a remembered device with new recovery codes, disable and a password stored without events', function (string $how): void {
+    $twoFactor = tfRememberingDevice();
+    tfLogin($this);
+    $token = $this->post('/_xk/auth/two-factor', ['values' => ['code' => tfCode(), 'remember_device' => true]], ['X-Xitekit' => '1'])
+        ->getCookie('__Host-xk_device', false)->getValue();
+    $user = User::query()->findOrFail(3);
+    match ($how) {
+        'codes' => tfSettings($this, 'recovery-codes', ['current_password' => tfPass()])->assertOk(),
+        'disable' => tfSettings($this, 'disable', ['current_password' => tfPass()])->assertOk(),
+        default => DB::table('users')->where('id', 3)->update(['password' => Hash::make(tfPass())]),
+    };
+    if ($how === 'disable') {
+        $twoFactor->enrollExisting($user, tfSecret(), tfCodes());
+    }
+    Auth::guard()->logout();
+    $this->withUnencryptedCookie('__Host-xk_device', $token)->post('/_xk/auth/login', tfValues('member@example.test'), ['X-Xitekit' => '1'])
+        ->assertOk()->assertJsonPath('redirect', '/two-factor-challenge');
+})->with(['codes', 'disable', 'silent-password']);

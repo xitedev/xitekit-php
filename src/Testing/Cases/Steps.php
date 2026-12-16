@@ -14,10 +14,7 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle'];
-
-    /** Expected keys the reference runner knows that this one does not check yet. */
-    private const array LATER = ['rememberDevice'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle', 'rememberDevice'];
 
     private function __construct() {}
 
@@ -26,9 +23,6 @@ final class Steps
     {
         $id = is_string($expected->id ?? null) ? $expected->id : '?';
         foreach (array_keys(get_object_vars($expected)) as $key) {
-            if (in_array($key, self::LATER, true)) {
-                throw new MalformedCase("{$id}: this runner does not check `{$key}` yet");
-            }
             if (! in_array($key, self::KNOWN, true)) {
                 throw new MalformedCase("{$id}: the runner does not support `{$key}`");
             }
@@ -72,8 +66,23 @@ final class Steps
             if ($expected->setCookies !== 'strict') {
                 throw new MalformedCase("{$id}: the runner knows `setCookies: \"strict\"` only");
             }
-            foreach (Cookies::strictProblems($answer->header('Set-Cookie'), Carbon::now()->getTimestamp()) as $problem) {
+            // D138: the remember-device cookie never counts as the live session cookie.
+            [, $device] = Pointer::get($case->input, '/auth/rememberDevice/cookie');
+            foreach (Cookies::strictProblems($answer->header('Set-Cookie'), Carbon::now()->getTimestamp(), is_string($device) ? $device : null) as $problem) {
                 $problems[] = "{$id}: setCookies: {$problem}";
+            }
+        }
+        // D138: the remember-device cookie of a challenge submit, issued or not.
+        if (property_exists($expected, 'rememberDevice')) {
+            [, $remember] = Pointer::get($case->input, '/auth/rememberDevice');
+            if (! $remember instanceof stdClass || ! is_string($remember->cookie ?? null) || ! is_int($remember->maxDays ?? null)) {
+                throw new MalformedCase("{$id}: `rememberDevice` needs auth.rememberDevice");
+            }
+            if (! in_array($expected->rememberDevice, ['issued', 'none'], true)) {
+                throw new MalformedCase("{$id}: rememberDevice is issued or none");
+            }
+            foreach (Cookies::rememberDeviceProblems($answer->header('Set-Cookie'), Carbon::now()->getTimestamp(), $remember->cookie, $remember->maxDays, $expected->rememberDevice === 'issued') as $problem) {
+                $problems[] = "{$id}: remember-device cookie: {$problem}";
             }
         }
         if (is_string($expected->location ?? null)) {

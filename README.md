@@ -65,7 +65,10 @@ same migrations) as a container singleton, hand it to `Login::twoFactor()`, serv
 page and submit (the submit behind `NoStore`), and put `TwoFactorGuard` after `auth` on every
 signed-in route. The settings page (`settingsPage`) and `POST /_xk/profile/two-factor/{action}`
 (`action`) go on signed-in routes too; `requiredFor()` names the actors who must enroll, whom the
-guard confines to the settings (plus `allow()`ed paths) until they do. The cache must be shared
+guard confines to the settings (plus `allow()`ed paths) until they do. `rememberDevice(days)`
+offers remember-device on the challenge (a TOTP code only, 1 to 30 days); the built-in password
+change and reset and `Auth::logoutOtherDevices()` end the remembered devices (a password change
+of your own fires `Events\PasswordChanged`). The cache must be shared
 and count atomically.
 
 ## Scope and non-goals
