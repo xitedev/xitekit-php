@@ -3,8 +3,8 @@
 Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over
 Inertia, the PHP sibling of [xitekit-rs](https://github.com/xitedev/xitekit-rs).
 
-Status: **in development** toward 1.0.0, nothing published yet. The plan and the task order are
-in [`docs/backlog.md`](docs/backlog.md). Until 1.0.0 the API changes without notice. Security
+Status: **1.0.0**: Packagist `xitedev/xitekit`, from the tag `v1.0.0`
+([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 
@@ -25,7 +25,7 @@ and tests.
 
 | xitekit-php | Spec | Conforms to |
 |-------------|------|-------------|
-| `main` (1.0.0 not yet tagged) | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
+| `1.0.0` | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 
 ## Compatibility
 
@@ -42,7 +42,7 @@ does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 | `1.3.0` | `1.4.0` | — | — |
 | `1.4.0` | `1.5.0` | `1.3.0` | — |
 | `1.5.0` | `1.6.0`, `1.6.1` | `1.4.0` | — |
-| `1.6.0` | `1.6.2`, `1.6.3` | `1.5.0` | in development (`spec.lock` `1.6.0`, commit `b098b06`) |
+| `1.6.0` | `1.6.2`, `1.6.3` | `1.5.0` | `1.0.0` |
 
 ## Layout
 
