@@ -110,6 +110,7 @@ final class CaseApp implements AuthBackend
         $this->audit = [];
         $this->access = [];
         $this->mails = [];
+        CasePhone::$sent = [];
         $this->users($case);
         Cache::flush();
         // No login session of an earlier actor stays reachable.
@@ -131,7 +132,7 @@ final class CaseApp implements AuthBackend
                 : SharedProps::guest('en')->translation('auth.field.email', 'Email')
                     ->translation('auth.field.password', 'Password')->translation('auth.field.remember', 'Remember me')
                     ->translation('auth.field.name', 'Name')->translation('auth.field.code', 'Code')
-                    ->translation('auth.field.recovery_code', 'Recovery code')
+                    ->translation('auth.field.recovery_code', 'Recovery code')->translation('auth.field.phone', 'Phone number')->translation('auth.field.remember_device', 'Remember this device')
                     ->head(Head::make()->appName('Example App'));
         });
         Route::middleware('web')->post('/_case/sign-in', static function (Request $request) {
@@ -191,6 +192,18 @@ final class CaseApp implements AuthBackend
     public function provision(ResourceCase $case, CaseActor $actor): void
     {
         CaseAuth::provision($case, $actor, $this->control);
+    }
+
+    public function sentCodes(): array
+    {
+        $codes = [];
+        foreach (CasePhone::$sent as $message) {
+            if ($message->code !== null) {
+                $codes[] = [$message->number, $message->purpose->value];
+            }
+        }
+
+        return $codes;
     }
 
     public function sentMail(): array

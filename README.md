@@ -71,6 +71,17 @@ change and reset and `Auth::logoutOtherDevices()` end the remembered devices (a 
 of your own fires `Events\PasswordChanged`). The cache must be shared
 and count atomically.
 
+Phone accounts (D109, D111): extend `Phone\PhoneAccounts` over your user table (its
+`accepts()` decides which numbers may get codes: check the calling code, the region is the
+client's word), implement
+`Phone\OtpSender` for your SMS provider (queue it; it gets the number, the code and the purpose)
+and build one `PhoneAuth::make(accounts, sender, pages, countries)`. Serve `requestCode()` for the
+code sign-in, sign-up and forgot forms, `verify()` on the code page (then sign in through
+`TwoFactor::signIn()` or `Login`), `reset()` on the reset page and `requestChange()` /
+`confirmChange()` on a signed-in, re-authenticated route, all behind `FormValues`,
+`PageForm::at(...)` and `NoStore`. A phone password login checks one hash for every number and
+answers `Login::FAILED` alike. The cache must be shared and count atomically.
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

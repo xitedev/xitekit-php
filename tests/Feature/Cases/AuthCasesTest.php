@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass', 'two-factor-settings-actions', 'two-factor-enrollment-guard', 'two-factor-shared-lock', 'two-factor-remember-device', 'two-factor-setup']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass', 'two-factor-settings-actions', 'two-factor-enrollment-guard', 'two-factor-shared-lock', 'two-factor-remember-device', 'two-factor-setup', 'phone-enumeration']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -50,6 +50,10 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'remembered devices kept on new recovery codes' => ['devices-kept', 'two-factor-remember-device', 'member: login-after-codes: redirect "/dashboard", expected "/two-factor-challenge"'],
     'a remembered device past its expiry' => ['device-no-expiry', 'two-factor-remember-device', 'member: login-expired: redirect "/dashboard", expected "/two-factor-challenge"'],
     'remember-device never offered' => ['device-ignored', 'two-factor-remember-device', 'member: code-remember: remember-device cookie: 0 lines set __Host-xk_device, not one'],
+    'a sign-up that tells a known number' => ['sign-up-tells', 'phone-enumeration', 'member: register-known: status 422, expected 200'],
+    'a code request that tells an unknown number' => ['code-login-tells', 'phone-enumeration', 'member: code-login-unknown: status 422, expected 200'],
+    'a phone login that tells an unknown number' => ['login-phone-tells', 'phone-enumeration', 'member: login-unknown: body {"errors":{"phone":["No account has this number."]}}'],
+    'codes without the daily cap' => ['no-daily-cap', 'phone-enumeration', 'member: effects.sms: the sender recorded'],
     'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 
@@ -59,12 +63,6 @@ it('breaks an auth case whose step or expected entry it does not check yet', fun
     }));
     $cookies = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/expected.member.protocol.json", function (stdClass $expected): void {
         $expected->steps[4]->setCookies = 'loose';
-    }));
-    $mail = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/expected.member.protocol.json", function (stdClass $expected): void {
-        $expected->effects = (object) ['sms' => []];
-    }));
-    $phone = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/input.json", function (stdClass $input): void {
-        $input->auth->identifier = 'phone';
     }));
     $as = editedCase('login-throttle', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
         $request->steps[0]->as = 'member';
@@ -78,7 +76,7 @@ it('breaks an auth case whose step or expected entry it does not check yet', fun
     $headAs = editedCase('two-factor-challenge', fn (string $dir) => editJson("{$dir}/request.json", function (stdClass $request): void {
         $request->steps[5]->headAs = 'nowhere';
     }));
-    foreach ([$deviceOf, $cookies, $mail, $phone, $as, $uri, $jarSubmit, $headAs] as $dir) {
+    foreach ([$deviceOf, $cookies, $as, $uri, $jarSubmit, $headAs] as $dir) {
         expect(fn () => AuthCases::problems(new CaseApp, $dir))->toThrow(MalformedCase::class);
     }
 });

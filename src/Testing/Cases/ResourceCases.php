@@ -127,8 +127,8 @@ final class ResourceCases
     }
 
     /**
-     * Breaks an auth case that needs a flow this runner does not replay yet: phone accounts
-     * (D111), two-factor codes (D76), remembered devices (D138), and steps of resource cases.
+     * Breaks an auth case with steps of resource cases or a malformed `factor`, `deviceOf` or
+     * `account` step.
      */
     private static function authPorted(ResourceCase $case): void
     {
@@ -136,10 +136,8 @@ final class ResourceCases
         if (! $auth instanceof stdClass) {
             throw new MalformedCase("{$case->id}: an auth case without input.auth");
         }
-        foreach (['identifier', 'code', 'codes'] as $key) {
-            if (property_exists($auth, $key)) {
-                throw new MalformedCase("{$case->id}: this runner does not replay `auth.{$key}` yet");
-            }
+        if (property_exists($auth, 'identifier') && ! in_array($auth->identifier, ['email', 'phone'], true)) {
+            throw new MalformedCase("{$case->id}: auth.identifier is email or phone");
         }
         foreach ($case->steps as $step) {
             self::factorChecked($case, $step);
@@ -288,12 +286,12 @@ final class ResourceCases
      * `effects` of the actor's expected file (D104, D139): the `db` tables with their listed rows
      * and columns, and the `audit` list; null `audit` when the case lists none.
      *
-     * @return array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, other: list<string>}
+     * @return array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, sms: ?list<mixed>, other: list<string>}
      */
     private static function effectsOf(ResourceCase $case, CaseActor $actor): array
     {
         $effects = $case->effects($actor->nameInCase);
-        $out = ['db' => [], 'audit' => null, 'mail' => null, 'other' => []];
+        $out = ['db' => [], 'audit' => null, 'mail' => null, 'sms' => null, 'other' => []];
         // D107, D158: a sign-up case shows what the sign-ups did: the mails, or the rows.
         $signUp = $case->isAuth() && ($case->input->auth ?? null) instanceof stdClass && property_exists($case->input->auth, 'register');
         if ($effects === null) {
@@ -313,7 +311,8 @@ final class ResourceCases
                 'audit' => $out['audit'] = is_array($value) ? array_values($value) : throw new MalformedCase("{$case->id}: effects.audit is not a list"),
                 'mail' => ! $case->isAuth() ? ($out['other'][] = $kind)
                     : ($out['mail'] = is_array($value) ? $value : throw new MalformedCase("{$case->id}: effects.mail is not a list")),
-                'sms' => $out['other'][] = $kind,
+                'sms' => ! $case->isAuth() ? ($out['other'][] = $kind)
+                    : ($out['sms'] = is_array($value) ? array_values($value) : throw new MalformedCase("{$case->id}: effects.sms is not a list")),
                 default => throw new MalformedCase("{$case->id}: effects holds a key the case DSL does not define: {$kind}"),
             };
         }
@@ -361,7 +360,7 @@ final class ResourceCases
      * holds the listed rows on the listed columns and its other rows as seeded; the audit log
      * is exactly `audit`, in order.
      *
-     * @param  array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, other: list<string>}  $effects
+     * @param  array{db: array<string, array{list<stdClass>, list<string>}>, audit: ?list<mixed>, mail: mixed, sms: ?list<mixed>, other: list<string>}  $effects
      * @param  array<string, list<stdClass>>  $seeded
      * @return list<string>
      */
@@ -383,6 +382,17 @@ final class ResourceCases
                 $problems[] = sprintf('effects: the audit log holds %s, expected %s', JsonValue::show($got), JsonValue::show($effects['audit']));
             }
         }
+        // D111: a phone case without `effects.sms` expects no code at all.
+        $sms = $effects['sms'] ?? ($case->isPhone() ? [] : null);
+        if ($sms !== null) {
+            if (! $backend instanceof AuthBackend) {
+                throw new MalformedCase("{$case->id}: effects.sms needs an auth backend");
+            }
+            $sent = array_map(static fn (array $code): stdClass => (object) ['number' => $code[0], 'purpose' => str_replace('_', '-', $code[1])], $backend->sentCodes());
+            if (! JsonValue::equal($sent, JsonValue::copy($sms))) {
+                $problems[] = sprintf('effects.sms: the sender recorded %s, expected %s', JsonValue::show($sent), JsonValue::show($sms));
+            }
+        }
         foreach ($effects['db'] as $table => [$want, $columns]) {
             $got = $backend->tableRows($table, $columns);
             // An auth case compares only the rows it lists: other accounts and pending sign-ups
@@ -390,19 +400,38 @@ final class ResourceCases
             if (! $case->isAuth()) {
                 array_push($problems, ...Effects::unlistedProblems($table, $want, $seeded[$table] ?? [], $got));
             }
-            $listed = array_values(array_filter($got, static function (stdClass $row) use ($want): bool {
+            // D111: a pending phone sign-up is session state only, so a row with a number the
+            // case submitted is compared too (and fails as unlisted).
+            $numbers = self::submittedNumbers($case);
+            $listed = array_values(array_filter($got, static function (stdClass $row) use ($want, $numbers): bool {
                 foreach ($want as $listed) {
                     if (Effects::sameValue($listed->id, $row->id ?? null)) {
                         return true;
                     }
                 }
 
-                return false;
+                return is_string($row->phone ?? null) && in_array($row->phone, $numbers, true);
             }));
             array_push($problems, ...Effects::rowsProblems($table, $want, $listed, self::repeaterColumns($case, $table)));
         }
 
         return $problems;
+    }
+
+    /** @return list<string> the numbers the steps of a phone case submit */
+    private static function submittedNumbers(ResourceCase $case): array
+    {
+        $numbers = [];
+        if ($case->isPhone()) {
+            foreach ($case->steps as $step) {
+                [, $number] = Pointer::get($step, '/body/values/phone/number');
+                if (is_string($number)) {
+                    $numbers[] = $number;
+                }
+            }
+        }
+
+        return $numbers;
     }
 
     /**
@@ -641,7 +670,11 @@ final class ResourceCases
                 $step->url = $last;
             }
             // A `jarFrom` step sends the earlier cookies, also when it is `anonymous` too.
+            $codesBefore = $case->isPhone() && property_exists($declared, 'csrf') && $backend instanceof AuthBackend ? count($backend->sentCodes()) : null;
             $answer = Requests::send($step, $sending, $tablePage, $backend->origin(), $earlier);
+            if ($codesBefore !== null && count($backend->sentCodes()) !== $codesBefore) {
+                $problems[] = "{$id}: the sender recorded a code for a refused csrf step (D227)";
+            }
             if ($earlier !== null && $answer->status >= 200 && $answer->status < 300) {
                 $problems[] = $auth
                     ? "{$id}: the cookies from before the sign-in were served ({$answer->status})"

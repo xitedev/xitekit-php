@@ -78,6 +78,12 @@ final readonly class ResourceCase
         return ($this->case->subject ?? null) === 'auth';
     }
 
+    /** A phone case (D111): `auth.identifier` is `phone`. */
+    public function isPhone(): bool
+    {
+        return $this->isAuth() && Pointer::get($this->input, '/auth/identifier')[1] === 'phone';
+    }
+
     private static function read(string $dir): self
     {
         $dir = rtrim($dir, '/');

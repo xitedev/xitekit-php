@@ -100,6 +100,13 @@ final readonly class CaseAuth
             Route::middleware(['web', NoStore::class, FormValues::class, PageForm::at((string) $challenge->url), 'guest'])
                 ->post((string) $challenge->endpoint, static fn (Request $request) => $twoFactor->challenge($request));
         }
+        if (($auth->identifier ?? 'email') === 'phone') {
+            (new CasePhone($control))->register($auth, $twoFactor, $home);
+            Route::middleware($signedIn)->get($home, static fn () => Pages::render(Page::dashboard(Dashboard::make('home')->title('Home'))));
+            Route::getRoutes()->refreshNameLookups();
+
+            return;
+        }
         Route::middleware(['web', 'guest'])->get((string) $login->url, static fn () => Pages::render(Page::form(AuthForms::login())))->name('login');
         Route::middleware(['web', FormValues::class, PageForm::at((string) $login->url), 'guest'])
             ->post((string) $login->endpoint, static function (Request $request) use ($flow, $home, $control) {
@@ -357,6 +364,10 @@ final readonly class CaseAuth
     {
         $db = DB::connection(CaseApp::CONNECTION);
         $db->table('users')->where('id', $actor->id)->update(['password_hash' => Hash::make((string) $actor->password)]);
+        $phone = $actor->raw->phone ?? null;
+        if ($phone instanceof stdClass && is_string($phone->number ?? null)) {
+            $db->table('users')->where('id', $actor->id)->update(['phone' => $phone->number]);
+        }
         $token = $actor->raw->resetToken ?? null;
         if (is_string($token) && $db->getSchemaBuilder()->hasTable('password_reset_tokens')) {
             $db->table('password_reset_tokens')->insert(['email' => $actor->email, 'token' => Hash::make($token), 'created_at' => Carbon::now()]);
