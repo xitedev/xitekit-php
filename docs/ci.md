@@ -46,6 +46,23 @@ workflow; no job uses it (none runs `docker`), so the runner host should drop it
 container hooks, a Docker socket proxy, rootless Docker) or be one throwaway VM per job. That
 is a runner setting, not a workflow one.
 
+## Database matrix
+
+The access cases run on SQLite in `scripts/check-all.sh`. A release, and any change to the
+case workbench (`tests/Support/`) or to SQL the package builds, also runs them on PostgreSQL
+and MySQL:
+
+```sh
+XK_TEST_DATABASE_URL=pgsql://user:pass@127.0.0.1:5432/xk_cases vendor/bin/pest tests/Feature/Cases
+XK_TEST_DATABASE_URL=mysql://user:pass@127.0.0.1:3306/xk_cases vendor/bin/pest tests/Feature/Cases
+```
+
+Each case drops every table of that database and loads its seed, so point it at a database
+that holds nothing else. The seeds are written for SQLite; `tests/Support/CaseApp.php` adapts
+them (identity columns on PostgreSQL, `AUTO_INCREMENT` and `VARCHAR` keys on MySQL). MySQL
+ignores an inline `REFERENCES`, which one negative control of the child-form tests shows. The
+workflow does not run the matrix yet; versions checked so far: PostgreSQL 16, MySQL 8.0.
+
 ## Data-dependent strings
 
 Money and phone display strings depend on ICU, CLDR and libphonenumber data. The spec records

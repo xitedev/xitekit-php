@@ -18,13 +18,18 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope']);
+})->with(['scoping', 'column-hidden', 'column-hidden-stack-child', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope']);
+
+it('drops a hidden stack child the app writes into the cells', function (): void {
+    expect(ResourceCases::problems(new CaseApp('stack-cells-unfiltered'), tableCase('column-hidden-stack-child')))->toBe([]);
+});
 
 it('catches a table fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", ResourceCases::problems(new CaseApp($control), tableCase($name))))->toContain($problem);
 })->with([
     'rows outside the scope' => ['unscoped', 'scoping', 'manager: list: body'],
     'a column without its see gate' => ['no-see', 'column-hidden', 'leak'],
+    'a stack child without its see gate' => ['no-see', 'column-hidden-stack-child', 'manager: list: leak'],
     'a sensitive column in clear' => ['unmasked', 'masked-sort-blocked', 'leak'],
     'a search over a masked column' => ['searches-masked', 'masked-sort-blocked', 'manager: search: body'],
     'a sort by a masked column' => ['sorts-masked', 'masked-sort-blocked', 'manager: sort-search: body'],

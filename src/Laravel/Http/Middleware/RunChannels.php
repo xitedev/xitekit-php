@@ -28,6 +28,8 @@ final class RunChannels
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
+        // Channel authorization is never the actor's activity (D244 item 5).
+        $request->attributes->set(Passive::ATTRIBUTE, true);
         $name = $request->input('channel_name');
         if (! is_string($name)
             || (stripos($name, 'xk.run.') !== false && ! Runs::ownsChannel($request, $name))
