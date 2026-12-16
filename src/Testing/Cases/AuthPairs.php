@@ -41,7 +41,7 @@ final class AuthPairs
      * method, URL and headers and a body that differs only in the email it names; a twin visit
      * opens the same page right after its twin submit; pair steps carry no `at`, `restart` or
      * `factor`. A device pair (D172) sends the same login twice, before and with a token. Phone
-     * and code pairs (D111) break the case until ported.
+     * pairs name the number; a code submit pairs right after its twin's request (D111).
      */
     public static function check(ResourceCase $case): void
     {
@@ -88,13 +88,42 @@ final class AuthPairs
             }
             if (property_exists($step, 'body')) {
                 $unknown = self::identifier($step->body);
-                [, $known] = Pointer::get($twin->body, '/values/email');
-                if ($unknown === null || ! is_string($known) || $known === $unknown || $unknown !== Pointer::get($step->body, '/values/email')[1]) {
-                    throw new MalformedCase("{$case->id}: {$id}: the twin does not name another account by email");
+                if ($unknown === null) {
+                    // A submit that names no account (a code, D111): its twin's body, after the
+                    // twin of the request its twin follows.
+                    if (! JsonValue::equal($step->body, $twin->body)) {
+                        throw new MalformedCase("{$case->id}: {$id}: a twin that names no account sends its twin's body");
+                    }
+                    $request = static function (int $before) use ($steps): ?stdClass {
+                        for ($i = $before - 1; $i >= 0; $i--) {
+                            if (self::identifier($steps[$i]->body ?? null) !== null) {
+                                return $steps[$i];
+                            }
+                        }
+
+                        return null;
+                    };
+                    $mine = $request($at);
+                    $theirs = $request($twinAt);
+                    if ($mine === null || $theirs === null || ($mine->sameAs ?? null) !== ($theirs->id ?? null)) {
+                        throw new MalformedCase("{$case->id}: {$id}: a code twin follows the twin of its twin's request");
+                    }
+
+                    continue;
+                }
+                $pointer = Pointer::get($step->body, '/values/email')[0] ? '/values/email' : '/values/phone/number';
+                [, $known] = Pointer::get($twin->body, $pointer);
+                if (! is_string($known) || $known === $unknown) {
+                    throw new MalformedCase("{$case->id}: {$id}: the twin does not name another account at {$pointer}");
                 }
                 $swapped = JsonValue::copy($step->body);
                 assert($swapped instanceof stdClass && $swapped->values instanceof stdClass);
-                $swapped->values->email = $known;
+                if ($pointer === '/values/email') {
+                    $swapped->values->email = $known;
+                } else {
+                    assert($swapped->values->phone instanceof stdClass);
+                    $swapped->values->phone->number = $known;
+                }
                 if (! JsonValue::equal($swapped, $twin->body)) {
                     throw new MalformedCase("{$case->id}: {$id}: the twin changes more than the account");
                 }

@@ -36,4 +36,13 @@ interface AuthBackend extends ResourceBackend
      * the actor's other sessions ("log out other sessions"). Both end its remembered devices.
      */
     public function changeAccount(ResourceCase $case, CaseActor $actor, stdClass $change): void;
+
+    /**
+     * D111: the one-time codes the backend's sender recorded since {@see ResourceBackend::start()},
+     * oldest first: the number and the purpose value (`sign_in`, `sign_up`, `reset`, `change`),
+     * never the code, and no notices. Return [] when the application has no phone accounts.
+     *
+     * @return list<array{string, string}>
+     */
+    public function sentCodes(): array;
 }

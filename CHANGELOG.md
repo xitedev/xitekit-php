@@ -422,3 +422,16 @@ README.
   implementing `AuthBackend` must add it. Runner: `rememberDevice` checks, `deviceOf` logins,
   `account` changes between sessions (D172, `AuthBackend::changeAccount`), the kept device
   cookie, device pairs. Cases two-factor-remember-device and two-factor-setup pass.
+- Phone accounts part a (XIT-542): `Laravel\Phone\PhoneAuth` (D109, D111, D114, a port of
+  xitekit-rs `phone.rs`) over the application's `PhoneAccounts` (find, create, reset, change
+  number) and `OtpSender`: code sign-in and sign-up, reset by an 8-digit code, number change
+  with a notice to the old number. Every accepted request answers the same whether or not the
+  number has an account; codes are 6+ CSPRNG digits (never all zeros), stored only as an HMAC
+  bound to the number, purpose and session, valid 10 minutes with 3 tries; per-number failure
+  locks (doubling, at most an hour), per-prefix and global budgets, one code a minute and 5 a
+  day per number (a shadow schedule for numbers that get nothing), a cap of numbers per guest
+  session and of requests per client (429). `PhoneNumber` refuses non-geographic numbers;
+  `OtpLimits` refuses limits that break D109; messages and numbers redact in dumps.
+  `AuthBackend::sentCodes()` is new: test adapters implementing `AuthBackend` must add it.
+  Runner: auth cases with `identifier: "phone"`, `effects.sms`, code twins in pairs, no code
+  sent by a refused CSRF step. Case phone-enumeration passes.
