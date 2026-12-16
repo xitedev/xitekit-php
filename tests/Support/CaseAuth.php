@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Tests\Support;
 
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
@@ -21,6 +22,7 @@ use stdClass;
 use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Laravel\Events\PasswordChanged;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\NoStore;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
@@ -148,7 +150,7 @@ final readonly class CaseAuth
             }
         }
         $store = new DatabaseTwoFactorStore;
-        if ($control === 'code-replay' || $control === 'codes-kept') {
+        if (in_array($control, ['code-replay', 'codes-kept', 'devices-kept', 'device-no-expiry'], true)) {
             $store = new FaultyTwoFactorStore($store, $control);
         }
         $throttle = $auth->throttle ?? null;
@@ -162,6 +164,11 @@ final readonly class CaseAuth
         // `not-confined`: an application that forgot the policy in the guard.
         if ($control !== 'not-confined') {
             $flow = $flow->requiredFor(static fn (Authenticatable $user): bool => in_array((string) $user->getAuthIdentifier(), $required, true));
+        }
+        $device = $auth->rememberDevice ?? null;
+        // `device-ignored`: an application that never offers remember-device.
+        if ($device instanceof stdClass && $control !== 'device-ignored') {
+            $flow = $flow->rememberDevice((int) $device->maxDays, (string) $device->cookie);
         }
         if ($throttle instanceof stdClass) {
             $flow = $flow->throttle($control === 'no-actor-throttle' ? 100 : (int) $throttle->maxFailures, (int) $throttle->windowSeconds);
@@ -323,6 +330,29 @@ final readonly class CaseAuth
      * D76 item 1: the actor's password, hashed as the application keeps it, its reset token and
      * its confirmed second factor.
      */
+    /**
+     * D172: a password change stores the new password and fires {@see PasswordChanged}; "log out
+     * other sessions" fires {@see OtherDeviceLogout}, as the application's own handlers would.
+     */
+    public static function changeAccount(CaseActor $actor, stdClass $change, string $password): void
+    {
+        $user = CaseAccount::query()->findOrFail($actor->id);
+        if ($change->change === 'password') {
+            // What PasswordChange::update stores and announces.
+            $user->forceFill(['password_hash' => Hash::make((string) $change->password)])->save();
+            event(new PasswordChanged($user, false));
+
+            return;
+        }
+        // "Log out other sessions" by Laravel's own path: it rehashes the password and fires
+        // OtherDeviceLogout.
+        $guard = Auth::guard('web');
+        assert($guard instanceof SessionGuard);
+        $guard->setUser($user);
+        $guard->logoutOtherDevices($password);
+        $guard->forgetUser();
+    }
+
     public static function provision(ResourceCase $case, CaseActor $actor, ?string $control): void
     {
         $db = DB::connection(CaseApp::CONNECTION);

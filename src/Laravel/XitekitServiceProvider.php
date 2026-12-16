@@ -7,6 +7,8 @@ namespace Xite\Xitekit\Laravel;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\OtherDeviceLogout;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
@@ -20,6 +22,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
+use Xite\Xitekit\Laravel\Events\PasswordChanged;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 use Xite\Xitekit\Laravel\Http\Middleware\IdleTimeout;
@@ -120,6 +123,13 @@ final class XitekitServiceProvider extends ServiceProvider
                 Runs::forgetAll($session);
                 ParentHandles::endLogin($session);
                 Uploads::endLogin($session);
+            }
+        });
+        // D76 item 5, D172: a password change or reset and "log out other sessions" end the
+        // actor's remembered devices.
+        Event::listen([PasswordChanged::class, PasswordReset::class, OtherDeviceLogout::class], function (PasswordChanged|PasswordReset|OtherDeviceLogout $event): void {
+            if ($this->app->bound(TwoFactor::class)) {
+                $this->app->make(TwoFactor::class)->forgetDevices($event->user);
             }
         });
         Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Tests\Support;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Xite\Xitekit\Core\Auth\TotpSecret;
+use Xite\Xitekit\Laravel\TwoFactor\DatabaseTwoFactorStore;
 use Xite\Xitekit\Laravel\TwoFactor\Enrollment;
 use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
 
@@ -59,11 +61,20 @@ final readonly class FaultyTwoFactorStore implements TwoFactorStore
 
     public function deviceRemembered(Authenticatable $user, string $tokenHash): bool
     {
+        // `device-no-expiry`: a store that ignores the expiry of a remembered device.
+        if ($this->fault === 'device-no-expiry') {
+            return DB::table(DatabaseTwoFactorStore::DEVICES)->where('token_hash', $tokenHash)->exists();
+        }
+
         return $this->store->deviceRemembered($user, $tokenHash);
     }
 
     public function forgetDevices(Authenticatable $user): void
     {
+        // `devices-kept`: a store that never ends remembered devices.
+        if ($this->fault === 'devices-kept') {
+            return;
+        }
         $this->store->forgetDevices($user);
     }
 }

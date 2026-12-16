@@ -8,6 +8,8 @@ use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use stdClass;
+use Xite\Xitekit\Core\Auth\Totp;
+use Xite\Xitekit\Core\Auth\TotpSecret;
 
 /**
  * Replays resource cases (every subject but `auth`) against a running Laravel application:
@@ -30,7 +32,7 @@ use stdClass;
 final class ResourceCases
 {
     /** The step keys this runner sends; a step with any other breaks the case. */
-    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs', 'tamper', 'queryFrom', 'factor', 'headAs'];
+    private const array STEP_KEYS = ['id', 'method', 'url', 'headers', 'body', 'multipart', 'at', 'restart', 'anonymous', 'csrf', 'jarFrom', 'as', 'becomes', 'sameAs', 'tamper', 'queryFrom', 'factor', 'headAs', 'deviceOf', 'account'];
 
     /** D151 item 1: the step keys an `as` step never carries. */
     private const array NOT_WITH_AS = ['restart', 'at', 'jarFrom', 'tamper', 'queryFrom', 'anonymous', 'factor', 'sameAs'];
@@ -93,6 +95,10 @@ final class ResourceCases
                 if ($backend instanceof AuthBackend && $case->isAuth()) {
                     self::travel($case->clock());
                     $backend->provision($case, $actor);
+                    // D172: the actors whose device cookies `deviceOf` steps earn.
+                    foreach (array_unique(array_filter(array_map(static fn (stdClass $step): mixed => $step->deviceOf ?? null, $case->steps), is_string(...))) as $name) {
+                        $backend->provision($case, $case->actor($name));
+                    }
                 }
                 $seeded = [];
                 foreach ($effects['db'] as $table => [, $columns]) {
@@ -130,13 +136,14 @@ final class ResourceCases
         if (! $auth instanceof stdClass) {
             throw new MalformedCase("{$case->id}: an auth case without input.auth");
         }
-        foreach (['identifier', 'code', 'codes', 'rememberDevice'] as $key) {
+        foreach (['identifier', 'code', 'codes'] as $key) {
             if (property_exists($auth, $key)) {
                 throw new MalformedCase("{$case->id}: this runner does not replay `auth.{$key}` yet");
             }
         }
         foreach ($case->steps as $step) {
             self::factorChecked($case, $step);
+            self::deviceChecked($case, $step);
             foreach (['as', 'becomes', 'tamper', 'queryFrom'] as $key) {
                 if (property_exists($step, $key)) {
                     throw new MalformedCase("{$case->id}: `{$key}` goes in resource cases");
@@ -177,6 +184,103 @@ final class ResourceCases
         }
         if (! property_exists($step, 'body')) {
             throw new MalformedCase("{$case->id}: {$id}: a `factor` step sends a code");
+        }
+    }
+
+    /**
+     * D172: `$other`'s remember-device cookie, earned in a jar of its own at the step's time (its
+     * password, then its TOTP code with `remember_device`), and shown skipping its owner's
+     * challenge from a fresh jar holding only that cookie; or why it could not be.
+     *
+     * @return array{string, string}|string
+     */
+    private static function earnDevice(ResourceBackend $backend, ResourceCase $case, string $id, CaseActor $other): array|string
+    {
+        [, $login] = Pointer::get($case->input, '/auth/login/endpoint');
+        [, $challenge] = Pointer::get($case->input, '/auth/challenge');
+        [, $home] = Pointer::get($case->input, '/auth/home');
+        [, $cookie] = Pointer::get($case->input, '/auth/rememberDevice/cookie');
+        [, $text] = Pointer::get($other->raw, '/twoFactor/secret');
+        $secret = is_string($text) ? TotpSecret::anyLength($text) : null;
+        if (! is_string($login) || ! $challenge instanceof stdClass || ! is_string($home) || ! is_string($cookie) || $secret === null) {
+            throw new MalformedCase("{$case->id}: {$id}: `deviceOf` needs the login, the challenge, auth.rememberDevice and {$other->nameInCase}'s base32 secret");
+        }
+        $submit = static fn (string $url, array $values): stdClass => (object) ['method' => 'POST', 'url' => $url, 'body' => (object) ['values' => (object) $values]];
+        $password = $submit($login, ['email' => $other->email, 'password' => (string) $other->password, 'remember' => false]);
+        $jar = new Jar;
+        $answer = Requests::send($password, $jar, null, $backend->origin());
+        if (self::redirectOf($answer) !== $challenge->url) {
+            return "{$id}: deviceOf {$other->nameInCase}: its password answered {$answer->status}, not the challenge";
+        }
+        $jar->take($answer->header('Set-Cookie'));
+        $now = Carbon::now()->getTimestamp();
+        $code = Totp::make()->code($secret, Totp::stepAt($now));
+        $endpoint = is_string($challenge->endpoint ?? null) ? $challenge->endpoint : '';
+        $answer = Requests::send($submit($endpoint, ['code' => $code, 'recovery_code' => '', 'remember_device' => true]), $jar, null, $backend->origin());
+        if (self::redirectOf($answer) !== $home) {
+            return "{$id}: deviceOf {$other->nameInCase}: its code answered {$answer->status}, not the sign-in";
+        }
+        $value = null;
+        foreach ($answer->header('Set-Cookie') as $line) {
+            $set = SetCookie::parse($line);
+            if ($set->name === $cookie && ! $set->clears($now)) {
+                $value = $set->value;
+            }
+        }
+        if ($value === null) {
+            return "{$id}: deviceOf {$other->nameInCase}: its code issued no device cookie";
+        }
+        $fresh = new Jar;
+        $fresh->put($cookie, $value, true);
+        $answer = Requests::send($password, $fresh, null, $backend->origin());
+        if (self::redirectOf($answer) !== $home) {
+            return "{$id}: deviceOf {$other->nameInCase}: the cookie does not skip its owner's challenge ({$answer->status})";
+        }
+
+        return [$cookie, $value];
+    }
+
+    /** The `redirect` of a plain-JSON auth answer, or null. */
+    private static function redirectOf(Answer $answer): ?string
+    {
+        $body = json_decode($answer->body);
+
+        return $answer->status === 200 && $body instanceof stdClass && is_string($body->redirect ?? null) ? $body->redirect : null;
+    }
+
+    /**
+     * D172: a `deviceOf` step is a plain login submit of a case with `auth.rememberDevice` and a
+     * challenge, naming another actor; an `account` step restarts and names a password change
+     * or the end of the other sessions.
+     */
+    private static function deviceChecked(ResourceCase $case, stdClass $step): void
+    {
+        $id = is_string($step->id ?? null) ? $step->id : '?';
+        [, $login] = Pointer::get($case->input, '/auth/login/endpoint');
+        if (property_exists($step, 'deviceOf')) {
+            [, $remember] = Pointer::get($case->input, '/auth/rememberDevice');
+            [, $challenge] = Pointer::get($case->input, '/auth/challenge');
+            if (! $remember instanceof stdClass || ! $challenge instanceof stdClass || ($step->method ?? null) !== 'POST' || ($step->url ?? null) !== $login) {
+                throw new MalformedCase("{$case->id}: {$id}: `deviceOf` goes on a login submit of a case with auth.rememberDevice");
+            }
+            foreach (['sameAs', 'account', 'jarFrom', 'anonymous', 'as', 'tamper'] as $key) {
+                if (property_exists($step, $key)) {
+                    throw new MalformedCase("{$case->id}: {$id}: a `deviceOf` step with `{$key}`");
+                }
+            }
+            $other = is_string($step->deviceOf) ? $case->actor($step->deviceOf) : throw new MalformedCase("{$case->id}: {$id}: `deviceOf` names no actor");
+            if (in_array($other, $case->running(), true)) {
+                throw new MalformedCase("{$case->id}: {$id}: `deviceOf` names a running actor");
+            }
+        }
+        if (property_exists($step, 'account')) {
+            $account = $step->account;
+            $valid = $account instanceof stdClass && (
+                (($account->change ?? null) === 'password' && is_string($account->password ?? null) && $account->password !== '' && self::sortedKeys($account) === ['change', 'password'])
+                || (($account->change ?? null) === 'other-sessions' && self::sortedKeys($account) === ['change']));
+            if (! $valid || ($step->restart ?? null) !== true) {
+                throw new MalformedCase("{$case->id}: {$id}: `account` restarts and changes the password or ends the other sessions");
+            }
         }
     }
 
@@ -351,6 +455,9 @@ final class ResourceCases
         if ($tablePage !== null) {
             $problems = self::schemaProblems($backend, $case, $actor, $jar, $tablePage, [...$always, ...self::needles($leaks, null)]);
         }
+        [, $device] = Pointer::get($case->input, '/auth/rememberDevice/cookie');
+        $deviceCookie = $case->isAuth() && is_string($device) ? $device : null;
+        $keptDevice = null;
         $placeholders = new Placeholders($case->id, $case->request);
         foreach (self::capturedByOthers($case, $expected) as $name) {
             $placeholders->capturedByOthers($name);
@@ -404,7 +511,7 @@ final class ResourceCases
                 if (! in_array($key, self::STEP_KEYS, true)) {
                     throw new MalformedCase("{$case->id}: {$id}: this runner does not send `{$key}` steps yet");
                 }
-                if (! $auth && in_array($key, ['factor', 'headAs'], true)) {
+                if (! $auth && in_array($key, ['factor', 'headAs', 'deviceOf', 'account'], true)) {
                     throw new MalformedCase("{$case->id}: {$id}: `{$key}` goes in auth cases");
                 }
             }
@@ -429,6 +536,15 @@ final class ResourceCases
                     }
                     self::travel($case->clock()->modify("+{$lastAt} seconds"));
                 }
+            }
+            // D172: the account changes after the step's restart, before its request.
+            if (($declared->account ?? null) instanceof stdClass) {
+                assert($backend instanceof AuthBackend);
+                if (is_string($declared->account->password ?? null)) {
+                    $always[] = $declared->account->password;
+                }
+                $backend->changeAccount($case, $actor, $declared->account);
+                self::travel($case->clock()->modify("+{$lastAt} seconds"));
             }
             // D153: the access changes before the step; the session, cookies and CSRF token stay.
             if (is_string($declared->becomes ?? null)) {
@@ -491,6 +607,18 @@ final class ResourceCases
                 $otherJars[$other] = $otherJar;
             }
             $sending = $other !== null ? $otherJars[$other] : ($earlier ?? $jar);
+            // D172: another actor's remember-device cookie in place of the running actor's,
+            // earned and shown skipping its owner's challenge just before the step.
+            if (is_string($declared->deviceOf ?? null)) {
+                $earned = self::earnDevice($backend, $case, $id, $case->actor($declared->deviceOf));
+                if (is_string($earned)) {
+                    $problems[] = $earned;
+
+                    continue;
+                }
+                $sending = clone $jar;
+                $sending->put($earned[0], $earned[1], true);
+            }
             // D134: a signed media request (its url one placeholder) of a case with `media.signed`.
             $signedRequest = $signedCase && is_string($declared->url ?? null) && Placeholders::whole($declared->url) !== null;
             // D134: every altered form of the URL gets the expected answer; the last form is the step.
@@ -533,6 +661,25 @@ final class ResourceCases
                 }
             } elseif (($step->method ?? 'GET') !== 'OPTIONS' && ! $anonymous && $earlier === null) {
                 $jar->take($answer->header('Set-Cookie'), $idle);
+                // D138: the jar keeps the last issued device cookie as a stolen copy would,
+                // past its expiry and every line that clears it: the server must refuse it.
+                if ($deviceCookie !== null) {
+                    foreach ($answer->header('Set-Cookie') as $line) {
+                        $set = SetCookie::parse($line);
+                        if ($set->name === $deviceCookie && ! $set->clears(Carbon::now()->getTimestamp())) {
+                            if (property_exists($declared, 'deviceOf')) {
+                                // D172: an answer to another actor's token issues nothing here.
+                                $problems[] = "{$id}: the answer to another actor's remember-device token sets {$deviceCookie}";
+
+                                continue;
+                            }
+                            $keptDevice = $set->value;
+                        }
+                    }
+                    if ($keptDevice !== null) {
+                        $jar->put($deviceCookie, $keptDevice, true);
+                    }
+                }
             }
             $stepProblems = Steps::problems($backend, $case, $step, $want, $answer);
             $problems = [...$problems, ...$stepProblems];
@@ -1099,5 +1246,14 @@ final class ResourceCases
     {
         Carbon::setTestNow($time === null ? null : Carbon::instance($time));
         CarbonImmutable::setTestNow($time === null ? null : CarbonImmutable::instance($time));
+    }
+
+    /** @return list<string> */
+    private static function sortedKeys(stdClass $object): array
+    {
+        $keys = array_map(strval(...), array_keys(get_object_vars($object)));
+        sort($keys);
+
+        return $keys;
     }
 }

@@ -40,7 +40,8 @@ final class AuthPairs
      * The pair rules of D106 item 3: a twin repeats an earlier step that is no twin, with the same
      * method, URL and headers and a body that differs only in the email it names; a twin visit
      * opens the same page right after its twin submit; pair steps carry no `at`, `restart` or
-     * `factor`. Phone and code pairs (D111) and device pairs (D172) break the case until ported.
+     * `factor`. A device pair (D172) sends the same login twice, before and with a token. Phone
+     * and code pairs (D111) break the case until ported.
      */
     public static function check(ResourceCase $case): void
     {
@@ -57,7 +58,13 @@ final class AuthPairs
                 throw new MalformedCase("{$case->id}: {$id}: sameAs names no earlier step");
             }
             $twin = $steps[$twinAt];
-            if (property_exists($twin, 'sameAs') || in_array($step->sameAs, $twins, true)) {
+            // D172: a device pair sends one wrong-password login before any token and again with
+            // one; several such logins (a token, a revoked token) may repeat the same twin.
+            [, $login] = Pointer::get($case->input, '/auth/login/endpoint');
+            [, $remember] = Pointer::get($case->input, '/auth/rememberDevice');
+            $devicePair = $remember instanceof stdClass && property_exists($step, 'body') && property_exists($twin, 'body')
+                && ($step->url ?? null) === $login && JsonValue::equal($step->body, $twin->body);
+            if (property_exists($twin, 'sameAs') || (! $devicePair && in_array($step->sameAs, $twins, true))) {
                 throw new MalformedCase("{$case->id}: {$id}: sameAs names a twin, or one that already has a twin");
             }
             $twins[] = $step->sameAs;
@@ -75,6 +82,9 @@ final class AuthPairs
             }
             if (property_exists($step, 'body') !== property_exists($twin, 'body')) {
                 throw new MalformedCase("{$case->id}: {$id}: a submit and a visit are no pair");
+            }
+            if ($devicePair) {
+                continue;
             }
             if (property_exists($step, 'body')) {
                 $unknown = self::identifier($step->body);

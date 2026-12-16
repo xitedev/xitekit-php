@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Testing\Cases;
 
+use stdClass;
+
 /**
  * The test adapter of an application that runs `auth` cases ({@see AuthCases}): a
  * {@see ResourceBackend} whose {@see ResourceBackend::start()} builds the case's sign-in pages and
@@ -27,4 +29,11 @@ interface AuthBackend extends ResourceBackend
      * @return list<SentMail>
      */
     public function sentMail(): array;
+
+    /**
+     * D172: change `$actor`'s account between browser sessions as the application itself would:
+     * `{change: "password", password}` stores a new password, `{change: "other-sessions"}` ends
+     * the actor's other sessions ("log out other sessions"). Both end its remembered devices.
+     */
+    public function changeAccount(ResourceCase $case, CaseActor $actor, stdClass $change): void;
 }

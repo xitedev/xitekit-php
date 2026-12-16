@@ -20,7 +20,7 @@ function authCase(string $name): string
 
 it('passes the auth case', function (string $name): void {
     expect(AuthCases::problems(new CaseApp, authCase($name)))->toBe([]);
-})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass', 'two-factor-settings-actions', 'two-factor-enrollment-guard', 'two-factor-shared-lock']);
+})->with(['login-throttle', 'account-enumeration', 'sign-up-link', 'password-change', 'two-factor-challenge', 'two-factor-expiry', 'two-factor-attempt-cap', 'two-factor-throttle', 'two-factor-no-bypass', 'two-factor-settings-actions', 'two-factor-enrollment-guard', 'two-factor-shared-lock', 'two-factor-remember-device', 'two-factor-setup']);
 
 it('catches an auth fault', function (string $control, string $name, string $problem): void {
     expect(implode("\n", AuthCases::problems(new CaseApp($control), authCase($name))))->toContain($problem);
@@ -47,6 +47,9 @@ it('catches an auth fault', function (string $control, string $name, string $pro
     'a required actor not confined' => ['not-confined', 'two-factor-enrollment-guard', 'member: home-confined: status 200, expected 302'],
     'a setup without its confirm cap' => ['no-attempt-cap', 'two-factor-enrollment-guard', 'member: confirm-b-capped: status 200, expected 409'],
     'old recovery codes kept on regenerate' => ['codes-kept', 'two-factor-settings-actions', 'member: old-recovery-code: status 200, expected 422'],
+    'remembered devices kept on new recovery codes' => ['devices-kept', 'two-factor-remember-device', 'member: login-after-codes: redirect "/dashboard", expected "/two-factor-challenge"'],
+    'a remembered device past its expiry' => ['device-no-expiry', 'two-factor-remember-device', 'member: login-expired: redirect "/dashboard", expected "/two-factor-challenge"'],
+    'remember-device never offered' => ['device-ignored', 'two-factor-remember-device', 'member: code-remember: remember-device cookie: 0 lines set __Host-xk_device, not one'],
     'an Inertia sign-up sent home' => ['inertia-sign-up-home', 'sign-up-link', 'member: register-e: location'],
 ]);
 
