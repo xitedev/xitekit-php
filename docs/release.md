@@ -32,6 +32,7 @@ consumer needs an early pin (the owner's call).
 git fetch origin main
 git checkout <merged commit>
 bash scripts/check-release.sh vX.Y.Z
+# confirm the CHANGELOG date is the tag date; without a signing key use -a instead of -s
 git tag -s vX.Y.Z <merged commit> -m "xitekit-php X.Y.Z"
 git push origin vX.Y.Z
 gh release create vX.Y.Z --verify-tag --title "xitekit-php X.Y.Z" --notes-file <the CHANGELOG section>

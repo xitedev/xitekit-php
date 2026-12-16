@@ -3,8 +3,8 @@
 Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over
 Inertia, the PHP sibling of [xitekit-rs](https://github.com/xitedev/xitekit-rs).
 
-Status: **1.0.0**: Packagist `xitedev/xitekit`, from the tag `v1.0.0`
-([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
+Status: **1.0.0**, ready to tag: Packagist `xitedev/xitekit` publishes it once the owner
+pushes the tag `v1.0.0` ([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 

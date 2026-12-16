@@ -2,8 +2,8 @@
 # Whether the tree is ready to tag as the given version (docs/release.md), without tagging or
 # publishing anything: CHANGELOG.md has a dated heading for it, the README conformance table
 # names it against the pinned spec, spec.lock and Core\Spec::VERSION agree, composer.json
-# carries no `version` (Packagist reads the tag), and the Composer archive of HEAD holds only
-# the package files.
+# carries no `version` (Packagist reads the tag), and `git archive HEAD` (what Packagist zips)
+# holds only the package files. Final versions only: there are no pre-release tags.
 #
 #   bash scripts/check-release.sh v1.0.0
 set -euo pipefail
@@ -26,8 +26,10 @@ core=$(sed -nE "s/.*const string VERSION = '([^']+)'.*/\1/p" src/Core/Spec.php)
   problems+=("spec.lock pins '$spec' but Core\\Spec::VERSION is '$core'")
 grep -qE "^\| \`${escaped}\` \| \`${spec//./\\.}\` \|" README.md ||
   problems+=("README.md conformance table has no row '| \`$version\` | \`$spec\` |'")
+grep -qE "^\| \`${spec//./\\.}\` \|.*\| \`${escaped}\` \|$" README.md ||
+  problems+=("README.md compatibility table does not list $version against spec $spec")
 
-grep -qE '^ *"version"' composer.json &&
+grep -qE '^    "version"' composer.json &&
   problems+=("composer.json carries a version; Packagist reads it from the tag")
 
 # What `composer archive` and Packagist dist zips contain: git archive honours export-ignore.
