@@ -6,7 +6,7 @@ README.
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-16
+## [1.0.0] - 2026-12-17
 
 First release. Conforms to xitekit-spec 1.6.0 (pinned at `b098b06`): every one of its 60
 access cases runs with every actor it lists, on SQLite, PostgreSQL and MySQL. PHP 8.5,
