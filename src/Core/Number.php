@@ -36,7 +36,7 @@ final class Number
     {
         $decimal = BigDecimal::of($value)->strippedOfTrailingZeros();
         if ($decimal->getScale() <= 0) {
-            $text = $decimal->toScale(0)->toString();
+            $text = (string) $decimal->toScale(0);
             $int = filter_var($text, FILTER_VALIDATE_INT);
             if ($int === false || ! self::isSafe($int)) {
                 throw new UnsafeNumber($text);
@@ -45,7 +45,7 @@ final class Number
             return $int;
         }
 
-        return $decimal->toString();
+        return (string) $decimal;
     }
 
     /**

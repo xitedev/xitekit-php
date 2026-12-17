@@ -6,6 +6,11 @@ README.
 
 ## [Unreleased]
 
+- `brick/math` `^0.14|^1.0`: installs next to the `brick/math` 1.0 that Laravel 13 locks.
+  `BigDecimal::toString()` (added in 0.14.8) is replaced by the `(string)` cast, so
+  `brick/math` 0.14.4 to 0.14.7 work too; `Currency::minorUnit()` and `Money::format()`
+  satisfy the `non-negative-int` scale of `brick/math` 1.0 (PHPStan).
+
 ## [1.0.0] - 2026-12-17
 
 First release. Conforms to xitekit-spec 1.6.0 (pinned at `b098b06`): every one of its 60

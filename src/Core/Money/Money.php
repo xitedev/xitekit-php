@@ -29,7 +29,7 @@ final readonly class Money implements JsonSerializable
 
     private function __construct(public BigDecimal $amount, public Currency $currency)
     {
-        if (strlen($amount->toString()) > self::MAX_AMOUNT_LENGTH) {
+        if (strlen((string) $amount) > self::MAX_AMOUNT_LENGTH) {
             throw new InvalidMoney(MoneyError::InvalidAmount, sprintf('the amount has more than %d characters', self::MAX_AMOUNT_LENGTH));
         }
     }
@@ -204,15 +204,16 @@ final readonly class Money implements JsonSerializable
         );
         $count = static fn (string $text): int => (int) preg_match_all('/\p{Nd}/u', $text);
         $one = $layout(1, false);
-        if ($one === false || $count($one) < 1) {
-            return $this->amount->toString().' '.$this->currency->code;
+        $oneDigits = $one === false ? 0 : $count($one);
+        if ($oneDigits < 1) {
+            return $this->amount.' '.$this->currency->code;
         }
-        $rounded = $this->amount->toScale($count($one) - 1, RoundingMode::HalfUp);
-        $digits = str_replace(['-', '.'], '', $rounded->toString());
-        $intDigits = strlen($rounded->abs()->toScale(0, RoundingMode::Down)->toString());
+        $rounded = $this->amount->toScale($oneDigits - 1, RoundingMode::HalfUp);
+        $digits = str_replace(['-', '.'], '', (string) $rounded);
+        $intDigits = strlen((string) $rounded->abs()->toScale(0, RoundingMode::Down));
         $text = $layout($intDigits, $this->amount->isNegative());
         if ($text === false || $count($text) !== strlen($digits)) {
-            return $rounded->toString().' '.$this->currency->code;
+            return $rounded.' '.$this->currency->code;
         }
         $text = self::withMinimumGrouping($text, $locale, $intDigits, $formatter);
         $zero = mb_ord($formatter->getSymbol(NumberFormatter::ZERO_DIGIT_SYMBOL) ?: '0', 'UTF-8');
@@ -254,7 +255,7 @@ final readonly class Money implements JsonSerializable
     /** The amount text: `"12.50"`. */
     public function amountString(): string
     {
-        return $this->amount->toString();
+        return (string) $this->amount;
     }
 
     /** @return array{amount: string, currency: string} */

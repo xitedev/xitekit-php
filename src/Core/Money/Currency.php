@@ -55,7 +55,11 @@ final readonly class Currency implements JsonSerializable
         return new self($code);
     }
 
-    /** Digits after the decimal point of a canonical amount. */
+    /**
+     * Digits after the decimal point of a canonical amount.
+     *
+     * @return non-negative-int
+     */
     public function minorUnit(): int
     {
         return self::MINOR_UNITS[$this->code];
