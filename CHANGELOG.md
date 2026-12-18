@@ -6,7 +6,10 @@ README.
 
 ## [Unreleased]
 
-- `brick/math` `^0.14|^1.0`: installs next to the `brick/math` 1.0 that Laravel 13 locks.
+## [1.0.1] - 2026-12-18
+
+- `brick/math` `^0.14.4|^1.0` is supported, so a fresh Laravel 13, which locks
+  `brick/math` 1.0.0, installs `xitedev/xitekit` without `-W`.
   `BigDecimal::toString()` (added in 0.14.8) is replaced by the `(string)` cast, so
   `brick/math` 0.14.4 to 0.14.7 work too; `Currency::minorUnit()` and `Money::format()`
   satisfy the `non-negative-int` scale of `brick/math` 1.0 (PHPStan).

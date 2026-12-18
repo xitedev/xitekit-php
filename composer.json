@@ -21,7 +21,7 @@
         "ext-intl": "*",
         "ext-json": "*",
         "ext-mbstring": "*",
-        "brick/math": "^0.14|^1.0",
+        "brick/math": "^0.14.4|^1.0",
         "inertiajs/inertia-laravel": "^3.0",
         "laravel/framework": "^13.0"
     },
