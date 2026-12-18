@@ -26,7 +26,7 @@ core=$(sed -nE "s/.*const string VERSION = '([^']+)'.*/\1/p" src/Core/Spec.php)
   problems+=("spec.lock pins '$spec' but Core\\Spec::VERSION is '$core'")
 grep -qE "^\| \`${escaped}\` \| \`${spec//./\\.}\` \|" README.md ||
   problems+=("README.md conformance table has no row '| \`$version\` | \`$spec\` |'")
-grep -qE "^\| \`${spec//./\\.}\` \|.*\| \`${escaped}\` \|$" README.md ||
+grep -qE "^\| \`${spec//./\\.}\` \|[^|]*\|[^|]*\|[^|]*\`${escaped}\`[^|]*\|$" README.md ||
   problems+=("README.md compatibility table does not list $version against spec $spec")
 
 grep -qE '^    "version"' composer.json &&
