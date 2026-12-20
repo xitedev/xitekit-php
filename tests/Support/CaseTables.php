@@ -31,6 +31,7 @@ use Xite\Xitekit\Core\Table\FilterInput;
 use Xite\Xitekit\Core\Table\FilterInputKind;
 use Xite\Xitekit\Core\Table\FilterStrategy;
 use Xite\Xitekit\Core\Table\Included;
+use Xite\Xitekit\Core\Table\OrderKey;
 use Xite\Xitekit\Core\Table\Pagination;
 use Xite\Xitekit\Core\Table\RelatedRow;
 use Xite\Xitekit\Core\Table\ReorderRequest;
@@ -225,6 +226,9 @@ final readonly class CaseTables
         } else {
             if (($column->sortable ?? false) === true) {
                 $built->sortable();
+            }
+            if (($column->sortNulls ?? null) === 'first') {
+                $built->sortNullsFirst();
             }
             if (($column->filterable ?? false) === true) {
                 $built->filterable();
@@ -425,9 +429,18 @@ final readonly class CaseTables
         if ($ranked !== null && $query->rankOrder($table)) {
             $listed = $ranked->inRankOrder($listed, static fn (array $row): int => (int) $row[$key]);
         }
-        foreach (array_reverse($query->sort) as $sort) {
-            $source = ($column = $this->column($sort->key)) === null ? $sort->key : self::source($column);
-            usort($listed, static fn (array $a, array $b): int => ($sort->descending ? -1 : 1) * self::compare($a[$source] ?? null, $b[$source] ?? null));
+        if (! $query->rankOrder($table)) {
+            $order = array_map(fn (OrderKey $orderKey): array => [$orderKey, ($column = $this->column($orderKey->key)) === null ? $orderKey->key : self::source($column)], $query->order($table, $key));
+            usort($listed, static function (array $a, array $b) use ($order): int {
+                foreach ($order as [$orderKey, $source]) {
+                    $ordering = $orderKey->compare($a[$source] ?? null, $b[$source] ?? null, static fn (int|string $x, int|string $y): int => self::compare($x, $y));
+                    if ($ordering !== 0) {
+                        return $ordering;
+                    }
+                }
+
+                return 0;
+            });
         }
         if ($this->control === 'sorts-masked') {
             $listed = $this->sortedPastQuery($request, $actor, $listed);

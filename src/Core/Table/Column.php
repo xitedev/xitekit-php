@@ -58,6 +58,8 @@ final class Column
 
     private bool $sensitive = false;
 
+    private bool $sortNullsFirst = false;
+
     private bool $notSecret = false;
 
     /** @var array<string, mixed> the options of the column's own type, wire names */
@@ -204,6 +206,22 @@ final class Column
         $this->sortable = $key === null ? true : Check::path($key, 'sort key');
 
         return $this;
+    }
+
+    /**
+     * D247: rows whose value is NULL sort first in both directions (`sortNulls: "first"`, server
+     * only); by default they sort last. See {@see TableQuery::order()}.
+     */
+    public function sortNullsFirst(): self
+    {
+        $this->sortNullsFirst = true;
+
+        return $this;
+    }
+
+    public function sortsNullsFirst(): bool
+    {
+        return $this->sortNullsFirst;
     }
 
     /**

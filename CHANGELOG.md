@@ -6,6 +6,14 @@ README.
 
 ## [Unreleased]
 
+- Spec 1.7.0 pinned (`9018021`). D247: `TableQuery::order()` gives the full row order (the
+  sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
+  the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies
+  it to a query on PostgreSQL, MySQL, MariaDB and SQLite (a sort key may map to a column
+  name or an `Expression`); `Search::foldAccents()` with `Text::foldAccents()` folds the
+  accents of Latin letters only, and `TableOrder::registerSqliteFold()` adds `xk_fold` on
+  SQLite. `Lint` refuses a view state over 4096 bytes (D246). The `table-export` and `table-views` cases are pending (XIT-560 b, c).
+
 ## [1.0.1] - 2026-12-18
 
 - `brick/math` `^0.14.4|^1.0` is supported, so a fresh Laravel 13, which locks
