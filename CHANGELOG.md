@@ -68,8 +68,10 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   one answer for every client authentication failure, 30 refused requests a minute per address.
   `McpGrants`: approval with a single-use 60-second code, at most 20 grants per actor, level
   changes compared and set, revocation. New hooks `grantDays()`, `refreshDays()`, `notify()`
-  (`McpEvent`) and `oauthAudit()` (`OAuthAudit`). `RefuseMcpTokens` lets MCP tokens reach the
-  token and revocation endpoints.
+  (`McpEvent`) and `oauthAudit()` (`OAuthAudit`). `RefuseMcpTokens` lets an MCP token reach only the
+  body of a `POST` to the registered revocation endpoint; `oauthRoutes()` refuses a token or
+  revocation path another route (Passport) already holds. Route actions live on `McpRoutes`
+  (no dependencies, cacheable) and answer `404` when no `McpServer` is bound.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

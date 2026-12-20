@@ -111,14 +111,8 @@ final class McpServer
     public static function routes(): void
     {
         $path = self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the MCP routes');
-        Route::post($path, [self::class, 'serve']);
-        Route::match(['GET', 'DELETE'], $path, [self::class, 'methodNotAllowed']);
-    }
-
-    /** The route action of `POST` on the endpoint (cacheable). */
-    public static function serve(Request $request): Response
-    {
-        return app(self::class)->handle($request);
+        Route::post($path, [McpRoutes::class, 'serve']);
+        Route::match(['GET', 'DELETE'], $path, [McpRoutes::class, 'methodNotAllowed']);
     }
 
     /**
@@ -160,21 +154,30 @@ final class McpServer
         return str_ends_with($endpoint, '/mcp') ? substr($endpoint, 0, -4) : '';
     }
 
-    /**
-     * Whether `$path` is an endpoint that takes MCP tokens: the MCP endpoint (a bearer token)
-     * and the token and revocation endpoints (refresh and revoked tokens in the body). Every
-     * other path refuses them ({@see RefuseMcpTokens}).
-     */
+    /** Whether `$path` is the MCP endpoint: the only path that takes an MCP bearer token. */
     public static function isEndpoint(string $path): bool
     {
         $endpoint = self::endpoint();
-        if ($endpoint === null) {
+
+        return $endpoint !== null && '/'.trim($path, '/') === $endpoint;
+    }
+
+    /**
+     * Whether `$request` is a `POST` to the revocation endpoint that {@see oauthRoutes()}
+     * registered: the one request whose body `token` may be an MCP token (RFC 7009). Its
+     * Authorization and query are still refused like anywhere else.
+     */
+    public static function isRevocation(Request $request): bool
+    {
+        if (! $request->isMethod('POST') || self::endpoint() === null) {
             return false;
         }
-        $path = '/'.trim($path, '/');
-        $base = self::oauthBase();
+        if ('/'.trim($request->getPathInfo(), '/') !== self::oauthBase().Metadata::REVOKE_PATH) {
+            return false;
+        }
+        $route = app('router')->getRoutes()->getByAction(McpRoutes::class.'@oauthRevoke');
 
-        return $path === $endpoint || $path === $base.Metadata::TOKEN_PATH || $path === $base.Metadata::REVOKE_PATH;
+        return $route !== null && in_array('POST', $route->methods(), true);
     }
 
     /**
@@ -186,45 +189,29 @@ final class McpServer
     {
         $endpoint = self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the OAuth routes');
         $base = self::oauthBase();
-        Route::get('/.well-known/oauth-authorization-server'.$base, [self::class, 'authorizationServerMetadata']);
+        foreach ([$base.Metadata::TOKEN_PATH, $base.Metadata::REVOKE_PATH] as $path) {
+            foreach (Route::getRoutes()->getRoutes() as $route) {
+                if ($route->uri() === ltrim($path, '/') && in_array('POST', $route->methods(), true)) {
+                    // Another package (Passport) took it: an MCP refresh token must never reach it.
+                    throw new InvalidArgumentException("mcp: POST {$path} is already a route; set `xitekit.mcp.oauth_path` (and the issuer) to another path");
+                }
+            }
+        }
+        Route::get('/.well-known/oauth-authorization-server'.$base, [McpRoutes::class, 'authorizationServerMetadata']);
         if ($base !== '') {
             // Clients that append the well-known suffix to the issuer instead of inserting it.
-            Route::get($base.'/.well-known/oauth-authorization-server', [self::class, 'authorizationServerMetadata']);
+            Route::get($base.'/.well-known/oauth-authorization-server', [McpRoutes::class, 'authorizationServerMetadata']);
         }
-        Route::get('/.well-known/oauth-protected-resource'.$endpoint, [self::class, 'protectedResourceMetadata']);
-        Route::get('/.well-known/oauth-protected-resource', [self::class, 'protectedResourceMetadata']);
-        Route::post($base.Metadata::TOKEN_PATH, [self::class, 'oauthToken']);
-        Route::post($base.Metadata::REVOKE_PATH, [self::class, 'oauthRevoke']);
+        Route::get('/.well-known/oauth-protected-resource'.$endpoint, [McpRoutes::class, 'protectedResourceMetadata']);
+        Route::get('/.well-known/oauth-protected-resource', [McpRoutes::class, 'protectedResourceMetadata']);
+        Route::post($base.Metadata::TOKEN_PATH, [McpRoutes::class, 'oauthToken']);
+        Route::post($base.Metadata::REVOKE_PATH, [McpRoutes::class, 'oauthRevoke']);
     }
 
     /** The authorization server's back channel. */
     public function oauth(): McpOAuth
     {
         return new McpOAuth($this, $this->db);
-    }
-
-    /** Route action. */
-    public static function authorizationServerMetadata(): Response
-    {
-        return app(self::class)->oauth()->authorizationServerMetadata();
-    }
-
-    /** Route action. */
-    public static function protectedResourceMetadata(): Response
-    {
-        return app(self::class)->oauth()->protectedResourceMetadata();
-    }
-
-    /** Route action. */
-    public static function oauthToken(Request $request): Response
-    {
-        return app(self::class)->oauth()->token($request);
-    }
-
-    /** Route action. */
-    public static function oauthRevoke(Request $request): Response
-    {
-        return app(self::class)->oauth()->revoke($request);
     }
 
     /**

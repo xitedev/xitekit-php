@@ -42,7 +42,7 @@ final readonly class McpOAuth
     public const int FAILURES_PER_MINUTE = 30;
 
     /** How long a spent refresh token, presented again by its client, gets the same pair. */
-    public const int LEEWAY_SECONDS = 30;
+    public const int LEEWAY_SECONDS = McpTokens::LEEWAY_SECONDS;
 
     private McpTokens $tokens;
 
@@ -81,7 +81,7 @@ final readonly class McpOAuth
         try {
             $parsed = TokenRequest::parse($params, $this->server->resource(), $this->server->allowHttp());
             $outcome = $parsed->refresh
-                ? $this->db->transaction(fn (): TokenOutcome => $this->refresh($client, (string) $parsed->token->expose(), $parsed->requestedLevel))
+                ? $this->refreshing($client, (string) $parsed->token->expose(), $parsed->requestedLevel)
                 : $this->db->transaction(fn (): TokenOutcome => $this->exchange($client, (string) $parsed->token->expose(), (string) $parsed->redirectUri, (string) $parsed->codeVerifier?->expose()));
         } catch (OAuthError $error) {
             $outcome = TokenOutcome::refused($error);
@@ -148,7 +148,10 @@ final readonly class McpOAuth
                 return self::tooMany(max(1, RateLimiter::availableIn($key)));
             }
         } catch (Throwable) {
+            // Fails closed: without the throttle, secrets, codes and refresh tokens could be guessed.
             Log::error('xitekit: MCP OAuth rate limiter failed');
+
+            return self::oauthError(new OAuthError(OAuthErrorCode::TemporarilyUnavailable, 'try again later'), false);
         }
         $found = $this->readClient($request);
         if ($found instanceof Response) {
@@ -236,21 +239,35 @@ final readonly class McpOAuth
             ->tell($grant, $client, new McpEvent(McpEventKind::Connected, $client->name, $level));
     }
 
-    /** The `refresh_token` grant, in a transaction: rotation with reuse detection and a 30-second leeway for the client's own retry. */
-    private function refresh(McpClient $client, #[\SensitiveParameter] string $presented, ?McpLevel $asked): TokenOutcome
+    /**
+     * The `refresh_token` grant: the grant row is looked up before the transaction and locked
+     * as its first statement, then the token row. That is the order a level change takes, so
+     * the two never interleave; and no plain read precedes the lock, so on MySQL (repeatable
+     * read) every read after it sees what the request it waited for committed.
+     */
+    private function refreshing(McpClient $client, #[\SensitiveParameter] string $presented, ?McpLevel $asked): TokenOutcome
     {
         if (! TokenSecret::isShaped($presented, TokenKind::Refresh)) {
             return TokenOutcome::invalid();
         }
         $hash = TokenSecret::hashOf($presented);
-        // The grant row first, then the token row: the order a level change takes, so the two
-        // never interleave (a raise racing a refresh would leave the new pair at the old level).
-        $grantId = McpClient::number($this->db->table(McpTables::TOKENS)->where('token_hash', $hash)->where('kind', 'refresh')->value('grant_id'));
-        if ($grantId !== null) {
-            $this->grants->lock($grantId);
+        $grantId = McpClient::number($this->db->run(fn (): mixed => $this->db->table(McpTables::TOKENS)->where('token_hash', $hash)->where('kind', 'refresh')->value('grant_id')));
+        if ($grantId === null) {
+            return TokenOutcome::invalid();
         }
-        $row = $this->db->table(McpTables::TOKENS)->where('token_hash', $hash)->where('kind', 'refresh')->lockForUpdate()->first();
-        $grant = $row === null ? null : $this->grants->find(McpClient::number($row->grant_id ?? null) ?? 0);
+
+        return $this->db->transaction(function () use ($client, $hash, $grantId, $asked): TokenOutcome {
+            $this->grants->lock($grantId);
+
+            return $this->refresh($client, $hash, $grantId, $asked);
+        });
+    }
+
+    /** The `refresh_token` grant, in the transaction holding the grant lock: rotation with reuse detection and a 30-second leeway for the client's own retry. */
+    private function refresh(McpClient $client, string $hash, int $grantId, ?McpLevel $asked): TokenOutcome
+    {
+        $row = $this->db->table(McpTables::TOKENS)->where('token_hash', $hash)->where('kind', 'refresh')->where('grant_id', $grantId)->lockForUpdate()->first();
+        $grant = $row === null ? null : $this->grants->find($grantId);
         if ($row === null || $grant === null) {
             return TokenOutcome::invalid();
         }
@@ -284,19 +301,22 @@ final readonly class McpOAuth
             return TokenOutcome::invalid();
         }
         $pair = $this->tokens->issuePair($grant, $level, $this->refreshExpiry($grant, $level, $now));
-        $sealed = Crypt::encryptString(json_encode([
-            'access' => $pair->access->expose(), 'refresh' => $pair->refresh->expose(),
-            'expires_in' => McpGrants::ACCESS_SECONDS, 'level' => $effective->value,
-        ], JSON_THROW_ON_ERROR));
-        $this->db->table(McpTables::TOKENS)->where('id', $row->id)->update(['successor' => $sealed]);
+        $this->db->table(McpTables::TOKENS)->where('id', $row->id)->update(['successor' => self::seal($pair->access->expose(), $pair->refresh->expose(), $effective)]);
 
         return TokenOutcome::answered(self::answer($pair, $effective));
     }
 
+    /** The pair a rotation answered, sealed with the application key on the spent refresh token. */
+    private static function seal(#[\SensitiveParameter] string $access, #[\SensitiveParameter] string $refresh, McpLevel $level): string
+    {
+        return Crypt::encryptString(json_encode(['access' => $access, 'refresh' => $refresh, 'expires_in' => McpGrants::ACCESS_SECONDS, 'level' => $level->value], JSON_THROW_ON_ERROR));
+    }
+
     /**
      * A refresh token presented after it was spent. Within the leeway, when the pair it was
-     * rotated into is still unused, its client gets that pair again; otherwise the grant ends
-     * (reuse = theft).
+     * rotated into is still unused (and of the same grant), its client gets that pair again;
+     * otherwise the grant ends (reuse = theft). The answer's scope is the sealed one: a level
+     * lowered within the leeway already lowered the token rows themselves.
      */
     private function reused(McpClient $client, Grant $grant, object $row, int $now, int $usedAt): TokenOutcome
     {
@@ -309,7 +329,7 @@ final readonly class McpOAuth
             if (is_array($rotated) && is_string($rotated['access'] ?? null) && is_string($rotated['refresh'] ?? null)
                 && is_int($rotated['expires_in'] ?? null) && is_string($rotated['level'] ?? null)
                 && ($level = McpLevel::tryFrom($rotated['level'])) !== null
-                && $this->db->table(McpTables::TOKENS)->where('token_hash', TokenSecret::hashOf($rotated['refresh']))->where('kind', 'refresh')
+                && $this->db->table(McpTables::TOKENS)->where('token_hash', TokenSecret::hashOf($rotated['refresh']))->where('kind', 'refresh')->where('grant_id', $grant->id)
                     ->whereNull('used_at')->whereNull('revoked_at')->exists()) {
                 return TokenOutcome::answered(new TokenResponse($rotated['access'], $rotated['refresh'], $rotated['expires_in'], $level));
             }
@@ -339,6 +359,8 @@ final readonly class McpOAuth
         }
         $cap = $this->server->app()->maxLevel($user)->level();
         if ($cap === null) {
+            // Inside the transaction holding this grant's lock: two such refreshes of one actor
+            // can deadlock; one then answers 500 and the revocation still lands.
             $this->tokens->revokeAll($grant->owner);
 
             return null;

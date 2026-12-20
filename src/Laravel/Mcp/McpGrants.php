@@ -136,7 +136,7 @@ final readonly class McpGrants
     public function changeLevel(Owner $owner, int $id, McpLevel $expected, McpLevel $level, LevelDays $ceiling, LevelDays $refresh): Grant|GrantRefusal
     {
         $changed = $this->db->transaction(function () use ($owner, $id, $expected, $level, $ceiling, $refresh): ?GrantRefusal {
-            $this->db->table(McpTables::GRANTS)->where('id', $id)->lockForUpdate()->value('id');
+            $this->db->table(McpTables::GRANTS)->where('id', $id)->where('owner_key', $owner->key())->lockForUpdate()->value('id');
             $current = $this->findLive($owner, $id);
             if ($current === null) {
                 return GrantRefusal::NotFound;
