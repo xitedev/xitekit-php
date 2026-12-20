@@ -28,7 +28,7 @@ and tests.
 | `1.0.0` | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 | `1.0.1` | `1.6.0` | as `1.0.0`; `brick/math` `^0.14.4 \|\| ^1.0` |
 | `1.1.0` | `1.7.0` | every access case (62, `table-export` and `table-views` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
-| `1.2.0` | `1.7.0` | as `1.1.0`; plus the MCP server with OAuth 2.1 (D241–D243), with the denial tests of its brief |
+| `1.2.0` | `1.7.0` | as `1.1.0` (the same 62 access cases); plus the MCP server with OAuth 2.1 (D241–D243), covered by the denial tests in `tests/Feature/Adapter/Mcp` and `tests/Unit/Core/Mcp` |
 
 ## Compatibility
 
