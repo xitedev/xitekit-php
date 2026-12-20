@@ -6,6 +6,11 @@ README.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-20
+
+Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs
+with every actor it lists, on SQLite, PostgreSQL and MySQL.
+
 - Spec 1.7.0 pinned (`9018021`). D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies
