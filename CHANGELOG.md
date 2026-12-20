@@ -6,6 +6,19 @@ README.
 
 ## [Unreleased]
 
+- D241, D242 (XIT-562 part a): `AuthForms::consent()` and `AuthForms::profileMcp()` build the
+  `auth.consent` and `profile.mcp` pages from `ConsentState` and `McpState` (`McpClient`,
+  `McpToken`, `McpConnection`, `LevelDays`, `McpLimits`); `ConsentResponse` and `McpResponse`
+  are their answers (the secret shown once, never serialized or dumped). They were refused
+  before.
+- D243 (part a): `Core\Mcp`, the framework-free MCP tool kit ported from xitekit-rs
+  `xitekit-mcp`: levels `read` ⊂ `write` ⊂ `full` (`McpLevel`, `McpMaxLevel`), prefixed
+  256-bit token secrets kept as SHA-256 (`TokenSecret`, `TokenKind`), tools with typed
+  arguments (`Tool`, `Args`), the write guards (dry run, idempotency keys, confirm and reason,
+  sealed single-use confirm tokens bound to the principal, the arguments and the preview), the
+  registry's decision (run, step up, or unknown for unpermitted, above-cap and unknown tools;
+  account-security tools only by name and two-step) and audit redaction (`Redact`).
+
 ## [1.1.0] - 2026-12-20
 
 Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs

@@ -54,6 +54,12 @@ final class AuthForms
     /** Actions post to `{endpoint}/link` and `/unlink` (D215). */
     public const string PROFILE_SOCIAL = '/_xk/profile/social';
 
+    /** Endpoint of the `auth.consent` page form (D241): approve and deny post here. */
+    public const string AUTH_CONSENT = '/_xk/auth/consent';
+
+    /** Endpoint of the `profile.mcp` page form (D242); its calls go under it. */
+    public const string PROFILE_MCP = '/_xk/profile/mcp';
+
     public const string PHONE = 'phone';
 
     public const string CODE = 'code';
@@ -292,6 +298,43 @@ final class AuthForms
         if ($phone->name !== self::PHONE) {
             throw new \InvalidArgumentException('the account number input of a phone form is named `phone` (D109)');
         }
+    }
+
+    /**
+     * `auth.consent`: the page where the signed-in actor approves an AI agent's connection to
+     * the MCP server (D241). While `$state` re-authenticates a level, the form carries the field
+     * `$reauth` asks for; with {@see McpReauth::Signin} it carries none and asks no level again
+     * (send `write` and `full` as not allowed unless the primary sign-in is at most 5 minutes
+     * old). Approve and deny are plain-JSON calls answered by {@see ConsentResponse}.
+     */
+    public static function consent(ConsentState $state, McpReauth $reauth): Form
+    {
+        $state = clone $state;
+        if ($reauth === McpReauth::Signin) {
+            $state->reauth();
+        }
+        $form = Form::preset(FormPreset::Consent, 'auth.consent', self::AUTH_CONSENT)->consent($state);
+
+        return $state->reauthNamesALevel() ? self::mcpReauth($form, $reauth) : $form;
+    }
+
+    /**
+     * `profile.mcp`: the signed-in actor's personal MCP tokens and connected agents (D242), with
+     * the re-authentication field `$state->reauth` asks for. Every action is a plain-JSON call
+     * answered by {@see McpResponse}.
+     */
+    public static function profileMcp(McpState $state): Form
+    {
+        return self::mcpReauth(Form::preset(FormPreset::ProfileMcp, 'profile.mcp', self::PROFILE_MCP)->mcp($state), $state->reauth);
+    }
+
+    private static function mcpReauth(Form $form, McpReauth $reauth): Form
+    {
+        return match ($reauth) {
+            McpReauth::Password => $form->field(self::currentPassword())->value('current_password', ''),
+            McpReauth::Code => $form->field(Field::input(InputType::Text, 'code')->autocomplete('one-time-code')->label('Code'))->value('code', ''),
+            McpReauth::Signin => $form,
+        };
     }
 
     private static function settings(FormPreset $preset, string $id, string $endpoint): Form
