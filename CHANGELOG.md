@@ -6,6 +6,17 @@ README.
 
 ## [Unreleased]
 
+Pins xitekit-spec 1.8.0 (`98aede8`) and starts its development MCP server for coding agents
+(D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;
+production code is unchanged.
+
+- D248 (XIT-567 part a): `php artisan xitekit:mcp` serves MCP over stdio with the spec's tool list
+  word for word. `search-docs` and `read-doc` read the spec docs, this package's docs and, when
+  installed, the renderer's `docs.json`; `list-pages` lists what the application's `DevMcpApp`
+  declares. `describe-page`, `page-schema` and `doctor` answer "not available in this version yet"
+  until the next parts. `Core\DevMcp\DevSchema` (redaction) and `Core\DevMcp\Docs` pass the spec
+  vectors.
+
 ## [1.2.0] - 2026-12-20
 
 Conforms to xitekit-spec 1.7.0 (pinned at `9018021`), as 1.1.0 does, and adds its MCP server with

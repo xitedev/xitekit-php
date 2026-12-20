@@ -248,3 +248,4 @@ table/invalid/filter-default-invalid.json
 table/invalid/stack-child-name-duplicate.json
 table/defs/view/invalid/state-4097-bytes.json
 table/invalid/views-default-state-4097-bytes.json
+dev-mcp/invalid/duplicate-tool.json

@@ -9,7 +9,7 @@ namespace Xite\Xitekit\Core;
  */
 final class Spec
 {
-    public const string VERSION = '1.7.0';
+    public const string VERSION = '1.8.0';
 
     /** The contract generation marker `$v` of the payloads (D98). */
     public const int SCHEMA_VERSION = 1;
