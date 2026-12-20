@@ -53,6 +53,9 @@ final class RefuseMcpTokens
         if (is_string($query) && stripos(rawurldecode($query), 'xkmcp_') !== false) {
             return true;
         }
+        if (McpServer::isRevocation($request)) {
+            return false;
+        }
         // all(), never get(): a non-scalar input must not turn every route into a 400.
         $inputs = $request->isJson() ? $request->json()->all() : $request->request->all();
         foreach (self::TOKEN_INPUTS as $name) {

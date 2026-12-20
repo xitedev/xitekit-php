@@ -59,5 +59,8 @@ return [
     // (the default) keeps MCP off: every MCP token is refused everywhere.
     'mcp' => [
         'path' => null,
+        // The issuer's path, under which /oauth/token and /oauth/revoke live: `null` takes the
+        // MCP path without its last `/mcp` segment, as McpAppDefaults::issuer() does.
+        'oauth_path' => null,
     ],
 ];

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Xite\Xitekit\Core\Auth\LevelDays;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
 use Xite\Xitekit\Core\Mcp\Principal;
 use Xite\Xitekit\Core\Mcp\Registry;
@@ -53,6 +54,18 @@ interface McpApp
      * @return list<string>
      */
     public function resolve(string $host): array;
+
+    /** OAuth grant ceilings by level ({@see McpGrants::defaultCeilingDays()}). */
+    public function grantDays(): LevelDays;
+
+    /** OAuth refresh token lives by level ({@see McpGrants::defaultRefreshDays()}), sliding, never past the grant's ceiling. */
+    public function refreshDays(): LevelDays;
+
+    /** Tells the actor about `$event`; a throwable is logged and the action stands. */
+    public function notify(Authenticatable $user, McpEvent $event): void;
+
+    /** Records an OAuth security event; a throwable is logged and the action stands. */
+    public function oauthAudit(OAuthAudit $entry): void;
 
     /** The call budget. */
     public function budget(): Budget;

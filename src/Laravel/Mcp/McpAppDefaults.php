@@ -7,6 +7,7 @@ namespace Xite\Xitekit\Laravel\Mcp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Log;
 use Uri\WhatWg\Url;
+use Xite\Xitekit\Core\Auth\LevelDays;
 
 /** The optional hooks of {@see McpApp} with their defaults. */
 abstract class McpAppDefaults implements McpApp
@@ -57,6 +58,28 @@ abstract class McpAppDefaults implements McpApp
         }
 
         return $addresses;
+    }
+
+    public function grantDays(): LevelDays
+    {
+        return McpGrants::defaultCeilingDays();
+    }
+
+    public function refreshDays(): LevelDays
+    {
+        return McpGrants::defaultRefreshDays();
+    }
+
+    /** A log entry on the default channel. */
+    public function notify(Authenticatable $user, McpEvent $event): void
+    {
+        Log::info('MCP event', ['xitekit_mcp' => $event->toArray()]);
+    }
+
+    /** A log entry on the default channel. */
+    public function oauthAudit(OAuthAudit $entry): void
+    {
+        Log::info('MCP OAuth event', ['xitekit_mcp' => $entry->toArray()]);
     }
 
     /** A log entry on the default channel. */
