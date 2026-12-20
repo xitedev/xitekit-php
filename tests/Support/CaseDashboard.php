@@ -36,6 +36,7 @@ use Xite\Xitekit\Laravel\Answers;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Pages;
+use Xite\Xitekit\Laravel\TableOrder;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -322,11 +323,8 @@ final readonly class CaseDashboard
         $key = (string) $this->case->input->resource->key;
         $rows = $this->rows($actor, null);
         $total = (clone $rows)->count();
-        foreach ($query->sort as $sort) {
-            $rows->orderBy($sort->key, $sort->descending ? 'desc' : 'asc');
-        }
         $listed = [];
-        foreach ($rows->orderBy($key)->forPage($query->page, $query->perPage)->get() as $record) {
+        foreach (TableOrder::apply($rows, $query, $table, $key)->forPage($query->page, $query->perPage)->get() as $record) {
             $id = $record->{$key};
             $row = Row::of(is_int($id) ? $id : throw new LogicException('the workbench lists integer keys only'));
             foreach ($table->columns() as $column) {

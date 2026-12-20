@@ -42,6 +42,8 @@ final class Search
 
     private ?int $minLength = null;
 
+    private ?bool $foldAccents = null;
+
     /** @var array<string, SearchNormalizer> */
     private array $normalize = [];
 
@@ -152,6 +154,24 @@ final class Search
         $this->enabled = false;
 
         return $this;
+    }
+
+    /**
+     * D247: also fold the accents of Latin letters (`é` matches `e`); Cyrillic `й ї ё ў` never
+     * fold. The application compares both sides through {@see Text::foldAccents()} (or a
+     * database function that passes the `search/fold` vectors).
+     */
+    public function foldAccents(bool $fold = true): self
+    {
+        $this->foldAccents = $fold;
+
+        return $this;
+    }
+
+    /** Whether accents fold (D247; default off). */
+    public function foldsAccents(): bool
+    {
+        return $this->foldAccents === true;
     }
 
     public function isEnabled(): bool
@@ -297,6 +317,7 @@ final class Search
             'keyExact' => $this->keyExact,
             'splitByComma' => $this->splitByComma,
             'minLength' => $this->minLength,
+            'foldAccents' => $this->foldAccents,
             'normalize' => $map(array_map(static fn (SearchNormalizer $normalizer): string => $normalizer->value, $this->normalize)),
             'strategy' => $map(array_map(static fn (SearchStrategy $strategy): string => $strategy->value, $this->strategy)),
         ], static fn (mixed $value): bool => $value !== null);

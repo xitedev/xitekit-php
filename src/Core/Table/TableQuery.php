@@ -143,6 +143,38 @@ final class TableQuery
         return implode(',', array_map(strval(...), $this->sort));
     }
 
+    /**
+     * D247: the full order of the rows: the applied sort keys, each with NULLs last in both
+     * directions (first for a column built with {@see Column::sortNullsFirst()}), then the
+     * resource key `$key` ascending unless the sort already ends with it, so equal values keep
+     * one order and pages neither repeat nor skip a row. Order the data call, a widget table and
+     * an export by it; {@see OrderKey::sql()} writes each key for a database. An engine's rank
+     * order ({@see self::rankOrder()}) has no sort keys and is left to the engine.
+     *
+     * @return list<OrderKey>
+     */
+    public function order(Table $table, string $key): array
+    {
+        $nullsFirst = static function (string $sortKey) use ($table): bool {
+            foreach ($table->columns() as $column) {
+                foreach ([$column, ...$column->children()] as $candidate) {
+                    if ($candidate->name === $sortKey || $candidate->sortKey() === $sortKey) {
+                        return $candidate->sortsNullsFirst();
+                    }
+                }
+            }
+
+            return false;
+        };
+        $order = array_map(static fn (SortKey $sort): OrderKey => new OrderKey($sort->key, $sort->descending, $nullsFirst($sort->key)), $this->sort);
+        $last = $order === [] ? null : $order[array_key_last($order)];
+        if ($last === null || $last->key !== $key) {
+            $order[] = new OrderKey($key);
+        }
+
+        return $order;
+    }
+
     public function offset(): int
     {
         return ($this->page - 1) * $this->perPage;

@@ -66,4 +66,36 @@ final class Text
 
         return (string) preg_replace('/^['.self::WHITE_SPACE.']+|['.self::WHITE_SPACE.']+$/u', '', $text);
     }
+
+    /**
+     * D247 item 3: `$text` with the accents of Latin letters folded: decomposed (NFD), every
+     * nonspacing mark (Mn) that follows a Latin base letter removed, recomposed (NFC). Marks
+     * after any other base stay, so `й Й ї Ї ё Ё ў Ў` never fold; letters without a canonical
+     * decomposition (`ø`, `ł`, `đ`, `ß`, `æ`) stay. Apply it after the case folding of Q9, to
+     * both the term and the stored text. Text that is not UTF-8 comes back unchanged.
+     */
+    public static function foldAccents(string $text): string
+    {
+        $decomposed = \Normalizer::normalize($text, \Normalizer::FORM_D);
+        if (! is_string($decomposed)) {
+            return $text;
+        }
+        $out = '';
+        $latinBase = false;
+        foreach (preg_split('//u', $decomposed, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $char) {
+            if (preg_match('/^\p{Mn}$/u', $char) === 1) {
+                if (! $latinBase) {
+                    $out .= $char;
+                }
+
+                continue;
+            }
+            $latinBase = preg_match('/^\p{Latin}$/u', $char) === 1;
+            $out .= $char;
+        }
+
+        $composed = \Normalizer::normalize($out, \Normalizer::FORM_C);
+
+        return is_string($composed) ? $composed : $text;
+    }
 }

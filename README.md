@@ -8,8 +8,8 @@ pushes the tag `v1.0.1` ([`docs/release.md`](docs/release.md)). The task history
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 
-- Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.6.0`, pinned in
-  [`spec.lock`](spec.lock) to commit `b098b06` and vendored under `spec/` (tests only). Refresh
+- Spec: [xitekit-spec](https://github.com/xitedev/xitekit-spec) `1.7.0`, pinned in
+  [`spec.lock`](spec.lock) to commit `9018021` and vendored under `spec/` (tests only). Refresh
   with `scripts/sync-spec.sh`, check with `scripts/check-spec.sh`.
 - Renderer: [xitekit-vue](https://github.com/xitedev/xitekit-vue) (`@xitedev/xitekit` on npm).
 - Requirements: PHP 8.5, Laravel 13, `inertiajs/inertia-laravel` 3, the `intl` and `mbstring`
@@ -18,8 +18,9 @@ coding agents: [`AGENTS.md`](AGENTS.md).
 ## Conformance
 
 The package **runs the cases** of the spec it pins (`docs/case-dsl.md` of the spec, "Runner
-profile"): all 60 cases under `fixtures/access/` with every actor they list, on SQLite,
-PostgreSQL and MySQL, never skipped (`tests/Feature/Cases`, `docs/ci.md` "Database matrix").
+profile"): the cases under `fixtures/access/` with every actor they list, on SQLite,
+PostgreSQL and MySQL, never skipped (`tests/Feature/Cases`, `docs/ci.md` "Database matrix");
+`table-export` and `table-views` of spec 1.7.0 land with XIT-560.
 Agents: [`docs/agents/`](docs/agents/), with a contract map from every spec decision to code
 and tests.
 

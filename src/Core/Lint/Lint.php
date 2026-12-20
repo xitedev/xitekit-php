@@ -152,6 +152,19 @@ final class Lint
                 return self::includedProblems($value, Json::MISSING);
             case 'table#/$defs/reorderRequest':
                 return self::reorderKeyProblems($value);
+            case 'table#/$defs/view':
+                return self::viewStateProblems('view', Json::at($value, 'state'));
+            case 'table#/$defs/viewState':
+                return self::viewStateProblems('view', $value);
+            case 'table#/$defs/viewSaveResponse':
+                return self::viewStateProblems('view', Json::at(Json::at($value, 'view'), 'state'));
+            case 'table#/$defs/viewList':
+                $problems = [];
+                foreach (Json::list(Json::at($value, 'items')) as $i => $view) {
+                    array_push($problems, ...self::viewStateProblems("items/{$i}", Json::at($view, 'state')));
+                }
+
+                return $problems;
             case 'command':
                 $fields = Json::get($value, 'fields');
 
@@ -214,7 +227,10 @@ final class Lint
         if (! Json::isObject($table)) {
             return [];
         }
-        $problems = self::searchSpecProblems(Json::at($table, 'search'));
+        $problems = [
+            ...self::searchSpecProblems(Json::at($table, 'search')),
+            ...self::viewStateProblems('views.defaultState', Json::at(Json::at($table, 'views'), 'defaultState')),
+        ];
         $buttons = Json::at($table, 'buttons');
         $cells = [];
         foreach (Json::list(Json::at($table, 'columns')) as $column) {
@@ -246,6 +262,26 @@ final class Lint
         }
 
         return $problems;
+    }
+
+    /**
+     * D246: a view state holds at most 4096 bytes of UTF-8 in its keys and values together.
+     *
+     * @return list<string>
+     */
+    public static function viewStateProblems(string $where, mixed $state): array
+    {
+        if (! Json::isList($state)) {
+            return [];
+        }
+        $bytes = 0;
+        foreach ($state as $pair) {
+            foreach (Json::list($pair) as $part) {
+                $bytes += strlen(Json::text($part));
+            }
+        }
+
+        return $bytes > 4096 ? ["{$where}: the view state holds {$bytes} bytes of keys and values, more than 4096 (D246)"] : [];
     }
 
     /**
