@@ -13,9 +13,16 @@ production code is unchanged.
 - D248 (XIT-567 part a): `php artisan xitekit:mcp` serves MCP over stdio with the spec's tool list
   word for word. `search-docs` and `read-doc` read the spec docs, this package's docs and, when
   installed, the renderer's `docs.json`; `list-pages` lists what the application's `DevMcpApp`
-  declares. `describe-page`, `page-schema` and `doctor` answer "not available in this version yet"
-  until the next parts. `Core\DevMcp\DevSchema` (redaction) and `Core\DevMcp\Docs` pass the spec
-  vectors.
+  declares. `Core\DevMcp\DevSchema` (redaction) and `Core\DevMcp\Docs` pass the spec vectors.
+- D248 (XIT-567 part b): `describe-page` and `page-schema` run the real GET handler through the
+  HTTP kernel as the `as` user (`DevMcpApp::actAs()`), with every database connection inside two
+  nested transactions that are rolled back, cache and session on the `array` stores, and mail,
+  notifications, queues, jobs, broadcasts, processes and the HTTP client faked (a request that
+  would leave fails the page). The route must be a listed page that the router dispatches to that
+  page's own route, or a GET route under `/_xk/`. A page that ends the server's transaction is
+  reported. `Core\DevMcp\Describe` lists the declared elements from the builders the handler
+  rendered (`Page::builder()`, `Gate::ability()` and the `declared*()` accessors are new).
+  `doctor` still answers "not available in this version yet".
 
 ## [1.2.0] - 2026-12-20
 

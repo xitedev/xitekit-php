@@ -126,6 +126,16 @@ final class Dashboard implements JsonSerializable
     }
 
     /**
+     * @internal D248 `describe-page`
+     *
+     * @return list<Command> the declared page commands, sent or not
+     */
+    public function declaredButtons(): array
+    {
+        return $this->buttons;
+    }
+
+    /**
      * The payload this actor is sent.
      *
      * @return array<string, mixed>

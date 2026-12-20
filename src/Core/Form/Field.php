@@ -937,6 +937,16 @@ final class Field
         return $this->type === FieldType::Text && ($this->wire['inputType'] ?? null) === $type->value;
     }
 
+    /**
+     * A key as declared, before checks and serialization (D248 `describe-page` flags).
+     *
+     * @internal
+     */
+    public function declared(string $key): mixed
+    {
+        return $this->wire[$key] ?? null;
+    }
+
     public function isPassword(): bool
     {
         return $this->inputTypeIs(InputType::Password);

@@ -279,6 +279,58 @@ final class Detail implements JsonSerializable
     }
 
     /**
+     * The declared parts, sent or not (D248 `describe-page`).
+     *
+     * @internal
+     *
+     * @return list<DetailItem>
+     */
+    public function declaredMeta(): array
+    {
+        return $this->meta;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<DetailSection>
+     */
+    public function declaredSections(): array
+    {
+        return $this->sections;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<DetailBlock|StatWidget|TableWidget|ChartWidget>
+     */
+    public function declaredBlocks(): array
+    {
+        return $this->blocks ?? [];
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<Command>
+     */
+    public function declaredButtons(): array
+    {
+        return $this->buttons;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<Widget>
+     */
+    public function declaredWidgets(): array
+    {
+        return $this->widgets ?? [];
+    }
+
+    /**
      * The payload this actor is sent.
      *
      * @return array<string, mixed>
