@@ -39,6 +39,8 @@ use Xite\Xitekit\Laravel\Http\Middleware\RobotsTag;
 use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
+use Xite\Xitekit\Laravel\Mcp\Console\CreateClientCommand;
+use Xite\Xitekit\Laravel\Mcp\Console\DisableClientCommand;
 use Xite\Xitekit\Laravel\Mcp\Console\PruneCommand;
 use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\Social\SocialAuth;
@@ -159,7 +161,7 @@ final class XitekitServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../../config/xitekit.php' => config_path('xitekit.php'),
             ], 'xitekit-config');
-            $this->commands([PruneCommand::class]);
+            $this->commands([PruneCommand::class, CreateClientCommand::class, DisableClientCommand::class]);
             $this->publishesMigrations([
                 __DIR__.'/../../database/migrations' => database_path('migrations'),
             ], 'xitekit-migrations');

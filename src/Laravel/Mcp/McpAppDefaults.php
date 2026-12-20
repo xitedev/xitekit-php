@@ -32,6 +32,33 @@ abstract class McpAppDefaults implements McpApp
         return new Budget;
     }
 
+    /**
+     * The system resolver: A and AAAA records, one try of one second per name server (an
+     * agent's name server must not hold a worker); none when the lookup fails.
+     */
+    public function resolve(string $host): array
+    {
+        $before = getenv('RES_OPTIONS');
+        putenv('RES_OPTIONS=timeout:1 attempts:1');
+        try {
+            $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        } finally {
+            putenv($before === false ? 'RES_OPTIONS' : "RES_OPTIONS={$before}");
+        }
+        if (! is_array($records)) {
+            return [];
+        }
+        $addresses = [];
+        foreach ($records as $record) {
+            $address = $record['ip'] ?? $record['ipv6'] ?? null;
+            if (is_string($address)) {
+                $addresses[] = $address;
+            }
+        }
+
+        return $addresses;
+    }
+
     /** A log entry on the default channel. */
     public function audit(Authenticatable $user, CallAudit $entry): void
     {

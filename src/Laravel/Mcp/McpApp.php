@@ -46,6 +46,14 @@ interface McpApp
     /** The authorization server's issuer (RFC 8414): absolute `https`, from configuration. */
     public function issuer(): string;
 
+    /**
+     * The addresses of `$host`, for fetching a client metadata document. Every address must be
+     * public unicast or the fetch is refused, whatever this returns.
+     *
+     * @return list<string>
+     */
+    public function resolve(string $host): array;
+
     /** The call budget. */
     public function budget(): Budget;
 

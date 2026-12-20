@@ -50,6 +50,13 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   input). The endpoint is `xitekit.mcp.path` (default `null`: MCP off, every MCP token refused);
   `McpServer::routes()` registers it and the server refuses an MCP URL with another path, and
   an `array` or `null` cache store outside tests.
+- D243 (part d1): OAuth clients. `McpClients` fetches a client metadata document only after
+  sign-in (port 443 to an address `McpApp::resolve()` gave, every address public unicast, the
+  connection pinned to the first, no proxy, no redirects, 3 seconds, 16 KiB, `Accept:
+  application/json`), stores it for its cache life and keeps a disabled client disabled without
+  fetching it again; pre-registered clients (`xitekit:mcp:client:create`, `--confidential` prints
+  the secret once; `xitekit:mcp:client:disable`) get ids `xkclient_…` and a secret stored as its
+  SHA-256 only. No dynamic registration.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies
