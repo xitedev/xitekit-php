@@ -15,8 +15,10 @@ use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
@@ -31,11 +33,14 @@ use Xite\Xitekit\Laravel\Http\Middleware\IgnoreErrorBag;
 use Xite\Xitekit\Laravel\Http\Middleware\NoStore;
 use Xite\Xitekit\Laravel\Http\Middleware\PageForm;
 use Xite\Xitekit\Laravel\Http\Middleware\Passive;
+use Xite\Xitekit\Laravel\Http\Middleware\RefuseMcpTokens;
 use Xite\Xitekit\Laravel\Http\Middleware\RequireXitekitHeader;
 use Xite\Xitekit\Laravel\Http\Middleware\RobotsTag;
 use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
+use Xite\Xitekit\Laravel\Mcp\Console\PruneCommand;
+use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\Social\SocialAuth;
 
 final class XitekitServiceProvider extends ServiceProvider
@@ -95,6 +100,10 @@ final class XitekitServiceProvider extends ServiceProvider
         SessionBeforeCsrf::guests(Protocol::prefix());
         SessionBeforeCsrf::guards();
         IdleTimeout::settings();
+        McpServer::endpoint();
+        // The MCP endpoint reads its raw JSON body: nothing upstream rewrites its inputs.
+        TrimStrings::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
+        ConvertEmptyStringsToNull::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
         $this->app->make(SecurityHeadersPolicy::class);
         $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
             $handler = is_object($handler) ? self::foundationHandler($handler) : null;
@@ -150,6 +159,7 @@ final class XitekitServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../../config/xitekit.php' => config_path('xitekit.php'),
             ], 'xitekit-config');
+            $this->commands([PruneCommand::class]);
             $this->publishesMigrations([
                 __DIR__.'/../../database/migrations' => database_path('migrations'),
             ], 'xitekit-migrations');
@@ -160,8 +170,8 @@ final class XitekitServiceProvider extends ServiceProvider
      * The adapter's middleware, from `bootstrap/app.php`:
      * `->withMiddleware(fn (Middleware $middleware) => XitekitServiceProvider::middleware($middleware))`.
      * Global and first: {@see SecurityHeaders} (so every answer carries them, the refusals of
-     * Laravel's own global middleware included) and {@see RequireXitekitHeader} (before
-     * routing). Web: {@see SessionBeforeCsrf} in place of `PreventRequestForgery`,
+     * Laravel's own global middleware included), {@see RequireXitekitHeader} (before
+     * routing) and {@see RefuseMcpTokens} (an MCP token reaches no other guard). Web: {@see SessionBeforeCsrf} in place of `PreventRequestForgery`,
      * {@see IgnoreErrorBag} first and {@see HandleXitekitRequests} last. The provider refuses to serve requests without them unless
      * `xitekit.check_install` is `false`.
      */
@@ -178,7 +188,7 @@ final class XitekitServiceProvider extends ServiceProvider
         // forms see the request.
         $middleware->appendToPriorityList(StartSession::class, IdleTimeout::class);
         $middleware->trimStrings(except: [...self::PASSWORD_VALUES, ...self::CHANNEL_AUTH_FIELDS]);
-        $middleware->prepend([SecurityHeaders::class, RobotsTag::class, RequireXitekitHeader::class]);
+        $middleware->prepend([SecurityHeaders::class, RobotsTag::class, RequireXitekitHeader::class, RefuseMcpTokens::class]);
         $middleware->web(
             append: [HandleXitekitRequests::class, IdleTimeout::class],
             prepend: [IgnoreErrorBag::class],
@@ -215,6 +225,9 @@ final class XitekitServiceProvider extends ServiceProvider
         }
         if (! in_array(RequireXitekitHeader::class, $global, true)) {
             $problems[] = 'RequireXitekitHeader is not global middleware';
+        }
+        if (! in_array(RefuseMcpTokens::class, $global, true)) {
+            $problems[] = 'RefuseMcpTokens is not global middleware';
         }
         $web = $kernel->getMiddlewareGroups()['web'] ?? [];
         if (! in_array(SessionBeforeCsrf::class, $web, true)) {

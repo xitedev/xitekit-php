@@ -53,4 +53,11 @@ return [
         // 'strengthen' => false,
         // 'allow' => [],
     ],
+
+    // The MCP server (D243): the path of its endpoint, which McpServer::routes() registers and
+    // RefuseMcpTokens lets MCP tokens reach; it must be the path of McpApp::mcpUrl(). `null`
+    // (the default) keeps MCP off: every MCP token is refused everywhere.
+    'mcp' => [
+        'path' => null,
+    ],
 ];
