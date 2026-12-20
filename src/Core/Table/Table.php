@@ -76,6 +76,8 @@ final class Table implements JsonSerializable
 
     private ?string $i18n = null;
 
+    private ?TableViews $views = null;
+
     private ?TableExport $export = null;
 
     private function __construct(public readonly string $id)
@@ -227,6 +229,24 @@ final class Table implements JsonSerializable
         $this->export = $export;
 
         return $this;
+    }
+
+    /**
+     * D246: saved views of this table. Set the actor's default view with
+     * {@see TableViews::defaultState()}: the table schema carries its state reduced for the
+     * actor. Without views the view endpoints answer `404`.
+     */
+    public function views(TableViews $views): self
+    {
+        $this->views = $views;
+
+        return $this;
+    }
+
+    /** The declared views (D246), if any. */
+    public function viewsSpec(): ?TableViews
+    {
+        return $this->views;
     }
 
     /** The declared export, whoever asks (D245: `404` on the export endpoint when null). */
@@ -880,6 +900,7 @@ final class Table implements JsonSerializable
             'i18n' => $this->i18n,
             // D245: absent, not disabled, for an actor without the export ability.
             'export' => $export?->toArray(),
+            'views' => $this->views === null ? null : ($this->views->toArray($this) ?: new \stdClass),
         ], static fn (mixed $value): bool => $value !== null);
 
         $problems = Lint::problems('table', CanonicalJson::decode(CanonicalJson::encode($payload)));
@@ -899,6 +920,7 @@ final class Table implements JsonSerializable
     public function __clone()
     {
         $this->columns = array_map(static fn (Column $column): Column => clone $column, $this->columns);
+        $this->views = $this->views === null ? null : clone $this->views;
         $this->globalButtons = self::cloneCommands($this->globalButtons);
         $this->rowButtons = self::cloneCommands($this->rowButtons);
         $this->actions = self::cloneCommands($this->actions);

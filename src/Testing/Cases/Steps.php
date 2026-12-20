@@ -14,7 +14,7 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle', 'rememberDevice', 'export'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle', 'rememberDevice', 'export', 'reissue'];
 
     private function __construct() {}
 

@@ -12,7 +12,7 @@ README.
   it to a query on PostgreSQL, MySQL, MariaDB and SQLite (a sort key may map to a column
   name or an `Expression`); `Search::foldAccents()` with `Text::foldAccents()` folds the
   accents of Latin letters only, and `TableOrder::registerSqliteFold()` adds `xk_fold` on
-  SQLite. `Lint` refuses a view state over 4096 bytes (D246). The `table-views` case is pending (XIT-560 c).
+  SQLite. `Lint` refuses a view state over 4096 bytes (D246).
 - D245 table export: `Table::export(TableExport::of(ExportFormat::Csv, ExportFormat::Xlsx))`
   with its own ability (`can()`, or `openToTableViewers()` said out loud), `maxRows`,
   `delimiter` and `filename`; `Column::sensitiveMask()` gives a sensitive column the mask
@@ -24,6 +24,18 @@ README.
   `no-store` and `nosniff`, plus an audit record. The case runner reads `export` steps cell
   by cell and scans the decoded file for leaks. The protocol header refusal (`400`) is
   `no-store` too.
+- D246 saved views: `Table::views(TableViews::make()->max(n)->defaultState($stored))`;
+  `Laravel\Views::answer()` serves `{endpoint}/views` and `{endpoint}/views/{id}` (list,
+  save, read, update, delete; bare `400`/`404`/`405`, `422` under `name` or `state`, every
+  answer exactly `no-store`), bound to a `ViewOwner` (user type, id and tenant) through a
+  `ViewStore`; `DatabaseViewStore` with the new migration
+  `xitekit_table_views` (publish it with the `xitekit-migrations` tag): hashed user, tenant
+  and table keys, a unique slot per view so parallel saves never pass `max`, database errors
+  rethrown without their bindings, and `forgetUser()`, `forget()`, `forgetTenant()`,
+  `forgetTable()` for item 7. `ViewState::reduce()`
+  keeps only the pairs valid for the actor at save time and on every answer, listing the
+  dropped ones in `meta.ignored`. The case runner knows `reissue`; all 62 access cases of
+  spec 1.7.0 run.
 
 ## [1.0.1] - 2026-12-18
 

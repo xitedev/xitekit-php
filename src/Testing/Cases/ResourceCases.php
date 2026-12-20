@@ -716,6 +716,17 @@ final class ResourceCases
             }
             $stepProblems = Steps::problems($backend, $case, $step, $want, $answer);
             $problems = [...$problems, ...$stepProblems];
+            // D246: a `reissue` value (the actor's own view id) is answered again, so it is no
+            // leak value of the actor's later answers.
+            $reissued = [];
+            if (property_exists($want, 'reissue')) {
+                $captures = $want->capture ?? null;
+                if (! is_array($want->reissue) || property_exists($step, 'as') || ! $captures instanceof stdClass
+                    || array_any($want->reissue, static fn (mixed $name): bool => ! is_string($name) || ($captures->{$name} ?? null) !== '/view/id')) {
+                    throw new MalformedCase("{$case->id}: {$id}: `reissue` lists names the running actor's step captures from /view/id");
+                }
+                $reissued = $want->reissue;
+            }
             if (isset($want->capture)) {
                 if ($stepProblems !== []) {
                     $problems[] = "{$id}: nothing captured from a failed step";
@@ -726,7 +737,7 @@ final class ResourceCases
 
                             continue;
                         }
-                        [$value, $pointer] = $kept;
+                        [$value, $pointer, $name] = $kept;
                         if ($pointer === '/secret/value') {
                             // D160: a created secret is a leak value whatever its length.
                             foreach (CreatedSecrets::problems($value, $answer, $secrets, $submitted) as $problem) {
@@ -736,7 +747,7 @@ final class ResourceCases
                             if ((is_string($value) || mb_strlen((string) $value) >= 4) && ! in_array((string) $value, $capturedLeaks, true)) {
                                 $capturedLeaks[] = (string) $value;
                             }
-                        } elseif (mb_strlen((string) $value) >= 4 && ! in_array((string) $value, $capturedLeaks, true)) {
+                        } elseif (! in_array($name, $reissued, true) && mb_strlen((string) $value) >= 4 && ! in_array((string) $value, $capturedLeaks, true)) {
                             $capturedLeaks[] = (string) $value;
                         }
                     }
@@ -1029,7 +1040,7 @@ final class ResourceCases
      * Keeps what `capture` names from `$answer` (D126): each value with the pointer it came
      * from, or why nothing could be captured. Of a created secret only `/secret/value` (D160).
      *
-     * @return list<array{string|int, string}|string>
+     * @return list<array{string|int, string, string}|string>
      */
     private static function capture(Placeholders $placeholders, string $id, stdClass $step, stdClass $want, Answer $answer): array
     {
@@ -1055,7 +1066,7 @@ final class ResourceCases
             $placeholders->keep((string) $name, $value);
             $secret = $from === '/setup/otpauthUri' && $body instanceof stdClass && ($body->setup ?? null) instanceof stdClass && is_string($body->setup->secret ?? null) ? $body->setup->secret : null;
             $placeholders->keepSetup((string) $name, $secret, $from === '/setup/otpauthUri');
-            $kept[] = [$value, $from];
+            $kept[] = [$value, $from, (string) $name];
         }
 
         return $kept;
