@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Xite\Xitekit\Core\Auth\LevelDays;
 use Xite\Xitekit\Core\Auth\McpLevel;
 use Xite\Xitekit\Core\Mcp\OAuth\Pkce;
@@ -67,7 +68,8 @@ final readonly class McpGrants
         $code = TokenSecret::randomText();
         $owner = $approval->owner;
 
-        return $this->db->transaction(function () use ($approval, $owner, $now, $days, $code): IssuedCode|GrantRefusal {
+        // Count and insert under the actor's lock: parallel approvals never pass the limit.
+        $result = Cache::lock('xkmcp:grants:'.$owner->key(), 10)->block(5, fn (): IssuedCode|GrantRefusal => $this->db->transaction(function () use ($approval, $owner, $now, $days, $code): IssuedCode|GrantRefusal {
             $held = $this->db->table(McpTables::GRANTS)->where('owner_key', $owner->key())->whereNull('revoked_at')->where('expires_at', '>', $now)
                 ->where(static fn (Builder $query) => $query->whereNotNull('activated_at')->orWhere('created_at', '>', $now - McpTokens::PENDING_SECONDS))
                 ->count();
@@ -86,7 +88,10 @@ final readonly class McpGrants
             ]);
 
             return new IssuedCode($grantId, new Secret($code));
-        });
+        }));
+        assert($result instanceof IssuedCode || $result instanceof GrantRefusal);
+
+        return $result;
     }
 
     /** The grant `$id`, in any state. */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Uri\WhatWg\Url;
@@ -66,6 +67,16 @@ final class ClientsTestApp extends McpAppDefaults
     public function mcpUrl(): string
     {
         return 'https://app.example.com/mcp';
+    }
+
+    public function impersonated(Request $request): bool
+    {
+        return false;
+    }
+
+    public function account(Authenticatable $user): string
+    {
+        return 'someone';
     }
 
     public function resolve(string $host): array

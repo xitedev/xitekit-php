@@ -6,6 +6,7 @@ namespace Xite\Xitekit\Tests\Support;
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Request;
 use RuntimeException;
 use Xite\Xitekit\Core\Auth\McpLevel;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
@@ -37,6 +38,16 @@ final class McpTestApp extends McpAppDefaults
     public string $url = 'https://app.example.com/mcp';
 
     public bool $boom = false;
+
+    public bool $impersonating = false;
+
+    public ?int $signedInAt = null;
+
+    /** @var ?list<string> */
+    public ?array $redirectHosts = null;
+
+    /** @var list<string> */
+    public array $trusted = [];
 
     public bool $auditFails = false;
 
@@ -103,6 +114,36 @@ final class McpTestApp extends McpAppDefaults
     public function mcpUrl(): string
     {
         return $this->url;
+    }
+
+    public function impersonated(Request $request): bool
+    {
+        return $this->impersonating;
+    }
+
+    public function account(Authenticatable $user): string
+    {
+        return 'user'.$user->getAuthIdentifier().'@example.test';
+    }
+
+    public function signedInAt(Request $request): ?int
+    {
+        return $this->signedInAt;
+    }
+
+    public function redirectHosts(): ?array
+    {
+        return $this->redirectHosts;
+    }
+
+    public function trustedClientHosts(): array
+    {
+        return $this->trusted;
+    }
+
+    public function resolve(string $host): array
+    {
+        return ['93.184.215.14'];
     }
 
     public function budget(): Budget

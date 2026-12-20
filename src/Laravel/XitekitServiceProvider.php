@@ -42,6 +42,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 use Xite\Xitekit\Laravel\Mcp\Console\CreateClientCommand;
 use Xite\Xitekit\Laravel\Mcp\Console\DisableClientCommand;
 use Xite\Xitekit\Laravel\Mcp\Console\PruneCommand;
+use Xite\Xitekit\Laravel\Mcp\McpConsent;
 use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\Social\SocialAuth;
 
@@ -128,14 +129,15 @@ final class XitekitServiceProvider extends ServiceProvider
                 }
             });
         }
-        // D132, D73, D128: a login session never inherits the runs, parent handles or uploads of an
-        // earlier one on the same cookie.
+        // D132, D73, D128, D241: a login session never inherits the runs, parent handles, uploads or
+        // MCP consent requests of an earlier one on the same cookie.
         Event::listen([Login::class, Logout::class, CurrentDeviceLogout::class], function (): void {
             if ($this->app->bound('session.store')) {
                 $session = $this->app->make('session.store');
                 Runs::forgetAll($session);
                 ParentHandles::endLogin($session);
                 Uploads::endLogin($session);
+                McpConsent::endLogin($session);
             }
         });
         // D76 item 5, D172: a password change or reset and "log out other sessions" end the
