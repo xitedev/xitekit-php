@@ -5,8 +5,8 @@ can expose data across tenants or actors. Reports are welcome and handled privat
 
 ## Supported versions
 
-Nothing is released yet. From 1.0.0 the latest 1.x release is supported: fixes land on `main`
-and ship in a 1.x patch or minor release.
+The latest 1.x release is supported (currently 1.1.x): fixes land on `main` and ship in a 1.x
+patch or minor release.
 
 ## Reporting a vulnerability
 
