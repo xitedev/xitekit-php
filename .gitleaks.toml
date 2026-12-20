@@ -61,3 +61,17 @@ paths = ['''^vendor/''']
 [[allowlists]]
 description = "PHPStan and PHPUnit caches, generated and git-ignored"
 paths = ['''^\.phpstan\.cache/''', '''^\.phpunit\.cache/''']
+
+# The MCP tool tests (D243) pass made-up idempotency keys, an alphabet run after a word, and the
+# OAuth tests use the PKCE verifier and challenge of RFC 7636 appendix B, a published test
+# vector. They are in the history of `main`, so path AND exact value rather than a rewrite.
+[[allowlists]]
+description = "Synthetic idempotency keys and the RFC 7636 PKCE vector in MCP unit tests"
+condition = "AND"
+paths = ['''^tests/Unit/Core/Mcp/(ToolsTest|OAuthTest)\.php$''']
+regexTarget = "secret"
+regexes = [
+  '''^(key|fail|held|reserve|settle)-0123456789[a-f]{0,6}$''',
+  '''^dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk$''',
+  '''^E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM$''',
+]
