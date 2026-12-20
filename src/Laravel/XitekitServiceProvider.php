@@ -100,6 +100,7 @@ final class XitekitServiceProvider extends ServiceProvider
         SessionBeforeCsrf::guests(Protocol::prefix());
         SessionBeforeCsrf::guards();
         IdleTimeout::settings();
+        McpServer::endpoint();
         // The MCP endpoint reads its raw JSON body: nothing upstream rewrites its inputs.
         TrimStrings::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
         ConvertEmptyStringsToNull::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));

@@ -6,6 +6,7 @@ namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\NullStore;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -114,12 +115,23 @@ final class McpServer
         return app(self::class)->handle($request);
     }
 
-    /** The endpoint path from `xitekit.mcp.path`; null while MCP is off. */
+    /**
+     * The endpoint path from `xitekit.mcp.path`; null while MCP is off. A path with anything but
+     * unreserved characters and slashes (a query, a route parameter) is refused at start-up.
+     * The path is the whole URL path: an app under a base path or inside a route prefix sets
+     * it with that prefix.
+     */
     public static function endpoint(): ?string
     {
         $path = config('xitekit.mcp.path');
+        if ($path === null || $path === '') {
+            return null;
+        }
+        if (! is_string($path) || preg_match('~^/?[A-Za-z0-9._\~/-]*$~D', $path) !== 1) {
+            throw new InvalidArgumentException('mcp: `xitekit.mcp.path` must be a plain path');
+        }
 
-        return is_string($path) && $path !== '' ? '/'.trim($path, '/') : null;
+        return '/'.trim($path, '/');
     }
 
     /** Whether `$path` is the MCP endpoint: the only path that takes an MCP token. */
@@ -136,9 +148,14 @@ final class McpServer
      */
     private static function checkCache(): void
     {
-        $store = Cache::getStore();
-        if (($store instanceof ArrayStore || $store instanceof NullStore) && ! app()->environment('testing')) {
-            throw new InvalidArgumentException('mcp: the cache store must be shared and durable (Redis, database, file), not array or null');
+        if (app()->environment('testing')) {
+            return;
+        }
+        $limiter = config('cache.limiter');
+        foreach ([Cache::getStore(), Cache::store(is_string($limiter) ? $limiter : null)->getStore()] as $store) {
+            if ($store instanceof ArrayStore || $store instanceof NullStore) {
+                throw new InvalidArgumentException('mcp: the cache store and the rate limiter store must be shared and durable (Redis, database, file), not array or null');
+            }
         }
     }
 
@@ -423,8 +440,15 @@ final class McpServer
         $replayed = false;
         $value = null;
         $failure = null;
-        $slot = $this->slot($session);
-        if ($slot === null) {
+        try {
+            $slot = $this->slot($session);
+        } catch (Throwable) {
+            Log::error('xitekit: an MCP call slot could not be taken');
+            $slot = false;
+        }
+        if ($slot === false) {
+            $failure = ToolError::internal();
+        } elseif ($slot === null) {
             $failure = ToolError::rateLimited(1);
         } else {
             try {
@@ -439,14 +463,18 @@ final class McpServer
                 $failure = ToolError::internal($error);
             } finally {
                 try {
-                    Cache::forget($slot);
+                    $slot->release();
                 } catch (Throwable) {
                     Log::error('xitekit: an MCP call slot was not freed');
                 }
             }
         }
-        if ($failure?->kind === ToolErrorCode::Internal) {
-            report($failure->getPrevious() ?? $failure);
+        if ($failure?->kind === ToolErrorCode::Internal && ! $replayed && $failure->getPrevious() !== null) {
+            try {
+                report($failure->getPrevious());
+            } catch (Throwable) {
+                Log::error('xitekit: an MCP call failure was not reported');
+            }
         }
         try {
             $this->app->audit($session->user, $this->entry($session, $audited, $args, $started, self::outcome($failure?->kind), $failure?->kind, $replayed, false));
@@ -495,17 +523,17 @@ final class McpServer
     }
 
     /**
-     * One running call of the principal: a leased slot in the shared cache, one key per slot,
-     * taken atomically and freed after the call (or by its lease, after a crash); null when
-     * every slot of the concurrency budget is taken.
+     * One running call of the principal: a slot of the concurrency budget held as a cache lock
+     * with an owner, freed after the call (only by its holder) or by its lease after a crash;
+     * null when every slot is taken.
      */
-    private function slot(McpSession $session): ?string
+    private function slot(McpSession $session): ?Lock
     {
         $principal = hash('sha256', $session->principal->key());
         for ($at = 0; $at < $this->app->budget()->concurrency; $at++) {
-            $key = "xkmcp:running:{$principal}:{$at}";
-            if (Cache::add($key, true, self::SLOT_SECONDS)) {
-                return $key;
+            $lock = Cache::lock("xkmcp:running:{$principal}:{$at}", self::SLOT_SECONDS);
+            if ($lock->get() === true) {
+                return $lock;
             }
         }
 

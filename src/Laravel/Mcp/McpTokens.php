@@ -277,7 +277,7 @@ final readonly class McpTokens
         $dayAgo = $now - 86400;
         $monthAgo = $now - 30 * 86400;
 
-        return $this->db->run(function () use ($now, $dayAgo, $monthAgo): int {
+        return $this->db->transaction(function () use ($now, $dayAgo, $monthAgo): int {
             $deleted = $this->db->table(McpTables::TOKENS)->where('expires_at', '<=', $monthAgo)->delete()
                 + $this->db->table(McpTables::TOKENS)->where('revoked_at', '<=', $monthAgo)->delete()
                 + $this->db->table(McpTables::IDEMPOTENCY)->where('created_at', '<=', $now - self::KEY_HOURS * 3600)->delete();

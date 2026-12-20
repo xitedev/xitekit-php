@@ -15,7 +15,8 @@ use Xite\Xitekit\Laravel\Mcp\McpServer;
  * An MCP token is accepted by the MCP endpoint only, never by another guard (D243 item 2): a
  * request elsewhere that presents one, in any Authorization scheme (bearer, token, basic user
  * or password), in the query or in a top-level token input, answers a bare `401` before
- * routing, so no API guard, session or handler sees it. Global middleware.
+ * routing, so no API guard, session or handler sees it. Custom headers (`X-Api-Key`) and nested
+ * inputs are not scanned: an app guard reading those refuses `xkmcp_` itself. Global middleware.
  */
 final class RefuseMcpTokens
 {
@@ -52,18 +53,12 @@ final class RefuseMcpTokens
         if (is_string($query) && stripos(rawurldecode($query), 'xkmcp_') !== false) {
             return true;
         }
+        // all(), never get(): a non-scalar input must not turn every route into a 400.
+        $inputs = $request->isJson() ? $request->json()->all() : $request->request->all();
         foreach (self::TOKEN_INPUTS as $name) {
-            $value = $request->request->get($name);
+            $value = $inputs[$name] ?? null;
             if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
                 return true;
-            }
-        }
-        if ($request->isJson()) {
-            foreach (self::TOKEN_INPUTS as $name) {
-                $value = $request->json($name);
-                if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
-                    return true;
-                }
             }
         }
 

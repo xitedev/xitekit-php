@@ -370,6 +370,9 @@ it('lets no other route take an MCP token', function (): void {
     $this->post('/api/me', ['api_token' => 'xkmcp_pat_x'])->assertUnauthorized();
     $this->postJson('/api/me', ['access_token' => 'xkmcp_pat_x'])->assertUnauthorized();
     $this->get('/api/me?q=%2578kmcp')->assertOk();
+    Route::post('/api/echo', static fn (): array => ['ok' => true]);
+    $this->post('/api/echo', ['token' => ['xkmcp_pat_x']])->assertOk();
+    $this->postJson('/api/echo', ['token' => ['nested' => 'x']])->assertOk();
     // Off: with no MCP path every route refuses them, the endpoint's path too.
     config(['xitekit.mcp.path' => null]);
     expect(McpServer::isEndpoint('/mcp'))->toBeFalse();
@@ -457,6 +460,12 @@ it('refuses a cache store that forgets outside tests', function (): void {
     $this->app['env'] = 'production';
     config(['cache.default' => 'array']);
     expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class, 'cache store');
-    config(['cache.default' => 'file']);
+    config(['cache.default' => 'file', 'cache.limiter' => 'array']);
+    expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class, 'rate limiter');
+    config(['cache.limiter' => null]);
     expect(new McpServer($this->app_))->toBeInstanceOf(McpServer::class);
+    foreach (['/mcp?x=1', '/mcp/{id}', ['mcp']] as $path) {
+        config(['xitekit.mcp.path' => $path]);
+        expect(fn () => McpServer::endpoint())->toThrow(InvalidArgumentException::class);
+    }
 });
