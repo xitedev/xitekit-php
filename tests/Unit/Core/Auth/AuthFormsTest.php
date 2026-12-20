@@ -258,8 +258,8 @@ describe('auth forms', function (): void {
         'phone sign-up password' => [fn () => AuthForms::registerPhoneWith([], AuthForms::phoneInput(['UA']))->field(Field::password('password')->autocomplete('new-password')), 'D109'],
         'otp with phone' => [fn () => AuthForms::otp()->field(AuthForms::phoneInput(['UA'])), 'D109'],
         'non-geographic' => [fn () => AuthForms::loginCode(AuthForms::phoneInput(['UA'])->nonGeographic()), 'D114'],
-        'consent' => [fn () => Form::preset(FormPreset::Consent, 'auth.consent', '/_xk/auth/consent')->field(Field::password('current_password')), 'not supported'],
-        'profile mcp' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/profile/mcp')->field(Field::password('current_password')), 'not supported'],
+        'consent without state' => [fn () => Form::preset(FormPreset::Consent, 'auth.consent', '/_xk/auth/consent')->field(Field::password('current_password')), 'needs `consent`'],
+        'profile mcp without state' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/profile/mcp')->field(Field::password('current_password')), 'needs `mcp`'],
         'steps' => [fn () => AuthForms::register()->step(FormStep::of('one', 'One', ['name', 'email']))->step(FormStep::of('two', 'Two', ['password'])), 'steps'],
     ]);
 

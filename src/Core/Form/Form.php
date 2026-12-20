@@ -13,6 +13,9 @@ use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Auth\AuthLinks;
 use Xite\Xitekit\Core\Auth\AuthProvider;
+use Xite\Xitekit\Core\Auth\ConsentState;
+use Xite\Xitekit\Core\Auth\McpReauth;
+use Xite\Xitekit\Core\Auth\McpState;
 use Xite\Xitekit\Core\Auth\Social;
 use Xite\Xitekit\Core\Auth\SocialState;
 use Xite\Xitekit\Core\Auth\TwoFactorState;
@@ -91,6 +94,10 @@ final class Form implements JsonSerializable
 
     private ?SocialState $social = null;
 
+    private ?ConsentState $consent = null;
+
+    private ?McpState $mcp = null;
+
     private function __construct(public readonly string $id, public readonly string $endpoint) {}
 
     /** A page form `$id` that submits to `$endpoint` (`POST`, or `PUT {endpoint}/{key}` with a model). */
@@ -152,6 +159,22 @@ final class Form implements JsonSerializable
     public function social(SocialState $state): self
     {
         $this->social = $state;
+
+        return $this;
+    }
+
+    /** D241: the authorization request, only on (and always on) an `auth.consent` form. */
+    public function consent(ConsentState $state): self
+    {
+        $this->consent = clone $state;
+
+        return $this;
+    }
+
+    /** D242: the actor's MCP access, only on (and always on) a `profile.mcp` form. */
+    public function mcp(McpState $state): self
+    {
+        $this->mcp = $state;
 
         return $this;
     }
@@ -626,6 +649,8 @@ final class Form implements JsonSerializable
             'providers' => $this->providers === null ? null : array_map(static fn (AuthProvider $provider): array => $provider->toArray(), $this->providers),
             'twoFactor' => $this->twoFactor?->toArray(),
             'social' => $this->social?->toArray(),
+            'consent' => $this->consent?->toArray(),
+            'mcp' => $this->mcp?->toArray(),
         ], static fn (mixed $value): bool => $value !== null);
 
         $problems = Lint::problems('form', CanonicalJson::decode(CanonicalJson::encode($payload)));
@@ -769,11 +794,14 @@ final class Form implements JsonSerializable
         if ($this->social !== null && $preset !== FormPreset::ProfileSocial) {
             return '`social` is only allowed on a `profile.social` form (D215)';
         }
+        if ($this->consent !== null && $preset !== FormPreset::Consent) {
+            return '`consent` is only allowed on an `auth.consent` form (D241)';
+        }
+        if ($this->mcp !== null && $preset !== FormPreset::ProfileMcp) {
+            return '`mcp` is only allowed on a `profile.mcp` form (D242)';
+        }
         if ($preset === null) {
             return null;
-        }
-        if ($preset === FormPreset::Consent || $preset === FormPreset::ProfileMcp) {
-            return "`{$preset->value}` forms are not supported yet (D241, D242)";
         }
         if ($this->mode !== FormMode::Page || $this->model !== null) {
             return 'a preset form is a page form without a model (presetRules)';
@@ -808,6 +836,31 @@ final class Form implements JsonSerializable
             }
             if ($this->twoFactor->status === TwoFactorStatus::Disabled && ! $currentPassword) {
                 return 'a disabled `profile.twofactor` form needs a current-password input (D76)';
+            }
+        }
+        if ($preset === FormPreset::Consent) {
+            if ($this->consent === null) {
+                return 'an `auth.consent` form needs `consent` (D241)';
+            }
+            if (preg_match('~^/_xk/auth/[a-z0-9-]+(/[a-z0-9-]+)*$~D', $this->endpoint) !== 1) {
+                return "the endpoint `{$this->endpoint}` of an `auth.consent` form is not under `/_xk/auth/` (D241)";
+            }
+            if ($this->consent->reauthNamesALevel() && ! $currentPassword && ! $code) {
+                return 'an `auth.consent` form whose `reauth` names a level needs a current-password input or a `code` field (D241)';
+            }
+        }
+        if ($preset === FormPreset::ProfileMcp) {
+            if ($this->mcp === null) {
+                return 'a `profile.mcp` form needs `mcp` (D242)';
+            }
+            if (preg_match('~^/_xk/profile/[a-z0-9-]+(/[a-z0-9-]+)*$~D', $this->endpoint) !== 1) {
+                return "the endpoint `{$this->endpoint}` of a `profile.mcp` form is not under `/_xk/profile/` (D242)";
+            }
+            if ($this->mcp->reauth === McpReauth::Code && ! $code) {
+                return 'a `profile.mcp` form that re-authenticates with `code` has no code field (D242)';
+            }
+            if ($this->mcp->reauth === McpReauth::Password && ! $currentPassword) {
+                return 'a `profile.mcp` form that re-authenticates with the password has no current-password input (D242)';
             }
         }
         if ($preset === FormPreset::ProfileSocial) {
