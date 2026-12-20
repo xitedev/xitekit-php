@@ -3,8 +3,8 @@
 Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over
 Inertia, the PHP sibling of [xitekit-rs](https://github.com/xitedev/xitekit-rs).
 
-Status: **1.0.1**, ready to tag: Packagist `xitedev/xitekit` publishes it once the owner
-pushes the tag `v1.0.1` ([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
+Status: **1.1.0**, ready to tag: Packagist `xitedev/xitekit` publishes it once the owner
+pushes the tag `v1.1.0` ([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 
@@ -26,7 +26,7 @@ and tests.
 | xitekit-php | Spec | Conforms to |
 |-------------|------|-------------|
 | `1.0.0` | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
-| `1.0.1` | `1.6.0` | as `1.0.0`; `brick/math` `^0.14.4|^1.0` |
+| `1.0.1` | `1.6.0` | as `1.0.0`; `brick/math` `^0.14.4 \|\| ^1.0` |
 | `1.1.0` | `1.7.0` | every access case (62, `table-export` and `table-views` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 
 ## Compatibility

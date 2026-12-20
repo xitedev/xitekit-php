@@ -11,7 +11,7 @@ README.
 Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs
 with every actor it lists, on SQLite, PostgreSQL and MySQL.
 
-- Spec 1.7.0 pinned (`9018021`). D247: `TableQuery::order()` gives the full row order (the
+- D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies
   it to a query on PostgreSQL, MySQL, MariaDB and SQLite (a sort key may map to a column
@@ -39,8 +39,7 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   rethrown without their bindings, and `forgetUser()`, `forget()`, `forgetTenant()`,
   `forgetTable()` for item 7. `ViewState::reduce()`
   keeps only the pairs valid for the actor at save time and on every answer, listing the
-  dropped ones in `meta.ignored`. The case runner knows `reissue`; all 62 access cases of
-  spec 1.7.0 run.
+  dropped ones in `meta.ignored`. The case runner knows `reissue`.
 
 ## [1.0.1] - 2026-12-18
 
