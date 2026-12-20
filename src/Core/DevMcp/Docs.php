@@ -223,7 +223,7 @@ final class Docs
     private static function excerpt(string $original, array $tokens): string
     {
         $flat = self::trim((string) preg_replace('/'.self::ES_SPACE.'+/u', ' ', $original));
-        $chars = mb_str_split($flat, 1, 'UTF-8');
+        $length = mb_strlen($flat, 'UTF-8');
         $lower = self::fold($flat);
         $at = -1;
         foreach ($tokens as $token) {
@@ -233,10 +233,10 @@ final class Docs
             }
         }
         // Positions in the folded text can drift from the original after NFKC; clamp to it.
-        $start = max(0, min($at === -1 ? 0 : $at - 80, count($chars)));
-        $end = min(count($chars), $start + 200);
+        $start = max(0, min($at === -1 ? 0 : $at - 80, $length));
+        $end = min($length, $start + 200);
 
-        return ($start > 0 ? '…' : '').implode('', array_slice($chars, $start, $end - $start)).($end < count($chars) ? '…' : '');
+        return ($start > 0 ? '…' : '').mb_substr($flat, $start, $end - $start, 'UTF-8').($end < $length ? '…' : '');
     }
 
     /** `String.prototype.trim`: ECMAScript white space at both ends. */

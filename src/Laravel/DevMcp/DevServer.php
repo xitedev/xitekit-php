@@ -103,8 +103,8 @@ final class DevServer
     }
 
     /**
-     * A call with lock (a) taken as open, for an application's tests: the environment lock
-     * still holds. Never reachable from the command.
+     * A call with lock (a) taken as open, for an application's tests: only inside the unit-test
+     * runner, and the environment lock still holds. Never reachable from the command.
      *
      * @internal
      *
@@ -112,7 +112,7 @@ final class DevServer
      */
     public function callForTests(string $name, stdClass $args): array
     {
-        if (! self::environmentOpen()) {
+        if (! self::environmentOpen() || ! app()->runningUnitTests()) {
             return [false, self::spec()['closed']];
         }
 
@@ -133,6 +133,9 @@ final class DevServer
             };
         } catch (ToolRefusal $refusal) {
             return [false, $refusal->getMessage()];
+        } catch (\Throwable) {
+            // D248: a message is the backend's fixed text, never an exception's.
+            return [false, 'The tool failed.'];
         }
         $json = json_encode($answer, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($json === false || strlen($json) > self::MAX_ANSWER_BYTES) {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\DevMcp;
 
+use Xite\Xitekit\Core\Text;
+
 /**
  * One page the development MCP server lists (D248 `list-pages`): its GET route template, kind,
  * name, menu path and the ability that opens it. The application lists its pages in
@@ -23,8 +25,9 @@ final class DevPage
     /** A page at `$route`, the template with its parameters in braces: `/items/{item}`. */
     public static function at(string $route, PageKind $kind): self
     {
-        if (! str_starts_with($route, '/') || preg_match('/[?#\s\\\\]/', $route) === 1 || strlen($route) > 2048) {
-            throw new \InvalidArgumentException('a page route is a path template starting with /, without query, fragment, spaces or backslashes');
+        if (! str_starts_with($route, '/') || Text::hasForbidden($route, '?#\\') || strlen($route) > 2048
+            || preg_match('#\{(?![a-zA-Z_][a-zA-Z0-9_]*\??\})#', $route) === 1) {
+            throw new \InvalidArgumentException('a page route is a path template starting with /, without query, fragment, spaces, control characters or backslashes, its parameters `{name}`');
         }
 
         return new self($route, $kind);
@@ -62,11 +65,11 @@ final class DevPage
     {
         $pattern = preg_replace_callback(
             '/\{[^}\/]+\}|[^{]+/',
-            static fn (array $m): string => str_starts_with($m[0], '{') ? '[^/]+' : preg_quote($m[0], '#'),
+            static fn (array $m): string => str_starts_with($m[0], '{') ? '[^/\x00-\x20\x7f]+' : preg_quote($m[0], '#'),
             $this->route,
         );
 
-        return preg_match('#^'.$pattern.'$#', $path) === 1;
+        return preg_match('#^'.$pattern.'$#D', $path) === 1;
     }
 
     /** @return array<string, mixed> */

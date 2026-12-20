@@ -27,11 +27,14 @@ final class DevServerCommand extends Command
 
     public function handle(): int
     {
-        if (! DevServer::isOpen()) {
+        // `--env` picks another `.env` file, and with it both locks: the server runs only on the default one.
+        if (! DevServer::isOpen() || $this->input->hasParameterOption('--env', true)) {
             fwrite(STDERR, DevServer::spec()['closed']."\n");
 
             return self::FAILURE;
         }
+        // A notice printed to stdout would break the protocol stream.
+        ini_set('display_errors', 'stderr');
         $server = new DevServer($this->laravel->bound(DevMcpApp::class) ? $this->laravel->make(DevMcpApp::class) : null);
         $this->serve($server, STDIN, STDOUT);
 
@@ -77,14 +80,17 @@ final class DevServerCommand extends Command
         if (! $message instanceof stdClass || ($message->jsonrpc ?? null) !== '2.0') {
             return self::failure(null, -32600, 'Invalid Request');
         }
-        $method = $message->method ?? null;
-        if (! is_string($method) || ! property_exists($message, 'id')) {
+        if (! property_exists($message, 'id') || ! property_exists($message, 'method')) {
             // A notification, or a response to nothing this server asked.
             return null;
         }
         $id = $message->id;
+        $method = $message->method;
         if (! is_int($id) && ! is_string($id)) {
             return self::failure(null, -32600, 'Invalid Request');
+        }
+        if (! is_string($method)) {
+            return self::failure($id, -32600, 'Invalid Request');
         }
         $params = $message->params ?? new stdClass;
         if (! $params instanceof stdClass) {

@@ -186,3 +186,72 @@ it('speaks JSON-RPC over stdio: initialize, tools, a call, errors and notificati
         ->and($answers[4]['error']['code'])->toBe(-32601)
         ->and($answers[5])->toBe(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32700, 'message' => 'Parse error']]);
 });
+
+it('answers every failure inside a tool with fixed text', function (): void {
+    $server = new DevServer(new class implements DevMcpApp
+    {
+        public function pages(): array
+        {
+            throw new RuntimeException('SELECT secret FROM users');
+        }
+
+        public function actAs(string $key): ?Authenticatable
+        {
+            return null;
+        }
+    });
+    expect($server->call('list-pages', new stdClass))->toBe([false, 'The tool failed.']);
+});
+
+it('reads no renderer index that breaks the docs index schema', function (): void {
+    $root = base_path('node_modules/@xitedev/xitekit');
+    @mkdir($root, 0777, true);
+    file_put_contents($root.'/package.json', json_encode(['name' => '@xitedev/xitekit']));
+    $page = static fn (array $over): array => ['source' => 'renderer', 'version' => '1', 'pages' => [
+        array_merge(['page' => 'renderer/guide/zebra', 'title' => 'Zebra', 'sections' => [['heading' => 'Zebra', 'depth' => 1, 'text' => 'quokka']]], $over),
+    ]];
+    try {
+        foreach ([
+            ['sections' => [['heading' => 'Zebra', 'depth' => 4000000000, 'text' => 'quokka']]],
+            ['sections' => [['heading' => 'Zebra', 'depth' => -1, 'text' => 'quokka']]],
+            ['sections' => []],
+            ['page' => 'renderer/../spec'],
+            ['page' => 'renderer/Guide'],
+            ['page' => "renderer/guide\n"],
+            ['title' => str_repeat('t', 201)],
+            ['sections' => [['heading' => 'Zebra', 'depth' => 1, 'text' => 'quokka '.str_repeat('a', 200001)]]],
+        ] as $over) {
+            file_put_contents($root.'/docs.json', json_encode($page($over)));
+            expect(devCall('search-docs', ['query' => 'quokka']))->toEqual([true, (object) ['matches' => []]], json_encode(array_keys($over)));
+        }
+    } finally {
+        @unlink($root.'/package.json');
+        @unlink($root.'/docs.json');
+        @rmdir($root);
+        @rmdir(dirname($root));
+        @rmdir(dirname($root, 2));
+    }
+});
+
+it('answers a request without a string method as invalid', function (): void {
+    $command = app(DevServerCommand::class);
+    $server = new DevServer(new DevServerTestApp);
+    expect($command->answer($server, '{"jsonrpc":"2.0","id":7,"method":5}'))->toBe(['jsonrpc' => '2.0', 'id' => 7, 'error' => ['code' => -32600, 'message' => 'Invalid Request']])
+        ->and($command->answer($server, '{"jsonrpc":"2.0","id":7,"result":{}}'))->toBeNull()
+        ->and($command->answer($server, '{"jsonrpc":"2.0","method":"tools/list"}'))->toBeNull();
+});
+
+it('takes only plain path templates as pages', function (): void {
+    foreach (['items', '/items?x', '/items#x', "/items\0", "/it\u{00A0}ems", '/items/{1x}', '/items/{item', '/a\\b'] as $route) {
+        expect(fn () => DevPage::at($route, PageKind::Table))->toThrow(InvalidArgumentException::class);
+    }
+    expect(DevPage::at('/items/{item}', PageKind::Detail)->matches("/items/1\n"))->toBeFalse();
+});
+
+it('lets application tests call a tool without lock (a), never outside testing', function (): void {
+    devLock(null);
+    $server = new DevServer(new DevServerTestApp);
+    expect($server->callForTests('list-pages', new stdClass)[0])->toBeTrue();
+    config(['app.env' => 'production']);
+    expect($server->callForTests('list-pages', new stdClass))->toBe([false, DevServer::spec()['closed']]);
+});
