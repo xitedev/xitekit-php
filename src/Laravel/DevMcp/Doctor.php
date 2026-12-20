@@ -23,6 +23,8 @@ final class Doctor
 {
     private const int MAX_FINDINGS = 1000;
 
+    private const int MAX_PAGES = 100;
+
     /** @var list<Finding> */
     private array $findings = [];
 
@@ -47,10 +49,18 @@ final class Doctor
             throw new ToolRefusal('No listed page has this route.');
         }
         if ($user !== null) {
-            foreach ($pages as $page) {
-                if (($route === null || $page->route === $route) && ! str_contains($page->route, '{')) {
-                    $doctor->page($app, $page, $user);
+            $run = array_values(array_filter($pages, static fn (DevPage $page): bool => ($route === null || $page->route === $route) && ! str_contains($page->route, '{')));
+            if (count($run) > self::MAX_PAGES) {
+                throw new ToolRefusal('More than '.self::MAX_PAGES.' pages to run: name a `route`.');
+            }
+            foreach ($run as $page) {
+                // The same route lock as describe-page: never run a route another tool refuses.
+                if (! $server->routeAllowed($page->route) || ! $server->dispatched($page->route)) {
+                    throw new ToolRefusal('A GET of the listed route '.mb_substr($page->route, 0, 2048, 'UTF-8').' reaches another route: order the routes so the listed template answers.');
                 }
+            }
+            foreach ($run as $page) {
+                $doctor->page($app, $page, $user);
             }
         }
 
@@ -96,6 +106,7 @@ final class Doctor
     private function proxies(): void
     {
         $any = static fn (mixed $proxies): bool => $proxies === '*' || $proxies === '**' || (is_array($proxies) && array_any($proxies, static fn (mixed $proxy): bool => in_array($proxy, ['*', '**', '0.0.0.0/0', '::/0'], true)));
+        // A subclass that overrides proxies() is not read.
         $trusted = (new \ReflectionProperty(TrustProxies::class, 'alwaysTrustProxies'))->getValue();
         $kernel = Container::getInstance()->make(Kernel::class);
         // An application may bind another kernel; testbench types it as its own.
@@ -103,7 +114,10 @@ final class Doctor
         foreach ($global as $middleware) {
             if (is_a($middleware, TrustProxies::class, true) && $middleware !== TrustProxies::class) {
                 $default = (new \ReflectionClass($middleware))->getProperty('proxies')->getDefaultValue();
-                $trusted = $any($trusted) ? $trusted : $default;
+                // As TrustProxies::proxies(): the static list wins when it is set.
+                if ($any($trusted ?: $default)) {
+                    $trusted = '*';
+                }
             }
         }
         if ($any($trusted)) {
@@ -117,7 +131,7 @@ final class Doctor
             $ran = PageRun::run($app, $page->route, $user);
         } catch (ToolRefusal $refusal) {
             // A refusal stops the page checks: the agent must not read the rest as clean.
-            if ($refusal->getMessage() === 'The page answered more than 1 MiB.') {
+            if ($refusal->getMessage() === PageRun::TOO_LARGE) {
                 return;
             }
             throw $refusal;

@@ -97,6 +97,8 @@ final class PageRun
         }
     }
 
+    public const string TOO_LARGE = 'The page answered more than 1 MiB.';
+
     /** @throws ToolRefusal */
     public static function run(?DevMcpApp $app, string $route, string $key): self
     {
@@ -127,6 +129,7 @@ final class PageRun
             self::$active = false;
             self::$captured = null;
             $kept = self::release();
+            self::forgetSession();
         }
         if (self::$unheld) {
             throw new ToolRefusal(self::UNHELD);
@@ -241,6 +244,20 @@ final class PageRun
         return $kept;
     }
 
+    /** The array handler keeps each run's saved payload for the life of the process. */
+    private static function forgetSession(): void
+    {
+        try {
+            $session = Container::getInstance()->make('session')->driver();
+            if (! $session instanceof Store) {
+                return;
+            }
+            $session->getHandler()->destroy($session->getId());
+            $session->flush();
+        } catch (\Throwable) {
+        }
+    }
+
     private static function send(string $route, Authenticatable $user): Response
     {
         $app = Container::getInstance();
@@ -302,7 +319,7 @@ final class PageRun
         $csp = self::strictCsp($response->headers->get('Content-Security-Policy'));
         $body = $response->getContent();
         if (is_string($body) && strlen($body) > self::MAX_ANSWER_BYTES) {
-            throw new ToolRefusal('The page answered more than 1 MiB.');
+            throw new ToolRefusal(self::TOO_LARGE);
         }
         if ($status !== 200 || ! is_string($body)) {
             return new self($status, $csp);

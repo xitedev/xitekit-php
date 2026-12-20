@@ -52,12 +52,15 @@ $this->app->bind(DevMcpApp::class, AgentPages::class);
 
 A route is run only when it is a concrete path of a listed template that the router dispatches to that template's own route (a listed `/items/{item}` does not admit `/items/export` served by another route), or a GET route under `/_xk/`.
 
+`doctor` with `as` runs each listed page whose template has no parameters (at most 100 per call; name a `route` beyond that) and refuses the call when a listed route's GET reaches another route. The D248 codes have no "not checked" finding, so a page that answers anything but 200 or a 5xx, or more than 1 MiB, gives no finding: an empty list means "nothing found on the pages that answered", not "every page is clean". Use `describe-page` to see what a page answers.
+
 ## What a page run does
 
 `describe-page`, `page-schema` and `doctor` with `as` run the real GET handler through the application's HTTP kernel as that user, with its middleware, scopes and policies, as the renderer would ask (an Inertia visit, or a plain-JSON call with `X-Xitekit: 1` under `/_xk/`). For each run:
 
 - every database connection in use, and each one the handler opens, purges or reconnects, holds two nested transactions that are rolled back afterwards. A handler that commits once more than it began still leaves the server's transaction open; one that ends it anyway (a second extra commit, a raw `COMMIT`, MySQL DDL) is reported, because its writes may have stayed;
-- every configured cache store becomes an `array` store and the session uses the `array` driver, emptied before each run; every configured disk is a `Storage::fake()` disk;
+- every configured cache store becomes an `array` store and the session uses the `array` driver, emptied before and after each run; every configured disk is a `Storage::fake()` disk;
+- the user is signed in for real (`login()` on the session guard, never with `remember`), so the application's `Login` and `Authenticated` listeners run: their database writes are rolled back, but log lines, direct clients (Redis, SDKs, sockets) and files outside `Storage` are not. Guard such listeners when the server runs (`XITEKIT_DEV_MCP`);
 - mail, notifications, queued jobs, the bus, broadcasts (every connection on the `null` driver) and processes are faked, and the HTTP client refuses every request (a page that calls out answers its error status).
 
 The firm boundary is the database account: give the server a user that may only `SELECT`. Application code can still reach what the server does not contain: Redis used through the `Redis` facade or `ThrottleRequestsWithRedis`, a search engine, files written outside `Storage`, child processes started by `Concurrency`, a second commit inside one handler. Run the server against a local copy, never against production data.

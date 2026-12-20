@@ -381,3 +381,29 @@ it('reports commands without an ability, rule breaks and trusted proxies', funct
         ->toContain('page.rule /dev/broken ')
         ->toContain('config.trusted-proxies  ');
 });
+
+it('runs no page whose GET reaches another route, and reads the static trusted proxies first', function (): void {
+    $server = new DevServer(new class implements DevMcpApp
+    {
+        public function pages(): array
+        {
+            return [DevPage::at('/dev/items/7', PageKind::Detail)];
+        }
+
+        public function actAs(string $key): ?Authenticatable
+        {
+            return DevPageUser::query()->find($key);
+        }
+    });
+    devOpen();
+    expect($server->call('doctor', (object) ['as' => '1']))
+        ->toBe([false, 'A GET of the listed route /dev/items/7 reaches another route: order the routes so the listed template answers.']);
+
+    TrustProxies::at(['10.0.0.1']);
+    try {
+        [, $report] = devOpen()->call('doctor', new stdClass);
+    } finally {
+        TrustProxies::flushState();
+    }
+    expect(array_column($report->findings, 'code'))->not->toContain('config.trusted-proxies');
+});
