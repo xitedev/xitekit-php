@@ -255,3 +255,10 @@ it('lets application tests call a tool without lock (a), never outside testing',
     config(['app.env' => 'production']);
     expect($server->callForTests('list-pages', new stdClass))->toBe([false, DevServer::spec()['closed']]);
 });
+
+it('adds no route, open or closed (D248 item 6 (c))', function (): void {
+    $actions = array_map(static fn ($route): string => (string) json_encode($route->getAction()), app('router')->getRoutes()->getRoutes());
+    expect(array_filter($actions, static fn (string $action): bool => str_contains($action, 'DevMcp')))->toBe([]);
+    devLock(null);
+    expect(DevServer::tools())->toBe([]);
+});

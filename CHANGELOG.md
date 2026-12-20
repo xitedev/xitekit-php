@@ -8,7 +8,7 @@ README.
 
 Pins xitekit-spec 1.8.0 (`98aede8`) and starts its development MCP server for coding agents
 (D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;
-production code is unchanged.
+nothing changes for existing applications.
 
 - D248 (XIT-567 part a): `php artisan xitekit:mcp` serves MCP over stdio with the spec's tool list
   word for word. `search-docs` and `read-doc` read the spec docs, this package's docs and, when
@@ -22,7 +22,12 @@ production code is unchanged.
   page's own route, or a GET route under `/_xk/`. A page that ends the server's transaction is
   reported. `Core\DevMcp\Describe` lists the declared elements from the builders the handler
   rendered (`Page::builder()`, `Gate::ability()` and the `declared*()` accessors are new).
-  `doctor` still answers "not available in this version yet".
+- D248 (XIT-567 part c): `doctor` reports `renderer.missing`, `spec.version-mismatch`,
+  `config.session-cookie`, `config.trusted-proxies` and, with `as`, `page.failed`,
+  `page.invalid`, `page.rule`, `config.csp`, `command.no-ability` and `export.open-to-viewers`.
+  A page run now signs the user in as a real login (the login listeners run, the request carries
+  the session cookie). `Testing\Cases\DevMcpCases` replays every access case through
+  `page-schema` (item 6 (a)). Guide: `docs/guide/coding-agents.md`.
 
 ## [1.2.0] - 2026-12-20
 

@@ -9,10 +9,14 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Cookie\CookieValuePrefix;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
@@ -74,6 +78,10 @@ final class PageRun
 
     private function __construct(
         public readonly int $status,
+        /** A `Content-Security-Policy` whose scripts are neither inline nor `eval` nor any origin (D133). */
+        public readonly bool $cspStrict,
+        /** A payload of a Xitekit kind that breaks a `check:schema` rule (doctor `page.rule`). */
+        public readonly bool $ruleBroken = false,
         public readonly ?string $component = null,
         public readonly ?stdClass $schema = null,
         public readonly ?stdClass $shared = null,
@@ -249,9 +257,22 @@ final class PageRun
         if ($guard !== null) {
             $auth->shouldUse($guard);
         }
-        $auth->guard($guard)->setUser($user);
-
         $request = self::request($route);
+        $stateful = $auth->guard($guard);
+        if ($stateful instanceof StatefulGuard) {
+            // A real sign-in, so the login listeners run (session secrets, D73 handles) and the
+            // request carries the session cookie as the user's browser would.
+            $stateful->login($user);
+            $session->save();
+            $name = $session->getName();
+            $id = $session->getId();
+            $encrypter = $app->make(Encrypter::class);
+            $plain = $app->make(EncryptCookies::class)->isDisabled($name);
+            $request->cookies->set($name, $plain ? $id : $encrypter->encrypt(CookieValuePrefix::create($name, $encrypter->getKey()).$id, false));
+            $auth->forgetGuards();
+        } else {
+            $stateful->setUser($user);
+        }
         $kernel = $app->make(Kernel::class);
         $response = $kernel->handle($request);
         $kernel->terminate($request, $response);
@@ -278,49 +299,57 @@ final class PageRun
     private static function read(Response $response, ?Page $page): self
     {
         $status = $response->getStatusCode();
+        $csp = self::strictCsp($response->headers->get('Content-Security-Policy'));
         $body = $response->getContent();
         if (is_string($body) && strlen($body) > self::MAX_ANSWER_BYTES) {
             throw new ToolRefusal('The page answered more than 1 MiB.');
         }
         if ($status !== 200 || ! is_string($body)) {
-            return new self($status);
+            return new self($status, $csp);
         }
         try {
             $decoded = json_decode($body, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
-            return new self($status);
+            return new self($status, $csp);
         }
         if (! $decoded instanceof stdClass) {
-            return new self($status);
+            return new self($status, $csp);
         }
         if ($response->headers->get('X-Inertia') === 'true') {
             $props = $decoded->props ?? null;
             $schema = $props instanceof stdClass ? ($props->schema ?? null) : null;
             if (! $schema instanceof stdClass) {
-                return new self($status);
+                return new self($status, $csp);
             }
             // Only the page the answer carries: a handler may have rendered another one first.
             if ($page !== null && ($schema->kind ?? null) !== self::kindOf($page)) {
                 $page = null;
             }
-            if (($decoded->component ?? null) !== 'Xitekit' || ! self::valid($schema, $page !== null)) {
-                return new self($status);
+            if (($decoded->component ?? null) !== 'Xitekit') {
+                return new self($status, $csp);
+            }
+            $valid = self::valid($schema, $page !== null);
+            if ($valid !== true) {
+                return new self($status, $csp, $valid === false);
             }
             $shared = $props->xk ?? null;
 
             return new self(
                 $status,
+                $csp,
+                false,
                 'Xitekit',
                 $schema,
                 $shared instanceof stdClass ? $shared : null,
                 $page !== null ? Describe::of($page->builder()) : Describe::payload(self::assoc($schema)),
             );
         }
-        if (! self::valid($decoded, false)) {
-            return new self($status);
+        $valid = self::valid($decoded, false);
+        if ($valid !== true) {
+            return new self($status, $csp, $valid === false);
         }
 
-        return new self($status, null, $decoded, null, Describe::payload(self::assoc($decoded)));
+        return new self($status, $csp, false, null, $decoded, null, Describe::payload(self::assoc($decoded)));
     }
 
     private static function kindOf(Page $page): string
@@ -333,19 +362,41 @@ final class PageRun
         };
     }
 
-    /** A Xitekit payload: built by the builders, or one of the four kinds without a rule broken. */
-    private static function valid(stdClass $schema, bool $built): bool
+    /**
+     * A Xitekit payload: built by the builders, or one of the four kinds without a rule broken.
+     * `true` when it is one, `false` for a Xitekit kind that breaks a rule, `null` for no kind.
+     */
+    private static function valid(stdClass $schema, bool $built): ?bool
     {
         $kind = $schema->kind ?? null;
         if (! in_array($kind, ['table', 'form', 'dashboard', 'detail'], true)) {
-            return false;
+            return null;
         }
-
         try {
             return $built || Lint::problems($kind, $schema) === [];
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    private static function strictCsp(?string $policy): bool
+    {
+        if ($policy === null) {
+            return false;
+        }
+        $directives = [];
+        foreach (explode(';', $policy) as $directive) {
+            $words = preg_split('/\s+/', trim($directive), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if ($words !== [] && ! isset($directives[strtolower($words[0])])) {
+                $directives[strtolower($words[0])] = array_slice($words, 1);
+            }
+        }
+        $scripts = $directives['script-src'] ?? $directives['default-src'] ?? null;
+        if ($scripts === null) {
+            return false;
+        }
+
+        return array_intersect(array_map(strtolower(...), $scripts), ["'unsafe-inline'", "'unsafe-eval'", '*', 'http:', 'https:', 'data:']) === [];
     }
 
     /** @return array<array-key, mixed> */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +88,10 @@ function devItemsTable(Request $request): Page
             ->filter(Filter::text('name'))
             ->command(Command::rowAction('edit', 'Edit')->can('items.edit'))
             ->authorize(devPermissions($request)),
-        TableData::of([Row::of(1)->cell('name', Cell::of('Secret Widget Name'))->cell('salary', Cell::of('99000'))], TableMeta::paginate(1, 25, 1)),
+        TableData::of(
+            DB::table('dev_items')->orderBy('id')->get()->map(fn (object $item): Row => Row::of((int) $item->id)->cell('name', Cell::of((string) $item->name))->cell('salary', Cell::of((string) $item->salary)))->all(),
+            TableMeta::paginate(1, 25, DB::table('dev_items')->count()),
+        ),
     );
 }
 
@@ -104,6 +108,7 @@ beforeEach(function (): void {
     $this->databaseFile = tempnam(sys_get_temp_dir(), 'xk-dev-mcp-');
     config(['database.connections.testing.database' => $this->databaseFile]);
     DB::purge('testing');
+    config(['auth.providers.users.model' => DevPageUser::class]);
     AdapterApp::install();
     Pages::shareUsing(fn () => SharedProps::guest('en'));
     Schema::create('dev_users', function (Blueprint $table): void {
@@ -114,7 +119,14 @@ beforeEach(function (): void {
         $table->id();
         $table->string('note');
     });
+    Schema::create('dev_items', function (Blueprint $table): void {
+        $table->id();
+        $table->string('name');
+        $table->string('salary');
+        $table->string('note');
+    });
     DevPageUser::query()->insert([['id' => 1, 'name' => 'admin'], ['id' => 2, 'name' => 'viewer']]);
+    DB::table('dev_items')->insert([['id' => 1, 'name' => 'Secret Widget Name', 'salary' => '99000', 'note' => 'Internal note']]);
 
     Route::middleware(['web', 'auth'])->group(function (): void {
         Route::get('/dev/items', fn (Request $request) => Pages::render(devItemsTable($request)));
@@ -122,8 +134,8 @@ beforeEach(function (): void {
         Route::get('/dev/items/{item}', fn (Request $request, string $item) => Pages::render(Page::detail(
             Detail::make('item', 'Item '.$item, '/_xk/detail/items', (int) $item)
                 ->section(DetailSection::make('main')->item(
-                    DetailItem::make('name', 'Name', Cell::of('Secret Widget Name')),
-                    DetailItem::make('cost', 'Cost', Cell::of('12'))->can('people.salary'),
+                    DetailItem::make('name', 'Name', Cell::of((string) DB::table('dev_items')->where('id', (int) $item)->value('name'))),
+                    DetailItem::make('cost', 'Cost', Cell::of((string) DB::table('dev_items')->where('id', (int) $item)->value('note')))->can('people.salary'),
                 ))
                 ->authorize(devPermissions($request)),
         )));
@@ -132,7 +144,7 @@ beforeEach(function (): void {
                 ->field(Field::text('name')->required())
                 ->field(Field::password('password'))
                 ->field(Field::text('salary')->can('people.salary'))
-                ->value('name', 'Secret Person Name')
+                ->value('name', (string) DB::table('dev_items')->value('note'))
                 ->authorize(devPermissions($request)),
         )));
         Route::get('/dev/writes', function (Request $request) {
@@ -230,7 +242,7 @@ it('answers the payload with values, records and tokens redacted', function (): 
     expect($json)->not->toContain('Secret Widget Name')->not->toContain('99000');
 
     [, $form] = devOpen()->call('page-schema', (object) ['route' => '/dev/profile', 'as' => '1']);
-    expect(json_encode($form))->not->toContain('Secret Person Name');
+    expect(json_encode($form))->not->toContain('Internal note');
 });
 
 it('runs JSON endpoints under the protocol prefix', function (): void {
@@ -292,4 +304,80 @@ it('keeps every named cache store and disk out of the real backends, emptied for
     }
     expect(file_exists(storage_path('app/dev-mcp-marker.txt')))->toBeFalse()
         ->and(file_exists(storage_path('app/private/dev-mcp-marker.txt')))->toBeFalse();
+});
+
+it('lets no record value out of any tool, for any user', function (): void {
+    // D248 item 6 (b): a marker in every text column of the data the pages read.
+    $marker = 'xkMarker7c41e';
+    foreach (['dev_items' => ['name', 'salary', 'note'], 'dev_users' => ['name']] as $table => $columns) {
+        DB::table($table)->update(array_combine($columns, array_map(static fn (string $column) => DB::raw("{$column} || '{$marker}'"), $columns)));
+    }
+    $server = devOpen();
+    $answers = [$server->call('list-pages', new stdClass), $server->call('search-docs', (object) ['query' => $marker])];
+    $payloads = 0;
+    foreach (['1', '2'] as $user) {
+        foreach (['/dev/items', '/dev/items/1', '/dev/profile', '/_xk/form/profile'] as $route) {
+            foreach (['describe-page', 'page-schema'] as $tool) {
+                $answer = $server->call($tool, (object) ['route' => $route, 'as' => $user]);
+                $payloads += $tool === 'page-schema' && isset($answer[1]->schema) ? 1 : 0;
+                $answers[] = $answer;
+            }
+        }
+        $answers[] = $server->call('doctor', (object) ['as' => $user]);
+    }
+    foreach ($answers as $answer) {
+        expect(json_encode($answer))->not->toContain($marker);
+    }
+    expect($payloads)->toBe(8);
+    // The marker is in what the pages show, so the check means something.
+    $page = $this->actingAs(DevPageUser::query()->find(1))->get('/dev/items', ['X-Inertia' => 'true']);
+    expect($page->getContent())->toContain($marker);
+});
+
+it('reports versions and settings, and with a user the pages', function (): void {
+    [$ok, $report] = devOpen()->call('doctor', new stdClass);
+    $codes = array_column($report->findings, 'code');
+    expect($ok)->toBeTrue()->and($codes)->toContain('renderer.missing')->toContain('config.session-cookie')
+        ->and(array_filter($codes, static fn (string $code): bool => str_starts_with($code, 'page.')))->toBe([]);
+
+    [, $report] = devOpen()->call('doctor', (object) ['as' => '1', 'route' => '/dev/calls-out']);
+    $failed = array_values(array_filter($report->findings, static fn (array $finding): bool => $finding['code'] === 'page.failed'));
+    expect($failed)->toBe([[
+        'code' => 'page.failed', 'severity' => 'error', 'route' => '/dev/calls-out',
+        'message' => "The page's handler failed for this user.", 'fix' => "Open the page as this user with the application's log open, and fix the error it reports.", 'actor' => '1',
+    ]]);
+    expect(json_encode($report))->not->toContain('example.test')->not->toContain('Stray');
+
+    expect(devOpen()->call('doctor', (object) ['route' => '/dev/nowhere']))->toBe([false, 'No listed page has this route.']);
+});
+
+it('reports commands without an ability, rule breaks and trusted proxies', function (): void {
+    Route::middleware(['web', 'auth'])->get('/dev/open', fn () => Pages::render(Page::table(
+        Table::make('open')->column(Column::text('name'))->command(Command::rowAction('purge', 'Purge'))->authorize([]),
+        TableData::of([], TableMeta::paginate(1, 25, 0)),
+    )));
+    Route::middleware(['web', 'auth'])->get('/dev/broken', fn () => response()->json(['$v' => 1, 'kind' => 'table', 'id' => 'broken', 'endpoint' => '/_xk/table/broken', 'columns' => [['type' => 'text', 'name' => 'a'], ['type' => 'text', 'name' => 'a']]]));
+    $server = new DevServer(new class implements DevMcpApp
+    {
+        public function pages(): array
+        {
+            return [DevPage::at('/dev/open', PageKind::Table), DevPage::at('/dev/broken', PageKind::Table)];
+        }
+
+        public function actAs(string $key): ?Authenticatable
+        {
+            return DevPageUser::query()->find($key);
+        }
+    });
+    devOpen();
+    TrustProxies::at('*');
+    try {
+        [, $report] = $server->call('doctor', (object) ['as' => '1']);
+    } finally {
+        TrustProxies::flushState();
+    }
+    $found = array_map(static fn (array $finding): string => $finding['code'].' '.($finding['route'] ?? '').' '.($finding['element'] ?? ''), $report->findings);
+    expect($found)->toContain('command.no-ability /dev/open buttons.row.purge')
+        ->toContain('page.rule /dev/broken ')
+        ->toContain('config.trusted-proxies  ');
 });
