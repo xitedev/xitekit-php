@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Auth\GenericUser;
-use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
@@ -11,114 +9,19 @@ use Illuminate\Testing\TestResponse;
 use Xite\Xitekit\Core\Auth\McpLevel;
 use Xite\Xitekit\Core\Auth\McpLimits;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
-use Xite\Xitekit\Core\Mcp\Args;
-use Xite\Xitekit\Core\Mcp\Mode;
 use Xite\Xitekit\Core\Mcp\Principal;
-use Xite\Xitekit\Core\Mcp\Registry;
 use Xite\Xitekit\Core\Mcp\TokenKind;
 use Xite\Xitekit\Core\Mcp\TokenSecret;
 use Xite\Xitekit\Core\Mcp\Tool;
 use Xite\Xitekit\Laravel\Mcp\Budget;
 use Xite\Xitekit\Laravel\Mcp\CallAudit;
 use Xite\Xitekit\Laravel\Mcp\IssuedToken;
-use Xite\Xitekit\Laravel\Mcp\McpAppDefaults;
-use Xite\Xitekit\Laravel\Mcp\McpInfo;
 use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\Mcp\McpTables;
 use Xite\Xitekit\Laravel\Mcp\McpTokens;
 use Xite\Xitekit\Laravel\Mcp\Owner;
 use Xite\Xitekit\Tests\Support\AdapterApp;
-
-final class ServerTestApp extends McpAppDefaults
-{
-    /** @var array<string, array{cap: ?McpLevel, permissions: list<string>}> */
-    public array $accounts = [];
-
-    /** @var list<CallAudit> */
-    public array $audits = [];
-
-    public Budget $budget;
-
-    public string $type = 'admin';
-
-    public string $url = 'https://app.example.com/mcp';
-
-    public bool $boom = false;
-
-    public bool $auditFails = false;
-
-    /** @var list<string> */
-    public array $records = [];
-
-    public function __construct()
-    {
-        $this->budget = new Budget;
-    }
-
-    public function registry(): Registry
-    {
-        return Registry::of(
-            Tool::whoami('whoami', 'Who you are.', static fn (ServerTestApp $app): array => ['type' => $app->type]),
-            Tool::read('items_list', 'items.view', 'Lists items.', Args::make()->string('q', 'Search.'), static fn (ServerTestApp $app): array => $app->boom ? throw new RuntimeException('boom') : ['items' => $app->records]),
-            Tool::write('items_add', 'items.manage', 'Adds an item.', Args::make()->string('name', required: true)->string('note', 'A note.'), static function (ServerTestApp $app, array $args, Mode $mode): array {
-                if ($mode === Mode::Apply) {
-                    $app->records[] = $args['name'];
-                }
-
-                return ['added' => $args['name'], 'applied' => $mode === Mode::Apply];
-            }),
-            Tool::destructive('items_clear', 'items.manage', 'Clears items.', Args::none(), static fn (ServerTestApp $app): array => ['cleared' => true]),
-        );
-    }
-
-    public function info(): McpInfo
-    {
-        return new McpInfo('Test', '1.0.0', 'Start with whoami.');
-    }
-
-    public function userType(): string
-    {
-        return $this->type;
-    }
-
-    public function user(string $id): ?Authenticatable
-    {
-        return isset($this->accounts[$id]) ? new GenericUser(['id' => (int) $id]) : null;
-    }
-
-    public function maxLevel(Authenticatable $user): McpMaxLevel
-    {
-        return McpMaxLevel::of($this->accounts[(string) $user->getAuthIdentifier()]['cap'] ?? null);
-    }
-
-    public function permissions(Authenticatable $user): iterable
-    {
-        return $this->accounts[(string) $user->getAuthIdentifier()]['permissions'] ?? [];
-    }
-
-    public function context(Authenticatable $user, Principal $principal, string $requestId): mixed
-    {
-        return $this;
-    }
-
-    public function mcpUrl(): string
-    {
-        return $this->url;
-    }
-
-    public function budget(): Budget
-    {
-        return $this->budget;
-    }
-
-    public function audit(Authenticatable $user, CallAudit $entry): void
-    {
-        if ($this->auditFails) {
-            throw new RuntimeException('audit store down');
-        }
-        $this->audits[] = $entry;
-    }
-}
+use Xite\Xitekit\Tests\Support\McpTestApp as ServerTestApp;
 
 /** @param list<string> $permissions */
 function serverAccount(object $test, int $id, ?McpLevel $cap = McpLevel::Full, array $permissions = ['items.view', 'items.manage']): void

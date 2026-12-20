@@ -66,6 +66,8 @@ final class McpServer
 
     private readonly McpTokens $tokens;
 
+    private readonly McpDatabase $db;
+
     private readonly McpGuards $guards;
 
     /** @throws InvalidArgumentException when the MCP URL or the issuer is not an absolute `https` URL (`http` only on a loopback host) without query or fragment */
@@ -82,6 +84,9 @@ final class McpServer
         if (self::endpoint() !== $path) {
             throw new InvalidArgumentException('mcp: `xitekit.mcp.path` must be the path of the MCP URL');
         }
+        if (rtrim((string) Url::parse($issuer)?->getPath(), '/') !== self::oauthBase()) {
+            throw new InvalidArgumentException('mcp: `xitekit.mcp.oauth_path` must be the path of the issuer');
+        }
         self::checkCache();
         if (! preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $app->userType())) {
             throw new InvalidArgumentException('mcp: the user type is 1 to 64 letters, digits, `_` or `-`');
@@ -93,6 +98,7 @@ final class McpServer
         $metadata = Metadata::wellKnown($resource, 'oauth-protected-resource');
         $this->resourceMetadata = $metadata !== null && str_starts_with($metadata, 'https://') ? $metadata : null;
         $db ??= new McpDatabase;
+        $this->db = $db;
         $this->tokens = new McpTokens($db);
         $this->guards = new McpGuards($db);
     }
@@ -134,12 +140,91 @@ final class McpServer
         return '/'.trim($path, '/');
     }
 
-    /** Whether `$path` is the MCP endpoint: the only path that takes an MCP token. */
+    /**
+     * The path of the issuer, under which the OAuth endpoints live: `xitekit.mcp.oauth_path`,
+     * else the MCP path without its last `/mcp` segment (the default issuer), else the root
+     * (`''`).
+     */
+    public static function oauthBase(): string
+    {
+        $path = config('xitekit.mcp.oauth_path');
+        if ($path !== null && $path !== '') {
+            if (! is_string($path) || preg_match('~^/?[A-Za-z0-9._\~/-]*$~D', $path) !== 1) {
+                throw new InvalidArgumentException('mcp: `xitekit.mcp.oauth_path` must be a plain path');
+            }
+
+            return rtrim('/'.trim($path, '/'), '/');
+        }
+        $endpoint = self::endpoint() ?? '';
+
+        return str_ends_with($endpoint, '/mcp') ? substr($endpoint, 0, -4) : '';
+    }
+
+    /**
+     * Whether `$path` is an endpoint that takes MCP tokens: the MCP endpoint (a bearer token)
+     * and the token and revocation endpoints (refresh and revoked tokens in the body). Every
+     * other path refuses them ({@see RefuseMcpTokens}).
+     */
     public static function isEndpoint(string $path): bool
     {
         $endpoint = self::endpoint();
+        if ($endpoint === null) {
+            return false;
+        }
+        $path = '/'.trim($path, '/');
+        $base = self::oauthBase();
 
-        return $endpoint !== null && '/'.trim($path, '/') === $endpoint;
+        return $path === $endpoint || $path === $base.Metadata::TOKEN_PATH || $path === $base.Metadata::REVOKE_PATH;
+    }
+
+    /**
+     * Registers the authorization server's back channel outside any middleware group: the
+     * discovery documents (`GET`, CORS-open), `POST` token and `POST` revoke under
+     * {@see oauthBase()}. The authorize endpoint and the consent page go in the `web` group.
+     */
+    public static function oauthRoutes(): void
+    {
+        $endpoint = self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the OAuth routes');
+        $base = self::oauthBase();
+        Route::get('/.well-known/oauth-authorization-server'.$base, [self::class, 'authorizationServerMetadata']);
+        if ($base !== '') {
+            // Clients that append the well-known suffix to the issuer instead of inserting it.
+            Route::get($base.'/.well-known/oauth-authorization-server', [self::class, 'authorizationServerMetadata']);
+        }
+        Route::get('/.well-known/oauth-protected-resource'.$endpoint, [self::class, 'protectedResourceMetadata']);
+        Route::get('/.well-known/oauth-protected-resource', [self::class, 'protectedResourceMetadata']);
+        Route::post($base.Metadata::TOKEN_PATH, [self::class, 'oauthToken']);
+        Route::post($base.Metadata::REVOKE_PATH, [self::class, 'oauthRevoke']);
+    }
+
+    /** The authorization server's back channel. */
+    public function oauth(): McpOAuth
+    {
+        return new McpOAuth($this, $this->db);
+    }
+
+    /** Route action. */
+    public static function authorizationServerMetadata(): Response
+    {
+        return app(self::class)->oauth()->authorizationServerMetadata();
+    }
+
+    /** Route action. */
+    public static function protectedResourceMetadata(): Response
+    {
+        return app(self::class)->oauth()->protectedResourceMetadata();
+    }
+
+    /** Route action. */
+    public static function oauthToken(Request $request): Response
+    {
+        return app(self::class)->oauth()->token($request);
+    }
+
+    /** Route action. */
+    public static function oauthRevoke(Request $request): Response
+    {
+        return app(self::class)->oauth()->revoke($request);
     }
 
     /**
@@ -648,12 +733,8 @@ final class McpServer
     /** Counts a refused bearer token of `$ip` (IPv6 by its /64); the wait once the address is over {@see FAILED_AUTH_PER_MINUTE}. */
     private static function failedAuthentication(string $ip): ?int
     {
-        $packed = @inet_pton($ip);
-        $address = $packed !== false && strlen($packed) === 16 && ! str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")
-            ? bin2hex(substr($packed, 0, 8)).'::/64'
-            : ($packed !== false && strlen($packed) === 16 ? (string) inet_ntop(substr($packed, 12)) : $ip);
         try {
-            return self::attempt('xkmcp:auth-failed:'.hash('sha256', $address), self::FAILED_AUTH_PER_MINUTE);
+            return self::attempt('xkmcp:auth-failed:'.hash('sha256', self::addressKey($ip)), self::FAILED_AUTH_PER_MINUTE);
         } catch (Throwable) {
             Log::error('xitekit: MCP rate limiter failed');
 
@@ -781,6 +862,17 @@ final class McpServer
         $response->headers->set('Retry-After', (string) $retryAfter);
 
         return $response;
+    }
+
+    /** The throttle subject of `$ip`: an IPv6 address by its /64, a mapped IPv4 address as IPv4. */
+    public static function addressKey(string $ip): string
+    {
+        $packed = str_contains($ip, "\0") ? false : @inet_pton($ip);
+        if ($packed === false || strlen($packed) !== 16) {
+            return $ip;
+        }
+
+        return str_starts_with($packed, str_repeat("\0", 10)."\xff\xff") ? (string) inet_ntop(substr($packed, 12)) : bin2hex(substr($packed, 0, 8)).'::/64';
     }
 
     /** The route action of `GET` and `DELETE` on the endpoint. */

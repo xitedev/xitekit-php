@@ -57,6 +57,19 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   fetching it again; pre-registered clients (`xitekit:mcp:client:create`, `--confidential` prints
   the secret once; `xitekit:mcp:client:disable`) get ids `xkclient_…` and a secret stored as its
   SHA-256 only. No dynamic registration.
+- D243 (part d2): the authorization server's back channel. `McpServer::oauthRoutes()` registers
+  the RFC 8414 and RFC 9728 documents (CORS-open, cached an hour), `POST /oauth/token` and
+  `POST /oauth/revoke` under `xitekit.mcp.oauth_path` (default: the MCP path without `/mcp`,
+  checked against the issuer). `McpOAuth`: the `authorization_code` grant (the code spent on the
+  first try; a replay ends the grant; PKCE S256, exact redirect, our resource, the actor's cap
+  read live) and the `refresh_token` grant (rotation; the same pair again for the client's own
+  retry within 30 seconds, otherwise reuse or another client's use ends the grant; a refresh
+  narrows the scope, never widens it), RFC 7009 revocation of the calling client's grant only,
+  one answer for every client authentication failure, 30 refused requests a minute per address.
+  `McpGrants`: approval with a single-use 60-second code, at most 20 grants per actor, level
+  changes compared and set, revocation. New hooks `grantDays()`, `refreshDays()`, `notify()`
+  (`McpEvent`) and `oauthAudit()` (`OAuthAudit`). `RefuseMcpTokens` lets MCP tokens reach the
+  token and revocation endpoints.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

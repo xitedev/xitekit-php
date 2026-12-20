@@ -305,6 +305,25 @@ final readonly class McpTokens
         });
     }
 
+    /** Issues an access token ({@see McpGrants::ACCESS_SECONDS}) and a refresh token (until `$refreshExpiresAt`, never past the grant) of `$grant` at `$level`. */
+    public function issuePair(Grant $grant, McpLevel $level, int $refreshExpiresAt): IssuedPair
+    {
+        $access = TokenSecret::generate(TokenKind::Access);
+        $refresh = TokenSecret::generate(TokenKind::Refresh);
+        $now = self::clock();
+        $row = static fn (TokenSecret $secret, TokenKind $kind, int $expiresAt): array => [
+            'kind' => $kind->value, 'token_hash' => $secret->hash(), 'prefix' => $secret->shownPrefix(),
+            'owner_key' => $grant->owner->key(), 'user_type' => $grant->owner->userType, 'user_id' => $grant->owner->userId,
+            'grant_id' => $grant->id, 'resource' => $grant->resource, 'level' => $level->value, 'created_at' => $now, 'expires_at' => $expiresAt,
+        ];
+        $this->db->run(fn (): bool => $this->db->table(McpTables::TOKENS)->insert([
+            $row($access, TokenKind::Access, $now + McpGrants::ACCESS_SECONDS),
+            $row($refresh, TokenKind::Refresh, min($refreshExpiresAt, $grant->expiresAt)),
+        ]));
+
+        return new IssuedPair($access, $refresh);
+    }
+
     /** The owner's live personal token `$id`. */
     public function find(Owner $owner, int $id): ?StoredToken
     {
