@@ -13,9 +13,9 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * The connection of the MCP tables. A database error is rethrown without its SQL and bindings,
- * so token digests, names and idempotency keys never reach a log; a unique-key race is rethrown
- * as it is, for the caller to settle.
+ * The connection of the MCP tables. A database error is rethrown without its SQL, bindings and
+ * driver message, so token digests, names and idempotency keys never reach a log; a unique-key
+ * race is rethrown as {@see McpRace}, for the caller to settle.
  */
 final readonly class McpDatabase
 {
@@ -41,8 +41,8 @@ final readonly class McpDatabase
     {
         try {
             return $query();
-        } catch (UniqueConstraintViolationException $race) {
-            throw $race;
+        } catch (UniqueConstraintViolationException) {
+            throw new McpRace('an MCP store key is already taken');
         } catch (QueryException $error) {
             throw new RuntimeException('the MCP store failed (SQLSTATE '.(string) $error->getCode().')');
         }

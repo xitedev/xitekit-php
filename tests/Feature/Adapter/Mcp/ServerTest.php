@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Xite\Xitekit\Core\Auth\McpLevel;
@@ -14,6 +15,8 @@ use Xite\Xitekit\Core\Mcp\Args;
 use Xite\Xitekit\Core\Mcp\Mode;
 use Xite\Xitekit\Core\Mcp\Principal;
 use Xite\Xitekit\Core\Mcp\Registry;
+use Xite\Xitekit\Core\Mcp\TokenKind;
+use Xite\Xitekit\Core\Mcp\TokenSecret;
 use Xite\Xitekit\Core\Mcp\Tool;
 use Xite\Xitekit\Laravel\Mcp\Budget;
 use Xite\Xitekit\Laravel\Mcp\CallAudit;
@@ -40,6 +43,10 @@ final class ServerTestApp extends McpAppDefaults
 
     public string $url = 'https://app.example.com/mcp';
 
+    public bool $boom = false;
+
+    public bool $auditFails = false;
+
     /** @var list<string> */
     public array $records = [];
 
@@ -52,7 +59,7 @@ final class ServerTestApp extends McpAppDefaults
     {
         return Registry::of(
             Tool::whoami('whoami', 'Who you are.', static fn (ServerTestApp $app): array => ['type' => $app->type]),
-            Tool::read('items_list', 'items.view', 'Lists items.', Args::make()->string('q', 'Search.'), static fn (ServerTestApp $app): array => ['items' => $app->records]),
+            Tool::read('items_list', 'items.view', 'Lists items.', Args::make()->string('q', 'Search.'), static fn (ServerTestApp $app): array => $app->boom ? throw new RuntimeException('boom') : ['items' => $app->records]),
             Tool::write('items_add', 'items.manage', 'Adds an item.', Args::make()->string('name', required: true)->string('note', 'A note.'), static function (ServerTestApp $app, array $args, Mode $mode): array {
                 if ($mode === Mode::Apply) {
                     $app->records[] = $args['name'];
@@ -106,6 +113,9 @@ final class ServerTestApp extends McpAppDefaults
 
     public function audit(Authenticatable $user, CallAudit $entry): void
     {
+        if ($this->auditFails) {
+            throw new RuntimeException('audit store down');
+        }
         $this->audits[] = $entry;
     }
 }
@@ -147,6 +157,30 @@ function serverRpc(object $test, ?string $token, string $method, ?array $params 
     return $test->call('POST', '/mcp', [], [], [], $server, json_encode($message, JSON_THROW_ON_ERROR));
 }
 
+/** An access (or refresh) token of an OAuth grant of admin `$id`; returns the secret. */
+function serverAccess(int $id, array $grant = [], array $token = [], TokenKind $kind = TokenKind::Access): string
+{
+    $now = McpTokens::clock();
+    $owner = Owner::fromParts('admin', (string) $id);
+    assert($owner instanceof Owner);
+    $clientId = DB::table(McpTables::CLIENTS)->insertGetId([
+        'client_key' => hash('sha256', 'c'.random_int(1, PHP_INT_MAX)), 'client_id' => 'https://agent.example.com/c.json', 'kind' => 'cimd',
+        'name' => 'Agent', 'redirect_uris' => '[]', 'auth_method' => 'none', 'created_at' => $now,
+    ]);
+    $grantId = DB::table(McpTables::GRANTS)->insertGetId([
+        'owner_key' => $owner->key(), 'user_type' => 'admin', 'user_id' => (string) $id, 'client_ref' => $clientId, 'level' => 'read',
+        'resource' => 'https://app.example.com/mcp', 'created_at' => $now, 'activated_at' => $now, 'expires_at' => $now + 86400, ...$grant,
+    ]);
+    $secret = TokenSecret::generate($kind);
+    DB::table(McpTables::TOKENS)->insert([
+        'kind' => $kind->value, 'token_hash' => $secret->hash(), 'prefix' => $secret->shownPrefix(), 'owner_key' => $owner->key(),
+        'user_type' => 'admin', 'user_id' => (string) $id, 'grant_id' => $grantId, 'resource' => 'https://app.example.com/mcp',
+        'level' => 'read', 'created_at' => $now, 'expires_at' => $now + 3600, ...$token,
+    ]);
+
+    return $secret->expose();
+}
+
 /** @return list<string> */
 function serverTools(object $test, string $token): array
 {
@@ -160,10 +194,11 @@ function serverCall(object $test, string $token, string $tool, array $args = [])
 
 beforeEach(function (): void {
     AdapterApp::install();
+    config(['xitekit.mcp.path' => '/mcp']);
     (require __DIR__.'/../../../../database/migrations/0000_00_00_000003_create_xitekit_mcp_tables.php')->up();
     $this->app_ = new ServerTestApp;
     $this->app->instance(McpServer::class, new McpServer($this->app_));
-    McpServer::routes('/mcp');
+    McpServer::routes();
     Route::get('/api/me', static fn (): array => ['ok' => true]);
 });
 
@@ -327,6 +362,79 @@ it('lets no other route take an MCP token', function (): void {
     $this->get('/api/me?token=xkmcp_pat_x')->assertUnauthorized();
     $this->get('/api/me?token=%78kmcp_pat_x')->assertUnauthorized();
     $this->get('/api/me', ['Authorization' => 'Bearer other-token'])->assertOk();
+    // Any scheme, case or place a token guard reads.
+    $this->get('/api/me', ['Authorization' => 'Token XKMCP_pat_x'])->assertUnauthorized();
+    $this->get('/api/me', ['Authorization' => 'Basic '.base64_encode('user:xkmcp_pat_x')])->assertUnauthorized();
+    $this->get('/api/me', ['Authorization' => 'Basic '.base64_encode('xkmcp_pat_x:')])->assertUnauthorized();
+    $this->call('GET', '/api/me', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer other-token, Bearer xkmcp_pat_x'])->assertUnauthorized();
+    $this->post('/api/me', ['api_token' => 'xkmcp_pat_x'])->assertUnauthorized();
+    $this->postJson('/api/me', ['access_token' => 'xkmcp_pat_x'])->assertUnauthorized();
+    $this->get('/api/me?q=%2578kmcp')->assertOk();
+    // Off: with no MCP path every route refuses them, the endpoint's path too.
+    config(['xitekit.mcp.path' => null]);
+    expect(McpServer::isEndpoint('/mcp'))->toBeFalse();
+    $this->post('/mcp', [], ['Authorization' => "Bearer {$token}"])->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
+});
+
+it('takes a live access token of the MCP URL only', function (): void {
+    serverAccount($this, 1);
+    serverRpc($this, serverAccess(1), 'ping')->assertOk();
+    serverRpc($this, serverAccess(1, token: ['resource' => 'https://other.example.com/mcp']), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, token: ['resource' => 'https://APP.example.com/mcp']), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, token: ['expires_at' => McpTokens::clock()]), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, token: ['revoked_at' => McpTokens::clock()]), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, grant: ['revoked_at' => McpTokens::clock()]), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, grant: ['activated_at' => null]), 'ping')->assertUnauthorized();
+    serverRpc($this, serverAccess(1, kind: TokenKind::Refresh), 'ping')->assertUnauthorized();
+});
+
+it('never runs a tools/call sent as a notification', function (): void {
+    serverAccount($this, 1);
+    $token = serverToken(1, McpLevel::Write);
+    serverRpc($this, $token, 'tools/call', ['name' => 'items_add', 'arguments' => ['name' => 'a', 'idempotency_key' => 'key-aaaaaaaaaaaaaaaa']], notification: true)
+        ->assertStatus(202);
+    expect($this->app_->records)->toBe([])->and($this->app_->audits)->toBe([]);
+});
+
+it('frees the call slot after a tool throws and reports the cause', function (): void {
+    Exceptions::fake();
+    serverAccount($this, 1);
+    $this->app_->budget = new Budget(concurrency: 1);
+    $this->app_->boom = true;
+    $token = serverToken(1, McpLevel::Read);
+    foreach (range(1, 2) as $ignored) {
+        serverCall($this, $token, 'items_list')->assertOk()->assertJsonPath('result.structuredContent.error.code', 'internal')
+            ->assertJsonMissingPath('result.structuredContent.error.message_detail');
+    }
+    Exceptions::assertReported(static fn (RuntimeException $error): bool => $error->getMessage() === 'boom');
+    $this->app_->boom = false;
+    serverCall($this, $token, 'items_list')->assertOk()->assertJsonPath('result.structuredContent.items', []);
+});
+
+it('answers internal when the audit hook fails', function (): void {
+    serverAccount($this, 1);
+    $this->app_->auditFails = true;
+    serverCall($this, serverToken(1, McpLevel::Read), 'items_list')->assertOk()
+        ->assertJsonPath('result.structuredContent.error.code', 'internal')->assertDontSee('audit store down');
+});
+
+it('charges step-up refusals to the read budget', function (): void {
+    serverAccount($this, 1);
+    $this->app_->budget = new Budget(reads: 1);
+    $token = serverToken(1, McpLevel::Read);
+    $add = ['name' => 'a', 'idempotency_key' => 'key-aaaaaaaaaaaaaaaa'];
+    serverCall($this, $token, 'items_add', $add)->assertForbidden();
+    serverCall($this, $token, 'items_add', $add)->assertStatus(429)->assertHeader('Retry-After');
+});
+
+it('matches allowed origins by scheme, host and port', function (): void {
+    serverAccount($this, 1);
+    $token = serverToken(1, McpLevel::Read);
+    $this->app->instance(McpServer::class, new McpServer($this->app_)->allowedOrigins('HTTPS://Console.Example.com:443/'));
+    serverRpc($this, $token, 'ping', headers: ['Origin' => 'https://console.example.com'])->assertOk();
+    serverRpc($this, $token, 'ping', headers: ['Origin' => 'http://console.example.com'])->assertForbidden();
+    serverRpc($this, $token, 'ping', headers: ['Origin' => 'https://console.example.com.evil.com'])->assertForbidden();
+    expect(fn () => new McpServer($this->app_)->allowedOrigins('https://console.example.com/path'))->toThrow(InvalidArgumentException::class);
 });
 
 it('refuses a misconfigured MCP URL at construction', function (): void {
@@ -336,4 +444,19 @@ it('refuses a misconfigured MCP URL at construction', function (): void {
     }
     $this->app_->url = 'http://127.0.0.1:8000/mcp';
     expect(new McpServer($this->app_)->allowHttp())->toBeTrue();
+    $this->app_->url = 'http://127.0.0.1:8000/mcp/../x';
+    expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class);
+    // The configured path must be the URL's.
+    $this->app_->url = 'https://app.example.com/agents/mcp';
+    expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class, 'xitekit.mcp.path');
+    $this->app_->url = 'https://app.example.com/'.str_repeat('m', 260);
+    expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class);
+});
+
+it('refuses a cache store that forgets outside tests', function (): void {
+    $this->app['env'] = 'production';
+    config(['cache.default' => 'array']);
+    expect(fn () => new McpServer($this->app_))->toThrow(InvalidArgumentException::class, 'cache store');
+    config(['cache.default' => 'file']);
+    expect(new McpServer($this->app_))->toBeInstanceOf(McpServer::class);
 });

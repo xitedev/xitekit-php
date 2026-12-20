@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
@@ -50,7 +49,7 @@ final readonly class McpGuards implements Guards
                 ]));
 
                 return Reserved::fresh();
-            } catch (UniqueConstraintViolationException) {
+            } catch (McpRace) {
             }
             $row = $this->db->run(fn (): ?object => $this->db->table(McpTables::IDEMPOTENCY)
                 ->where('principal_key', $principalKey)->where('key_hash', $keyHash)->first());

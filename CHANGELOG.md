@@ -45,7 +45,11 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   the protected resource metadata, `403 insufficient_scope` step-up, request, call and
   concurrency budgets, throttled refused tokens per address, and the redacted call audit
   (`McpApp`, `McpAppDefaults`). `RefuseMcpTokens` (global, installed by
-  `XitekitServiceProvider::middleware()`) answers `401` when an MCP token reaches any other route.
+  `XitekitServiceProvider::middleware()`) answers `401` when an MCP token reaches any other route
+  (any Authorization scheme, the query, or a top-level `api_token`/`access_token`/`token`
+  input). The endpoint is `xitekit.mcp.path` (default `null`: MCP off, every MCP token refused);
+  `McpServer::routes()` registers it and the server refuses an MCP URL with another path, and
+  an `array` or `null` cache store outside tests.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

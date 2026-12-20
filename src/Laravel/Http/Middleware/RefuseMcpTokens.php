@@ -13,8 +13,9 @@ use Xite\Xitekit\Laravel\Mcp\McpServer;
 
 /**
  * An MCP token is accepted by the MCP endpoint only, never by another guard (D243 item 2): a
- * request elsewhere that presents one, as a bearer token or in the query, answers a bare `401`
- * before routing, so no API guard, session or handler sees it. Global middleware.
+ * request elsewhere that presents one, in any Authorization scheme (bearer, token, basic user
+ * or password), in the query or in a top-level token input, answers a bare `401` before
+ * routing, so no API guard, session or handler sees it. Global middleware.
  */
 final class RefuseMcpTokens
 {
@@ -32,15 +33,40 @@ final class RefuseMcpTokens
         return $response;
     }
 
+    /** Inputs that token guards read (Laravel's `token` guard, Sanctum-style clients). */
+    private const array TOKEN_INPUTS = ['api_token', 'access_token', 'token'];
+
     private static function presents(Request $request): bool
     {
         foreach ($request->headers->all('authorization') as $value) {
-            if (is_string($value) && preg_match('/^\s*bearer\s+xkmcp_/i', $value) === 1) {
+            if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
+                return true;
+            }
+        }
+        foreach ([$request->getUser(), $request->getPassword()] as $value) {
+            if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
                 return true;
             }
         }
         $query = $request->server->get('QUERY_STRING');
+        if (is_string($query) && stripos(rawurldecode($query), 'xkmcp_') !== false) {
+            return true;
+        }
+        foreach (self::TOKEN_INPUTS as $name) {
+            $value = $request->request->get($name);
+            if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
+                return true;
+            }
+        }
+        if ($request->isJson()) {
+            foreach (self::TOKEN_INPUTS as $name) {
+                $value = $request->json($name);
+                if (is_string($value) && stripos($value, 'xkmcp_') !== false) {
+                    return true;
+                }
+            }
+        }
 
-        return is_string($query) && stripos(rawurldecode($query), 'xkmcp_') !== false;
+        return false;
     }
 }

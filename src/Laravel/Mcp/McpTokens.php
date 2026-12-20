@@ -227,13 +227,18 @@ final readonly class McpTokens
             $row = $this->db->run(fn (): ?object => $this->db->table(McpTables::TOKENS.' as t')
                 ->join(McpTables::GRANTS.' as g', 'g.id', '=', 't.grant_id')
                 ->join(McpTables::CLIENTS.' as c', 'c.id', '=', 'g.client_ref')
-                ->select(array_map(static fn (string $column): string => "t.{$column}", self::COLUMNS))->addSelect('g.level as grant_level')
+                ->select(array_map(static fn (string $column): string => "t.{$column}", self::COLUMNS))->addSelect('g.level as grant_level', 't.resource as token_resource')
                 ->where('t.token_hash', TokenSecret::hashOf($presented))->where('t.kind', $kind->value)
                 ->whereNull('t.revoked_at')->where('t.expires_at', '>', $now)->where('t.resource', $resource)
                 ->whereNull('g.revoked_at')->whereNotNull('g.activated_at')->where('g.expires_at', '>', $now)
                 ->whereColumn('g.owner_key', 't.owner_key')->whereNull('c.disabled_at')->first());
 
-            return $row === null || ! is_string($row->grant_level ?? null) ? null : StoredToken::fromRow($row, $row->grant_level);
+            // Compared again byte for byte: a case-insensitive collation must not widen the audience.
+            if ($row === null || ! is_string($row->grant_level ?? null) || ! is_string($row->token_resource ?? null) || ! hash_equals($row->token_resource, $resource)) {
+                return null;
+            }
+
+            return StoredToken::fromRow($row, $row->grant_level);
         }
 
         return null;
@@ -282,6 +287,13 @@ final readonly class McpTokens
                 + $this->db->table(McpTables::GRANTS)->where('expires_at', '<=', $monthAgo)->delete()
                 + $this->db->table(McpTables::GRANTS)->where('revoked_at', '<=', $monthAgo)->delete()
                 + $this->db->table(McpTables::REQUESTS)->where('expires_at', '<=', $dayAgo)->delete();
+            // Tokens and codes of grants pruned now or earlier go with them.
+            $deleted += $this->db->table(McpTables::TOKENS.' as t')->whereNotNull('t.grant_id')
+                ->whereNotExists(fn (Builder $query) => $query->selectRaw('1')->from(McpTables::GRANTS.' as g')->whereColumn('g.id', 't.grant_id'))
+                ->delete()
+                + $this->db->table(McpTables::CODES.' as k')
+                    ->whereNotExists(fn (Builder $query) => $query->selectRaw('1')->from(McpTables::GRANTS.' as g')->whereColumn('g.id', 'k.grant_id'))
+                    ->delete();
             // Clients from metadata documents that never got a grant: any signed-in actor can
             // make one by opening an authorization link, so they do not pile up.
             $deleted += $this->db->table(McpTables::CLIENTS.' as c')->where('c.kind', 'cimd')->where('c.created_at', '<=', $dayAgo)

@@ -15,8 +15,10 @@ use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
@@ -38,6 +40,7 @@ use Xite\Xitekit\Laravel\Http\Middleware\RunChannels;
 use Xite\Xitekit\Laravel\Http\Middleware\SecurityHeaders;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 use Xite\Xitekit\Laravel\Mcp\Console\PruneCommand;
+use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\Social\SocialAuth;
 
 final class XitekitServiceProvider extends ServiceProvider
@@ -97,6 +100,9 @@ final class XitekitServiceProvider extends ServiceProvider
         SessionBeforeCsrf::guests(Protocol::prefix());
         SessionBeforeCsrf::guards();
         IdleTimeout::settings();
+        // The MCP endpoint reads its raw JSON body: nothing upstream rewrites its inputs.
+        TrimStrings::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
+        ConvertEmptyStringsToNull::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
         $this->app->make(SecurityHeadersPolicy::class);
         $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
             $handler = is_object($handler) ? self::foundationHandler($handler) : null;

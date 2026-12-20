@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\Mcp;
 
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\NullStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -44,15 +46,11 @@ final class McpServer
     /** The audited arguments of one call, serialized; larger ones are reduced value by value. */
     public const int AUDIT_ARGS_BYTES = 16384;
 
-    /** Guard arguments, always kept whole in the audit. */
-    private const array GUARD_ARGUMENTS = ['dry_run', 'idempotency_key', 'confirm', 'reason', 'confirm_token'];
+    /** How long a call slot is held at most, if the process ends without freeing it. */
+    private const int SLOT_SECONDS = 300;
 
-    /**
-     * The endpoint paths {@see routes()} registered: the only paths that take an MCP token.
-     *
-     * @var array<string, true>
-     */
-    private static array $paths = [];
+    /** Guard arguments, always kept whole in the audit (reduced when not a short scalar). */
+    private const array GUARD_ARGUMENTS = ['dry_run', 'idempotency_key', 'confirm', 'reason', 'confirm_token'];
 
     private readonly string $resource;
 
@@ -73,12 +71,17 @@ final class McpServer
     public function __construct(private readonly McpApp $app, ?McpDatabase $db = null)
     {
         $url = $app->mcpUrl();
-        $loopback = preg_match('~^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)~', $url) === 1;
+        $loopback = preg_match('~^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)~D', $url) === 1;
         $resource = Uri::canonicalResource($url, $loopback);
         $issuer = Uri::canonicalResource($app->issuer(), $loopback);
-        if ($resource === null || $issuer === null) {
-            throw new InvalidArgumentException('mcp: the MCP URL and the issuer must be absolute https URLs without query or fragment');
+        if ($resource === null || $issuer === null || strlen($resource) > 255) {
+            throw new InvalidArgumentException('mcp: the MCP URL and the issuer must be absolute https URLs without query or fragment, the URL at most 255 bytes');
         }
+        $path = '/'.trim((string) Url::parse($resource)?->getPath(), '/');
+        if (self::endpoint() !== $path) {
+            throw new InvalidArgumentException('mcp: `xitekit.mcp.path` must be the path of the MCP URL');
+        }
+        self::checkCache();
         if (! preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $app->userType())) {
             throw new InvalidArgumentException('mcp: the user type is 1 to 64 letters, digits, `_` or `-`');
         }
@@ -94,28 +97,55 @@ final class McpServer
     }
 
     /**
-     * Registers `POST` on the MCP URL's path, and `GET` and `DELETE` answering `405`, outside
-     * any middleware group, served by the container's `McpServer` (bind it as a singleton in
-     * a service provider). Call it from a routes file loaded without the `web` group.
+     * Registers `POST` on `xitekit.mcp.path`, and `GET` and `DELETE` answering `405`, outside
+     * any middleware group, served by the container's `McpServer` (bind it as a singleton in a
+     * service provider). Call it from a routes file loaded without the `web` group.
      */
-    public static function routes(string $path): void
+    public static function routes(): void
     {
-        $path = '/'.trim($path, '/');
-        self::$paths[$path] = true;
-        Route::post($path, static fn (Request $request): Response => app(self::class)->handle($request));
-        Route::match(['GET', 'DELETE'], $path, static fn (): Response => self::methodNotAllowed());
+        $path = self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the MCP routes');
+        Route::post($path, [self::class, 'serve']);
+        Route::match(['GET', 'DELETE'], $path, [self::class, 'methodNotAllowed']);
     }
 
-    /** Whether `$path` is an MCP endpoint path registered by {@see routes()}. */
+    /** The route action of `POST` on the endpoint (cacheable). */
+    public static function serve(Request $request): Response
+    {
+        return app(self::class)->handle($request);
+    }
+
+    /** The endpoint path from `xitekit.mcp.path`; null while MCP is off. */
+    public static function endpoint(): ?string
+    {
+        $path = config('xitekit.mcp.path');
+
+        return is_string($path) && $path !== '' ? '/'.trim($path, '/') : null;
+    }
+
+    /** Whether `$path` is the MCP endpoint: the only path that takes an MCP token. */
     public static function isEndpoint(string $path): bool
     {
-        return isset(self::$paths['/'.trim($path, '/')]);
+        $endpoint = self::endpoint();
+
+        return $endpoint !== null && '/'.trim($path, '/') === $endpoint;
+    }
+
+    /**
+     * Budgets, failed-token throttles and spent confirm nonces live in the cache: a store that
+     * forgets between requests (`array`) or never keeps (`null`) would void them all.
+     */
+    private static function checkCache(): void
+    {
+        $store = Cache::getStore();
+        if (($store instanceof ArrayStore || $store instanceof NullStore) && ! app()->environment('testing')) {
+            throw new InvalidArgumentException('mcp: the cache store must be shared and durable (Redis, database, file), not array or null');
+        }
     }
 
     /** Accepts browser requests whose `Origin` is one of `$origins` (`scheme://host[:port]`); any other `Origin` answers `403` (DNS rebinding). Agents send none. */
     public function allowedOrigins(string ...$origins): self
     {
-        $this->origins = array_values(array_filter(array_map(static fn (string $origin): string => strtolower(trim($origin)), $origins), static fn (string $origin): bool => $origin !== ''));
+        $this->origins = array_values(array_map(self::originOf(...), $origins));
 
         return $this;
     }
@@ -408,8 +438,15 @@ final class McpServer
             } catch (Throwable $error) {
                 $failure = ToolError::internal($error);
             } finally {
-                Cache::decrement($slot);
+                try {
+                    Cache::forget($slot);
+                } catch (Throwable) {
+                    Log::error('xitekit: an MCP call slot was not freed');
+                }
             }
+        }
+        if ($failure?->kind === ToolErrorCode::Internal) {
+            report($failure->getPrevious() ?? $failure);
         }
         try {
             $this->app->audit($session->user, $this->entry($session, $audited, $args, $started, self::outcome($failure?->kind), $failure?->kind, $replayed, false));
@@ -457,19 +494,22 @@ final class McpServer
         }
     }
 
-    /** One running call of the principal, as a cache counter (shared by every process); null over the concurrency budget. */
+    /**
+     * One running call of the principal: a leased slot in the shared cache, one key per slot,
+     * taken atomically and freed after the call (or by its lease, after a crash); null when
+     * every slot of the concurrency budget is taken.
+     */
     private function slot(McpSession $session): ?string
     {
-        $key = 'xkmcp:running:'.hash('sha256', $session->principal->key());
-        Cache::add($key, 0, 300);
-        $running = Cache::increment($key);
-        if (! is_int($running) || $running > $this->app->budget()->concurrency) {
-            Cache::decrement($key);
-
-            return null;
+        $principal = hash('sha256', $session->principal->key());
+        for ($at = 0; $at < $this->app->budget()->concurrency; $at++) {
+            $key = "xkmcp:running:{$principal}:{$at}";
+            if (Cache::add($key, true, self::SLOT_SECONDS)) {
+                return $key;
+            }
         }
 
-        return $key;
+        return null;
     }
 
     /** Whether this is the principal's first throttled call this minute: a flood writes one audit entry a minute, never one per call. */
@@ -501,7 +541,7 @@ final class McpServer
     }
 
     /**
-     * Redacted arguments within {@see AUDIT_ARGS_BYTES}: guard arguments stay whole; any other
+     * Redacted arguments within {@see AUDIT_ARGS_BYTES}: guard arguments stay whole when short scalars; any other
      * top-level value over 1 KiB becomes its size and the digest of its redacted form; past 64
      * keys the rest is counted. Padding cannot hide the guard arguments or the keys.
      */
@@ -519,7 +559,8 @@ final class McpServer
         foreach ($all as $key => $value) {
             $key = (string) $key;
             if (in_array($key, self::GUARD_ARGUMENTS, true)) {
-                $kept[$key] = $value;
+                $bytes = strlen(self::json($value));
+                $kept[$key] = is_scalar($value) && $bytes <= 1024 ? $value : (object) ['bytes' => $bytes, 'sha256' => Redact::canonicalSha256($value)];
 
                 continue;
             }
@@ -605,9 +646,24 @@ final class McpServer
         if ($url === null || ! in_array($url->getScheme(), ['http', 'https'], true)) {
             return false;
         }
-        $normalized = $url->getScheme().'://'.$url->getAsciiHost().($url->getPort() === null ? '' : ':'.$url->getPort());
 
-        return in_array($normalized, $this->origins, true);
+        return in_array($url->getScheme().'://'.$url->getAsciiHost().($url->getPort() === null ? '' : ':'.$url->getPort()), $this->origins, true);
+    }
+
+    /** An allowlist entry as `scheme://host[:port]` (default port dropped), or `null`. */
+    private static function originOf(string $origin): string
+    {
+        $origin = trim($origin);
+        if ($origin === 'null') {
+            return 'null';
+        }
+        $url = Url::parse($origin);
+        if ($url === null || ! in_array($url->getScheme(), ['http', 'https'], true) || ! in_array($url->getPath(), ['', '/'], true)
+            || $url->getQuery() !== null || $url->getFragment() !== null || ($url->getUsername() ?? '') !== '') {
+            throw new InvalidArgumentException('mcp: an allowed origin is `scheme://host[:port]`');
+        }
+
+        return $url->getScheme().'://'.$url->getAsciiHost().($url->getPort() === null ? '' : ':'.$url->getPort());
     }
 
     /** The bearer secret of the `Authorization` header (one header, scheme any case). */
@@ -630,9 +686,9 @@ final class McpServer
     private static function inQuery(Request $request): bool
     {
         $query = $request->server->get('QUERY_STRING');
-        $query = is_string($query) ? $query : '';
+        $query = is_string($query) ? rawurldecode($query) : '';
 
-        return stripos($query, 'access_token') !== false || stripos(rawurldecode($query), 'xkmcp_') !== false;
+        return stripos($query, 'access_token') !== false || stripos($query, 'xkmcp_') !== false;
     }
 
     private static function accepts(Request $request): bool
@@ -699,7 +755,8 @@ final class McpServer
         return $response;
     }
 
-    private static function methodNotAllowed(): Response
+    /** The route action of `GET` and `DELETE` on the endpoint. */
+    public static function methodNotAllowed(): Response
     {
         $response = self::plain(405, 'method_not_allowed', 'Use POST.');
         $response->headers->set('Allow', 'POST');

@@ -223,6 +223,16 @@ it('expires tokens and prunes what no request can reach', function (): void {
     $this->artisan('xitekit:mcp:prune')->expectsOutputToContain('0 MCP rows pruned.')->assertSuccessful();
 });
 
+it('prunes the tokens of a pruned grant with it', function (): void {
+    $secret = mcpAccess(mcpOwner(), McpLevel::Read, McpLevel::Read, token: ['expires_at' => McpTokens::clock() + 90 * 86400]);
+    expect($this->tokens->authenticate($secret, MCP_RESOURCE))->not->toBeNull();
+    $this->travel(31)->days();
+    // The grant ended a month ago; its long-lived token goes with it, not 30 days after its own end.
+    expect($this->tokens->prune())->toBeGreaterThanOrEqual(2)
+        ->and(DB::table(McpTables::GRANTS)->count())->toBe(0)
+        ->and(DB::table(McpTables::TOKENS)->count())->toBe(0);
+});
+
 it('records a use at most once a minute', function (): void {
     $issued = mcpIssue($this->tokens, mcpOwner());
     $this->tokens->touch($issued->token, '203.0.113.9', "Agent\xFF".str_repeat('x', 300));
