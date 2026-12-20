@@ -433,7 +433,7 @@ final readonly class CaseTables
             $order = array_map(fn (OrderKey $orderKey): array => [$orderKey, ($column = $this->column($orderKey->key)) === null ? $orderKey->key : self::source($column)], $query->order($table, $key));
             usort($listed, static function (array $a, array $b) use ($order): int {
                 foreach ($order as [$orderKey, $source]) {
-                    $ordering = $orderKey->compare($a[$source] ?? null, $b[$source] ?? null, self::compare(...));
+                    $ordering = $orderKey->compare($a[$source] ?? null, $b[$source] ?? null, static fn (int|string $x, int|string $y): int => self::compare($x, $y));
                     if ($ordering !== 0) {
                         return $ordering;
                     }
@@ -643,7 +643,7 @@ final readonly class CaseTables
         return str_contains(mb_strtolower($value), mb_strtolower($term));
     }
 
-    private static function compare(mixed $a, mixed $b): int
+    private static function compare(int|string|null $a, int|string|null $b): int
     {
         if ($a === null || $b === null) {
             return ($a === null ? 0 : 1) - ($b === null ? 0 : 1);

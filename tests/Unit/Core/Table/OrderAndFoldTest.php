@@ -54,6 +54,13 @@ it('ends the order with the key unless the sort already does', function (): void
     expect($query->order($table, 'key'))->toEqual([new OrderKey('value', false, true), new OrderKey('key', true)]);
 });
 
+it('finds sortNullsFirst on a stack child and under a named sort key', function (): void {
+    $table = Table::make('t')
+        ->column(Column::text('id'), Column::stack('who', Column::text('name')->sortable('k')->sortNullsFirst()))
+        ->sort('k', 'k');
+    expect(TableQuery::parse($table, 'sort=-k')->order($table, 'id'))->toEqual([new OrderKey('k', true, true), new OrderKey('id')]);
+});
+
 it('writes NULLS last for each database', function (): void {
     expect((new OrderKey('x'))->sql('"x"', SqlDialect::Postgres))->toBe('"x" ASC NULLS LAST')
         ->and((new OrderKey('x', true, true))->sql('"x"', SqlDialect::Postgres))->toBe('"x" DESC NULLS FIRST')
@@ -87,7 +94,8 @@ it('keeps Cyrillic short letters and letters without a decomposition', function 
     expect(Text::foldAccents('Café Łódź Ö'))->toBe('Cafe Łodz O')
         ->and(Text::foldAccents('Гайка Їжак Ёлка Ўзбек й'))->toBe('Гайка Їжак Ёлка Ўзбек й')
         ->and(Text::foldAccents('ø ß æ đ'))->toBe('ø ß æ đ')
-        ->and(Text::foldAccents("\xff"))->toBe("\xff");
+        ->and(Text::foldAccents("\xff"))->toBe("\xff")
+        ->and(Text::foldAccents("\u{0301}e\u{0301}"))->toBe("\u{0301}e");
 });
 
 it('sends foldAccents only when declared', function (): void {

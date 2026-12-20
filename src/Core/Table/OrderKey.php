@@ -43,7 +43,7 @@ final readonly class OrderKey
 
             return ($a === null) === $this->nullsFirst ? -1 : 1;
         }
-        $order = $compare === null ? $a <=> $b : $compare($a, $b);
+        $order = ($compare === null ? $a <=> $b : $compare($a, $b)) <=> 0;
 
         return $this->descending ? -$order : $order;
     }

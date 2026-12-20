@@ -19,8 +19,8 @@ coding agents: [`AGENTS.md`](AGENTS.md).
 
 The package **runs the cases** of the spec it pins (`docs/case-dsl.md` of the spec, "Runner
 profile"): the cases under `fixtures/access/` with every actor they list, on SQLite,
-PostgreSQL and MySQL, never skipped (`tests/Feature/Cases`, `docs/ci.md` "Database matrix");
-`table-export` and `table-views` of spec 1.7.0 land with XIT-560.
+PostgreSQL and MySQL, never skipped (`tests/Feature/Cases`, `docs/ci.md` "Database matrix"),
+except `table-export` and `table-views` of spec 1.7.0 until XIT-560 parts b and c.
 Agents: [`docs/agents/`](docs/agents/), with a contract map from every spec decision to code
 and tests.
 
