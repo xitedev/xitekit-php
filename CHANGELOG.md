@@ -6,6 +6,14 @@ README.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+Conforms to xitekit-spec 1.7.0 (pinned at `9018021`), as 1.1.0 does, and adds its MCP server with
+OAuth 2.1 (D241–D243), ported from xitekit-rs `xitekit-mcp`. Nothing changes for 1.1.0 code:
+MCP stays off until `xitekit.mcp.path` is set, and the `auth.consent` and `profile.mcp` presets,
+refused before, now build. To turn MCP on, publish and run the new migration (the
+`xitekit-migrations` tag adds the `xk_mcp_*` tables) and follow `docs/guide/mcp.md`.
+
 - D241, D242 (XIT-562 part a): `AuthForms::consent()` and `AuthForms::profileMcp()` build the
   `auth.consent` and `profile.mcp` pages from `ConsentState` and `McpState` (`McpClient`,
   `McpToken`, `McpConnection`, `LevelDays`, `McpLimits`); `ConsentResponse` and `McpResponse`
@@ -18,7 +26,6 @@ README.
   sealed single-use confirm tokens bound to the principal, the arguments and the preview), the
   registry's decision (run, step up, or unknown for unpermitted, above-cap and unknown tools;
   account-security tools only by name and two-step) and audit redaction (`Redact`).
-
 - D243 (part b): `Core\Mcp\OAuth`, the framework-free OAuth 2.1 checks ported from xitekit-rs
   `xitekit-mcp::oauth`: strict form parameters (`Params`), PKCE S256 (`Pkce`), canonical resources
   and the redirect URI profile (`Uri`, `Redirect`, `Ip`), Client ID Metadata Documents

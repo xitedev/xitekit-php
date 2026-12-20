@@ -3,8 +3,8 @@
 Laravel backend for xitekit: server-driven tables, forms, dashboards and detail pages over
 Inertia, the PHP sibling of [xitekit-rs](https://github.com/xitedev/xitekit-rs).
 
-Status: **1.1.0**, ready to tag: Packagist `xitedev/xitekit` publishes it once the owner
-pushes the tag `v1.1.0` ([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
+Status: **1.2.0**, ready to tag: Packagist `xitedev/xitekit` publishes it once the owner
+pushes the tag `v1.2.0` ([`docs/release.md`](docs/release.md)). The task history is in [`docs/backlog.md`](docs/backlog.md). Security
 reports: [`SECURITY.md`](SECURITY.md); contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md);
 coding agents: [`AGENTS.md`](AGENTS.md).
 
@@ -28,6 +28,7 @@ and tests.
 | `1.0.0` | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 | `1.0.1` | `1.6.0` | as `1.0.0`; `brick/math` `^0.14.4 \|\| ^1.0` |
 | `1.1.0` | `1.7.0` | every access case (62, `table-export` and `table-views` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
+| `1.2.0` | `1.7.0` | as `1.1.0` (the same 62 access cases); plus the MCP server with OAuth 2.1 (D241–D243), covered by the denial tests in `tests/Feature/Adapter/Mcp` and `tests/Unit/Core/Mcp` |
 
 ## Compatibility
 
@@ -45,7 +46,7 @@ does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 | `1.4.0` | `1.5.0` | `1.3.0` | — |
 | `1.5.0` | `1.6.0`, `1.6.1` | `1.4.0` | — |
 | `1.6.0` | `1.6.2`, `1.6.3` | `1.5.0` | `1.0.0`, `1.0.1` |
-| `1.7.0` | `1.7.1` | `1.6.0` | `1.1.0` |
+| `1.7.0` | `1.7.1` | `1.6.0` | `1.1.0`, `1.2.0` |
 
 ## Layout
 
