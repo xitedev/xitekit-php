@@ -27,13 +27,14 @@ and tests.
 |-------------|------|-------------|
 | `1.0.0` | `1.6.0` | every access case; SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 | `1.0.1` | `1.6.0` | as `1.0.0`; `brick/math` `^0.14.4|^1.0` |
+| `1.1.0` | `1.7.0` | every access case (62, `table-export` and `table-views` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 
 ## Compatibility
 
 xitekit-php versions by compatibility with the spec (the table above), not by laravel-rust; so
 does `@xitedev/xitekit`. Only xitekit-rs ties its minor to laravel-rust (its
 `docs/compatibility.md`, "Version policy"). The xitekit packages by spec version, as of
-2026-12-16:
+2026-12-20:
 
 | Spec | xitekit-rs | `@xitedev/xitekit` (vue) | xitekit-php |
 |------|------------|--------------------------|-------------|
