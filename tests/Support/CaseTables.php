@@ -51,7 +51,9 @@ use Xite\Xitekit\Core\Table\TableData;
 use Xite\Xitekit\Core\Table\TableExport;
 use Xite\Xitekit\Core\Table\TableInclude;
 use Xite\Xitekit\Core\Table\TableQuery;
+use Xite\Xitekit\Core\Table\TableViews;
 use Xite\Xitekit\Core\Table\TextFormat;
+use Xite\Xitekit\Laravel\Answers;
 use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Client;
@@ -64,6 +66,9 @@ use Xite\Xitekit\Laravel\Records;
 use Xite\Xitekit\Laravel\Runs;
 use Xite\Xitekit\Laravel\SignedMedia;
 use Xite\Xitekit\Laravel\Tables;
+use Xite\Xitekit\Laravel\Views;
+use Xite\Xitekit\Laravel\Views\DatabaseViewStore;
+use Xite\Xitekit\Laravel\Views\ViewOwner;
 use Xite\Xitekit\Testing\Cases\CaseActor;
 use Xite\Xitekit\Testing\Cases\MalformedCase;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
@@ -103,6 +108,10 @@ final readonly class CaseTables
         Route::middleware(['web', 'auth'])->post($endpoint.'/actions/{key}', fn (Request $request, string $key): Response => $this->run($request, $key));
         Route::middleware(['web', 'auth'])->get($endpoint.'/actions/runs/{run}', fn (Request $request, string $run): Response => $this->poll($request, $run));
         Route::middleware(['web', 'auth'])->get($endpoint.'/export', fn (Request $request): Response => $this->export($request));
+        if (isset($spec->views)) {
+            Route::middleware(['web', 'auth'])->any($endpoint.'/views/{id?}', fn (Request $request, ?string $id = null): Response => $this->views($request, $id));
+            Route::middleware(['web', 'auth'])->any(dirname($endpoint).'/{table}/views/{id?}', static fn (): Response => Answers::refusal(404))->where('table', '(?!'.preg_quote(basename($endpoint), '/').'$)[^/]+');
+        }
         Route::middleware(['web', 'auth'])->get(dirname($endpoint).'/{table}/export', static fn (): Response => Export::refusal(404))->where('table', '(?!'.preg_quote(basename($endpoint), '/').'$)[^/]+');
         Route::middleware(['web', 'auth'])->post($endpoint.'/reveal', fn (Request $request): Response => $this->reveal($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/buttons/{key}', fn (Request $request, string $key): Response => $this->button($request, $key));
@@ -366,6 +375,14 @@ final readonly class CaseTables
             $table->command($built);
         }
 
+        if (isset($spec->views)) {
+            $views = TableViews::make();
+            if (isset($spec->views->max)) {
+                $views->max((int) $spec->views->max);
+            }
+            $table->views($views->defaultState(Views::defaultState($this->viewStore(), $this->viewOwner($actor), (string) $spec->id)));
+        }
+
         return $table->authorize($actor->abilities);
     }
 
@@ -543,6 +560,35 @@ final readonly class CaseTables
         $file->push(TableData::of($rows, $export->query->meta(count($listed))));
 
         return $export->answer($file);
+    }
+
+    /** D246: the view endpoints of the case table. */
+    private function views(Request $request, ?string $id): Response
+    {
+        $actor = $this->actor($request);
+
+        return Views::answer($request, $this->table($actor, []), $this->viewOwner($actor), $this->viewStore(), $id);
+    }
+
+    /** The owner of `$actor`'s views: the user and its team (the `views-shared` control: the team alone). */
+    private function viewOwner(CaseActor $actor): ViewOwner
+    {
+        // One tenant per actor (D246 "not yet checked"): the team the case lists, kept across `becomes`.
+        $listed = array_find($this->case->actors ?? [], static fn (CaseActor $one): bool => (string) $one->id === (string) $actor->id) ?? $actor;
+        $team = $listed->attributes['team_id'] ?? null;
+        $team = is_scalar($team) ? (string) $team : null;
+
+        return $this->control === 'views-shared' ? new ViewOwner('team', (string) $team) : new ViewOwner('user', (string) $actor->id, $team);
+    }
+
+    private function viewStore(): DatabaseViewStore
+    {
+        if (! DB::connection(CaseApp::CONNECTION)->getSchemaBuilder()->hasTable(DatabaseViewStore::TABLE)) {
+            $migration = require __DIR__.'/../../database/migrations/0000_00_00_000002_create_xitekit_table_views_table.php';
+            $migration->up();
+        }
+
+        return new DatabaseViewStore(CaseApp::CONNECTION);
     }
 
     /**

@@ -84,6 +84,20 @@ final class TableQuery
     }
 
     /**
+     * The decoded query pairs of a saved view (D246), read as a page visit without `include`.
+     *
+     * @param  list<array{string, string}>  $pairs
+     *
+     * @throws InvalidFilters
+     *
+     * @internal
+     */
+    public static function fromPairs(Table $table, array $pairs): self
+    {
+        return self::read($table, $pairs, true, true, true, true, false);
+    }
+
+    /**
      * A plain-JSON request of the table endpoint, which may ask for `include=` (D120).
      *
      * @throws InvalidFilters

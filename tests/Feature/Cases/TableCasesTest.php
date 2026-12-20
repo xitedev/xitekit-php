@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'column-hidden-stack-child', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope', 'table-export']);
+})->with(['scoping', 'column-hidden', 'column-hidden-stack-child', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope', 'table-export', 'table-views']);
 
 it('drops a hidden stack child the app writes into the cells', function (): void {
     expect(ResourceCases::problems(new CaseApp('stack-cells-unfiltered'), tableCase('column-hidden-stack-child')))->toBe([]);
@@ -31,6 +31,8 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'a column without its see gate' => ['no-see', 'column-hidden', 'leak'],
     'a stack child without its see gate' => ['no-see', 'column-hidden-stack-child', 'manager: list: leak'],
     'a sensitive column in clear' => ['unmasked', 'masked-sort-blocked', 'leak'],
+    'views shared by a team' => ['views-shared', 'table-views', 'manager: list-empty: body'],
+    'a view that keeps a hidden column' => ['no-see', 'table-views', 'admin: list-after-change: body'],
     'an export without its own ability' => ['export-open', 'table-export', 'readonly: csv: status 200, expected 403'],
     'an export outside the scope' => ['export-unscoped', 'table-export', 'manager: xlsx: leak: the export file leaks `Gamma Tool`'],
     'an export over maxRows' => ['export-unlimited', 'table-export', 'admin: csv: status 500, expected 422'],
