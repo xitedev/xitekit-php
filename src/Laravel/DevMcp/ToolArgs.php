@@ -64,13 +64,13 @@ final class ToolArgs
             return null;
         }
         $value = $this->args->as;
-        if (is_int($value)) {
+        if (is_int($value) && abs($value) <= 9007199254740991) {
             return (string) $value;
         }
-        if (is_string($value) && mb_check_encoding($value, 'UTF-8') && mb_strlen($value, 'UTF-8') <= 200) {
+        if (is_string($value) && $value !== '' && mb_check_encoding($value, 'UTF-8') && mb_strlen($value, 'UTF-8') <= 200) {
             return $value;
         }
-        throw new ToolRefusal('`as` must be a user key: a string of at most 200 characters or an integer.');
+        throw new ToolRefusal('`as` must be a user key: a string of 1 to 200 characters or a safe integer.');
     }
 
     /** The raw `as` value, echoed back in answers. */

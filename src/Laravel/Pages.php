@@ -19,6 +19,7 @@ use Xite\Xitekit\Core\Notifications\Toast;
 use Xite\Xitekit\Core\Notifications\ToastType;
 use Xite\Xitekit\Core\Page;
 use Xite\Xitekit\Core\Validate;
+use Xite\Xitekit\Laravel\DevMcp\PageRun;
 
 /**
  * Renders xitekit pages as the `Xitekit` Inertia component (D16) with exactly the props of
@@ -129,6 +130,7 @@ final class Pages
         if (! $page->hasErrors()) {
             $page = $page->errors(self::sessionErrors($request));
         }
+        PageRun::capture($page);
         // A partial reload carries only `data` and `errors` (D33, `partialProps`); Inertia then
         // narrows them to what the request names.
         if (self::isPartialReload($request, $page->component())) {

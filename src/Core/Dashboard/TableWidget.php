@@ -61,6 +61,12 @@ final class TableWidget extends Widget
         return $this;
     }
 
+    /** The embedded table, `null` for a lazy widget. */
+    public function embeddedTable(): ?Table
+    {
+        return $this->table;
+    }
+
     public function authorize(Permissions $permissions): void
     {
         parent::authorize($permissions);

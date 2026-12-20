@@ -309,6 +309,16 @@ final class Table implements JsonSerializable
         return $this->columns;
     }
 
+    /**
+     * The declared commands by group, sent or not (D248 `describe-page`).
+     *
+     * @return array{global: list<Command>, row: list<Command>, actions: list<Command>}
+     */
+    public function declaredCommands(): array
+    {
+        return ['global' => $this->globalButtons ?? [], 'row' => $this->rowButtons ?? [], 'actions' => $this->actions ?? []];
+    }
+
     /** @return list<Filter> */
     public function filters(): array
     {

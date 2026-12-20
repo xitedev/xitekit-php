@@ -133,6 +133,12 @@ final class Page implements JsonSerializable
         return $copy;
     }
 
+    /** The page's builder, as the handler declared it (D248 `describe-page`). */
+    public function builder(): Form|Table|Dashboard|Detail
+    {
+        return $this->schema;
+    }
+
     public function component(): string
     {
         return self::COMPONENT;

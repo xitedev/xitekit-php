@@ -611,6 +611,12 @@ final class Column
     }
 
     /** Resolve `can()` gates here and on stack children. */
+    /** @return list<Column> a stack's declared children, sent or not */
+    public function declaredColumns(): array
+    {
+        return $this->columns ?? [];
+    }
+
     public function authorize(Permissions $permissions): void
     {
         $this->gate()->authorize($permissions);

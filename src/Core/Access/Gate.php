@@ -67,6 +67,12 @@ final class Gate
         return $this->allowed ?? true;
     }
 
+    /** The first permission the entry requires, or `null` (D248 `describe-page`). */
+    public function ability(): ?string
+    {
+        return $this->required[0] ?? null;
+    }
+
     public function isVisible(): bool
     {
         return ! $this->hidden && ($this->required === [] || $this->allowed === true);
