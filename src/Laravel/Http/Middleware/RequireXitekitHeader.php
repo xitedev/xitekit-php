@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Xite\Xitekit\Laravel\Client;
+use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\Protocol;
 
 /**
@@ -27,7 +28,10 @@ final class RequireXitekitHeader
             return self::through($next, $request);
         }
         if (! $request->headers->has('X-Inertia') && trim((string) $request->headers->get(Protocol::HEADER), " \t") !== '1') {
-            return new JsonResponse(['message' => 'Bad Request'], 400);
+            $refusal = new JsonResponse(['message' => 'Bad Request'], 400);
+            ExactHeaderBag::cacheControl($refusal, 'no-store');
+
+            return $refusal;
         }
         if (Client::of($request) === Client::Json && ! $request->wantsJson()) {
             $request->headers->set('Accept', 'application/json');

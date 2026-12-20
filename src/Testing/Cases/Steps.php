@@ -14,7 +14,7 @@ final class Steps
 {
     /** The expected keys this runner checks; a step with any other breaks the case. */
     private const array KNOWN = ['id', 'status', 'location', 'headers', 'schema', 'body', 'bodyFile', 'ignore', 'has',
-        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle', 'rememberDevice'];
+        'headersLike', 'csp', 'document', 'bodyValues', 'statusIn', 'capture', 'file', 'temporaryLocation', 'setCookies', 'pageTitle', 'rememberDevice', 'export'];
 
     private function __construct() {}
 
@@ -123,6 +123,10 @@ final class Steps
             }
 
             return $problems;
+        }
+        // D245: the export file, read as a spreadsheet would, row by row.
+        if (property_exists($expected, 'export')) {
+            return [...$problems, ...ExportFiles::problems($case, $id, $expected, $answer)];
         }
         // `file {kind}` (D130): the body is that synthetic file, byte for byte.
         if (property_exists($expected, 'file')) {

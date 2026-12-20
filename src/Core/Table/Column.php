@@ -60,6 +60,8 @@ final class Column
 
     private bool $sortNullsFirst = false;
 
+    private ?Mask $sensitiveMask = null;
+
     private bool $notSecret = false;
 
     /** @var array<string, mixed> the options of the column's own type, wire names */
@@ -206,6 +208,34 @@ final class Column
         $this->sortable = $key === null ? true : Check::path($key, 'sort key');
 
         return $this;
+    }
+
+    /**
+     * {@see self::sensitive()}, with the mask every export file carries for this column (D245
+     * item 5): a file leaves the application's access control, so a sensitive value is never in
+     * it in clear, also for an actor who sees it unmasked on screen. A table with an export
+     * needs it on every sensitive column that is not masked.
+     */
+    public function sensitiveMask(Mask $mask): self
+    {
+        $this->sensitive = true;
+        $this->sensitiveMask = $mask;
+
+        return $this;
+    }
+
+    /** The mask of export files ({@see self::sensitiveMask()}), if any. */
+    public function exportMask(): ?Mask
+    {
+        return $this->sensitiveMask;
+    }
+
+    /** `text`: the format, if set. */
+    public function textFormat(): ?TextFormat
+    {
+        $format = $this->own['format'] ?? null;
+
+        return is_string($format) ? TextFormat::tryFrom($format) : null;
     }
 
     /**

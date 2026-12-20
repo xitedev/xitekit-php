@@ -26,6 +26,8 @@ use Xite\Xitekit\Core\Table\Cell;
 use Xite\Xitekit\Core\Table\CellItem;
 use Xite\Xitekit\Core\Table\Column;
 use Xite\Xitekit\Core\Table\Command;
+use Xite\Xitekit\Core\Table\ExportDelimiter;
+use Xite\Xitekit\Core\Table\ExportFormat;
 use Xite\Xitekit\Core\Table\Filter;
 use Xite\Xitekit\Core\Table\FilterInput;
 use Xite\Xitekit\Core\Table\FilterInputKind;
@@ -46,6 +48,7 @@ use Xite\Xitekit\Core\Table\SearchNormalizer;
 use Xite\Xitekit\Core\Table\SelectedRows;
 use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Core\Table\TableData;
+use Xite\Xitekit\Core\Table\TableExport;
 use Xite\Xitekit\Core\Table\TableInclude;
 use Xite\Xitekit\Core\Table\TableQuery;
 use Xite\Xitekit\Core\Table\TextFormat;
@@ -53,6 +56,7 @@ use Xite\Xitekit\Laravel\BuilderScope;
 use Xite\Xitekit\Laravel\Calls;
 use Xite\Xitekit\Laravel\Client;
 use Xite\Xitekit\Laravel\EngineSearch;
+use Xite\Xitekit\Laravel\Export;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
 use Xite\Xitekit\Laravel\InvalidTableQuery;
 use Xite\Xitekit\Laravel\Pages;
@@ -61,6 +65,7 @@ use Xite\Xitekit\Laravel\Runs;
 use Xite\Xitekit\Laravel\SignedMedia;
 use Xite\Xitekit\Laravel\Tables;
 use Xite\Xitekit\Testing\Cases\CaseActor;
+use Xite\Xitekit\Testing\Cases\MalformedCase;
 use Xite\Xitekit\Testing\Cases\ResourceCase;
 
 /**
@@ -97,6 +102,8 @@ final readonly class CaseTables
         Route::middleware(['web', 'auth'])->post($endpoint.'/reorder', fn (Request $request): Response => $this->reorder($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/actions/{key}', fn (Request $request, string $key): Response => $this->run($request, $key));
         Route::middleware(['web', 'auth'])->get($endpoint.'/actions/runs/{run}', fn (Request $request, string $run): Response => $this->poll($request, $run));
+        Route::middleware(['web', 'auth'])->get($endpoint.'/export', fn (Request $request): Response => $this->export($request));
+        Route::middleware(['web', 'auth'])->get(dirname($endpoint).'/{table}/export', static fn (): Response => Export::refusal(404))->where('table', '(?!'.preg_quote(basename($endpoint), '/').'$)[^/]+');
         Route::middleware(['web', 'auth'])->post($endpoint.'/reveal', fn (Request $request): Response => $this->reveal($request));
         Route::middleware(['web', 'auth'])->post($endpoint.'/buttons/{key}', fn (Request $request, string $key): Response => $this->button($request, $key));
         $auth = $this->case->input->realtime->auth ?? null;
@@ -212,7 +219,8 @@ final readonly class CaseTables
             $built->title($column->title);
         }
         if (isset($column->sensitive)) {
-            $built->sensitive();
+            // D245: an export file carries the mask for every actor.
+            isset($column->sensitive->mask) ? $built->sensitiveMask(Mask::fromWire($column->sensitive->mask)) : $built->sensitive();
         }
         if ($see && is_string($column->see ?? null)) {
             $built->can($column->see);
@@ -329,6 +337,23 @@ final readonly class CaseTables
         if (($spec->selectable ?? false) === true) {
             $table->selectable();
         }
+        if (isset($spec->export)) {
+            $export = TableExport::of(...array_map(static fn (string $format): ExportFormat => ExportFormat::from($format), $spec->export->formats));
+            if (isset($spec->export->maxRows)) {
+                $export->maxRows((int) $spec->export->maxRows);
+            }
+            if (isset($spec->export->delimiter)) {
+                $export->delimiter(ExportDelimiter::from((string) $spec->export->delimiter));
+            }
+            if (isset($spec->export->filename)) {
+                $export->filename((string) $spec->export->filename);
+            }
+            if (! is_string($spec->export->ability ?? null)) {
+                throw new MalformedCase('the case export names no ability');
+            }
+            $this->control === 'export-open' ? $export->openToTableViewers() : $export->can($spec->export->ability);
+            $table->export($export);
+        }
         foreach ($spec->commands ?? [] as $command) {
             $built = match ([$command->scope, $command->kind]) {
                 ['row', 'action'] => Command::rowAction((string) $command->key, (string) $command->title),
@@ -430,17 +455,7 @@ final readonly class CaseTables
             $listed = $ranked->inRankOrder($listed, static fn (array $row): int => (int) $row[$key]);
         }
         if (! $query->rankOrder($table)) {
-            $order = array_map(fn (OrderKey $orderKey): array => [$orderKey, ($column = $this->column($orderKey->key)) === null ? $orderKey->key : self::source($column)], $query->order($table, $key));
-            usort($listed, static function (array $a, array $b) use ($order): int {
-                foreach ($order as [$orderKey, $source]) {
-                    $ordering = $orderKey->compare($a[$source] ?? null, $b[$source] ?? null, static fn (int|string $x, int|string $y): int => self::compare($x, $y));
-                    if ($ordering !== 0) {
-                        return $ordering;
-                    }
-                }
-
-                return 0;
-            });
+            $listed = $this->ordered($table, $query, $listed);
         }
         if ($this->control === 'sorts-masked') {
             $listed = $this->sortedPastQuery($request, $actor, $listed);
@@ -481,6 +496,53 @@ final readonly class CaseTables
         }
 
         return $this->signedAnswer(new JsonResponse($table->visibleData($data)));
+    }
+
+    /**
+     * D247: `$listed` in the query's full order, NULLs last and the key last.
+     *
+     * @param  list<array<string, int|string|null>>  $listed
+     * @return list<array<string, int|string|null>>
+     */
+    private function ordered(Table $table, TableQuery $query, array $listed): array
+    {
+        $order = array_map(fn (OrderKey $orderKey): array => [$orderKey, ($column = $this->column($orderKey->key)) === null ? $orderKey->key : self::source($column)], $query->order($table, (string) $this->case->input->resource->key));
+        usort($listed, static function (array $a, array $b) use ($order): int {
+            foreach ($order as [$orderKey, $source]) {
+                $ordering = $orderKey->compare($a[$source] ?? null, $b[$source] ?? null, static fn (int|string $x, int|string $y): int => self::compare($x, $y));
+                if ($ordering !== 0) {
+                    return $ordering;
+                }
+            }
+
+            return 0;
+        });
+
+        return $listed;
+    }
+
+    /**
+     * `GET {endpoint}/export` (D245): the rows of the actor's table under the same scope, query
+     * and (with `selection=1`) the stored selection, read again here, counted before any byte.
+     */
+    private function export(Request $request): Response
+    {
+        $actor = $this->actor($request);
+        $all = $this->control === 'export-unscoped' ? $this->allRows() : $this->rows($actor);
+        $table = $this->table($actor, $all);
+        $export = Export::request($request, $table, 'case:'.$actor->nameInCase);
+        $key = (string) $this->case->input->resource->key;
+        $selected = $export->selection ? $this->storedSelection($request, $table, $actor) : null;
+        $listed = array_values(array_filter($all, fn (array $row): bool => $this->matches($table, $export->query, $row)
+            && ($selected === null || $selected->isSelected((int) $row[$key]))));
+        if ($this->control !== 'export-unlimited') {
+            $export->checkCount($table, count($listed));
+        }
+        $rows = array_map(fn (array $record): Row => $this->cells($table, $actor, $record, $request), $this->ordered($table, $export->query, $listed));
+        $file = $export->file($table);
+        $file->push(TableData::of($rows, $export->query->meta(count($listed))));
+
+        return $export->answer($file);
     }
 
     /**

@@ -12,7 +12,18 @@ README.
   it to a query on PostgreSQL, MySQL, MariaDB and SQLite (a sort key may map to a column
   name or an `Expression`); `Search::foldAccents()` with `Text::foldAccents()` folds the
   accents of Latin letters only, and `TableOrder::registerSqliteFold()` adds `xk_fold` on
-  SQLite. `Lint` refuses a view state over 4096 bytes (D246). The `table-export` and `table-views` cases are pending (XIT-560 b, c).
+  SQLite. `Lint` refuses a view state over 4096 bytes (D246). The `table-views` case is pending (XIT-560 c).
+- D245 table export: `Table::export(TableExport::of(ExportFormat::Csv, ExportFormat::Xlsx))`
+  with its own ability (`can()`, or `openToTableViewers()` said out loud), `maxRows`,
+  `delimiter` and `filename`; `Column::sensitiveMask()` gives a sensitive column the mask
+  every file carries, for every actor. `Laravel\Export::request()` runs the refusals of item 3
+  in order (`400`, `404`, `403`, `400` format, `429` per actor, `422` query), each JSON with
+  exactly `Cache-Control: no-store`; `ExportRequest` checks `maxRows` (`422` under `export`),
+  writes the file (`Core\Table\ExportFile`: CSV with the BOM, CRLF and the formula guard, XLSX
+  with string cells only and no formulas) and answers it with `Content-Disposition`,
+  `no-store` and `nosniff`, plus an audit record. The case runner reads `export` steps cell
+  by cell and scans the decoded file for leaks. The protocol header refusal (`400`) is
+  `no-store` too.
 
 ## [1.0.1] - 2026-12-18
 

@@ -835,7 +835,7 @@ final class ResourceCases
                     $notFound[substr($path, 0, $slash)][] = [$id, Wire::of($answer)];
                 }
             }
-            foreach (Leaks::problems($answer, $needles, $digitNeedles) as $leak) {
+            foreach ([...Leaks::problems($answer, $needles, $digitNeedles), ...ExportFiles::leakProblems($case, $id, $want, $answer, $needles, $digitNeedles)] as $leak) {
                 $problems[] = "{$id}: leak: {$leak}";
             }
         }

@@ -18,7 +18,7 @@ function tableCase(string $name): string
 
 it('passes the table case', function (string $name): void {
     expect(ResourceCases::problems(new CaseApp, tableCase($name)))->toBe([]);
-})->with(['scoping', 'column-hidden', 'column-hidden-stack-child', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope']);
+})->with(['scoping', 'column-hidden', 'column-hidden-stack-child', 'filter-invalid-422', 'table-query-rules', 'masked-sort-blocked', 'reveal-audit', 'relation-counts', 'include-scope', 'reorder-invalid', 'reorder-policy', 'locked-selection', 'action-per-row-policy', 'search-engine-scope', 'table-export']);
 
 it('drops a hidden stack child the app writes into the cells', function (): void {
     expect(ResourceCases::problems(new CaseApp('stack-cells-unfiltered'), tableCase('column-hidden-stack-child')))->toBe([]);
@@ -31,6 +31,9 @@ it('catches a table fault', function (string $control, string $name, string $pro
     'a column without its see gate' => ['no-see', 'column-hidden', 'leak'],
     'a stack child without its see gate' => ['no-see', 'column-hidden-stack-child', 'manager: list: leak'],
     'a sensitive column in clear' => ['unmasked', 'masked-sort-blocked', 'leak'],
+    'an export without its own ability' => ['export-open', 'table-export', 'readonly: csv: status 200, expected 403'],
+    'an export outside the scope' => ['export-unscoped', 'table-export', 'manager: xlsx: leak: the export file leaks `Gamma Tool`'],
+    'an export over maxRows' => ['export-unlimited', 'table-export', 'admin: csv: status 500, expected 422'],
     'a search over a masked column' => ['searches-masked', 'masked-sort-blocked', 'manager: search: body'],
     'a sort by a masked column' => ['sorts-masked', 'masked-sort-blocked', 'manager: sort-search: body'],
     'invalid filters dropped for a JSON call' => ['drops-invalid', 'filter-invalid-422', 'bad-date: status 200, expected 422'],

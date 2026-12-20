@@ -281,6 +281,16 @@ final class Cell implements JsonSerializable
         return $cell;
     }
 
+    /**
+     * @internal the wire members set on this cell (export files read `v`, `formatted`, `text`)
+     *
+     * @return array<string, mixed>
+     */
+    public function members(): array
+    {
+        return $this->wire;
+    }
+
     /** Why this cell breaks the spec, if it does. */
     public function problem(): ?string
     {
