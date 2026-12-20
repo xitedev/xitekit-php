@@ -171,6 +171,17 @@ final class Lint
                 return Json::isList($fields) ? self::secretInputProblems((object) ['fields' => $fields]) : [];
             case 'case-input':
                 return self::caseInputProblems($value);
+            case 'dev-mcp':
+                // D248: tool names are unique within a dev MCP server.
+                $names = array_map(static fn (mixed $tool): mixed => Json::at($tool, 'name'), Json::list(Json::at($value, 'tools')));
+                $problems = [];
+                foreach ($names as $i => $name) {
+                    if (is_string($name) && array_search($name, $names, true) !== $i) {
+                        $problems[] = "dev MCP tool {$name} is listed twice (D248)";
+                    }
+                }
+
+                return $problems;
             case 'filter':
                 return self::filterDefaultProblems($value);
             case 'search':

@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
+use Xite\Xitekit\Laravel\DevMcp\Console\DevServerCommand;
 use Xite\Xitekit\Laravel\Events\PasswordChanged;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
@@ -172,7 +173,7 @@ final class XitekitServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../../config/xitekit.php' => config_path('xitekit.php'),
             ], 'xitekit-config');
-            $this->commands([PruneCommand::class, CreateClientCommand::class, DisableClientCommand::class]);
+            $this->commands([PruneCommand::class, CreateClientCommand::class, DisableClientCommand::class, DevServerCommand::class]);
             $this->publishesMigrations([
                 __DIR__.'/../../database/migrations' => database_path('migrations'),
             ], 'xitekit-migrations');
