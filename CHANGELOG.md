@@ -24,6 +24,15 @@ README.
 Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs
 with every actor it lists, on SQLite, PostgreSQL and MySQL.
 
+- D243 (part b): `Core\Mcp\OAuth`, the framework-free OAuth 2.1 checks ported from xitekit-rs
+  `xitekit-mcp::oauth`: strict form parameters (`Params`), PKCE S256 (`Pkce`), canonical resources
+  and the redirect URI profile (`Uri`, `Redirect`, `Ip`), Client ID Metadata Documents
+  (`ClientDocument`), the discovery documents without a registration endpoint (`Metadata`), the
+  two-stage authorization request (`Authorize`; stage 2 takes a `MatchedRedirect`, so it cannot
+  run before the redirect URI matched a registered one; redirect URIs whose text and parsed host
+  differ are refused), client authentication, token and revocation requests
+  (`ClientCredentials`, `TokenRequest`) and the token answer (`TokenResponse`); parameters,
+  credentials and tokens are held in `Secret`.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies
