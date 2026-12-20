@@ -96,7 +96,12 @@ function cimdFetch(ClientsTestApp $app, string $url = CIMD_URL): McpClient|Fetch
 
 beforeEach(function (): void {
     $this->serve = Http::response('', 500);
-    Http::fake([CIMD_URL => fn () => $this->serve instanceof Closure ? ($this->serve)() : $this->serve]);
+    $this->sentOptions = null;
+    Http::fake([CIMD_URL => function (ClientRequest $request, array $options) {
+        $this->sentOptions = $options;
+
+        return $this->serve instanceof Closure ? ($this->serve)() : $this->serve;
+    }]);
     (require __DIR__.'/../../../../database/migrations/0000_00_00_000003_create_xitekit_mcp_tables.php')->up();
     $this->travelTo('2026-03-01 10:00:00');
     $this->mcpApp = new ClientsTestApp;
@@ -215,4 +220,44 @@ it('records a use at most once a minute', function (): void {
     $this->travel(31)->seconds();
     new McpClients()->touch($registered->client->id);
     expect(DB::table(McpTables::CLIENTS)->value('last_used_at'))->toBeGreaterThan($first);
+});
+
+it('fetches with the pinned transport and no decoding', function (): void {
+    $this->mcpApp->addresses = ['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'];
+    $this->serve = Http::response(cimdDocument());
+    expect(cimdFetch($this->mcpApp))->toBeInstanceOf(McpClient::class);
+    $options = $this->sentOptions;
+    expect($options['allow_redirects'])->toBeFalse()
+        ->and($options['verify'])->toBeTrue()
+        ->and($options['timeout'])->toBe(3)
+        ->and($options['protocols'])->toBe(['https'])
+        ->and($options['proxy']['no'])->toBe(['*'])
+        ->and($options['decode_content'])->toBeFalse()
+        ->and($options['curl'][CURLOPT_RESOLVE])->toBe(['agent.example.com:443:93.184.215.14,[2606:2800:21f:cb07:6820:80da:af6b:8b2c]'])
+        ->and($options['curl'][CURLOPT_FORBID_REUSE])->toBeTrue()
+        ->and(($options['progress'])(0, 16384))->toBeFalse()
+        ->and(($options['progress'])(0, 16385))->toBeTrue()
+        ->and(($options['progress'])(16385, 0))->toBeTrue();
+    Http::assertSent(static fn (ClientRequest $request): bool => $request->hasHeader('Accept-Encoding', 'identity'));
+});
+
+it('refuses an encoded body and keeps a stored client when a refetch fails', function (): void {
+    $this->serve = Http::response(gzencode(cimdDocument()), 200, ['Content-Encoding' => 'gzip']);
+    expect(cimdFetch($this->mcpApp))->toBe(DocumentRefusal::TooLarge);
+    $this->serve = Http::response(cimdDocument());
+    $stored = cimdFetch($this->mcpApp);
+    $this->travel(2)->days();
+    $this->serve = Http::response('', 503);
+    expect(cimdFetch($this->mcpApp))->toBe(FetchRefusal::Status)
+        ->and(new McpClients()->find(CIMD_URL)?->name)->toBe($stored->name);
+});
+
+it('never lets a metadata fetch touch a pre-registered client', function (): void {
+    $registered = new McpClients()->register('Agent', ['https://agent.example.com/cb'], false);
+    assert($registered instanceof RegisteredClient);
+    $this->serve = Http::response(cimdDocument());
+    cimdFetch($this->mcpApp);
+    $again = new McpClients()->find($registered->client->clientId);
+    expect($again?->kind)->toBe('preregistered')->and($again?->name)->toBe('Agent')
+        ->and(DB::table(McpTables::CLIENTS)->count())->toBe(2);
 });

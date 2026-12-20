@@ -12,7 +12,7 @@ use Xite\Xitekit\Core\Mcp\OAuth\DocumentRefusal;
  */
 enum FetchRefusal
 {
-    /** The host did not resolve, or the connection or read failed or timed out. */
+    /** The host did not resolve, the connection or read failed or timed out, or the body grew past 16 KiB. */
     case Unreachable;
     /** The host resolves to an address that is not public unicast (SSRF guard). */
     case Address;

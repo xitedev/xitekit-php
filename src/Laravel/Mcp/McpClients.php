@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\Mcp;
 
+use GuzzleHttp\ClientInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 use Uri\WhatWg\Url;
 use Xite\Xitekit\Core\Mcp\OAuth\ClientDocument;
@@ -30,7 +32,7 @@ final readonly class McpClients
     /** The longest client id the table keeps. */
     public const int MAX_CLIENT_ID_BYTES = 512;
 
-    /** How long a metadata document fetch may take, connection and body included. */
+    /** How long a metadata document fetch may take, connection and body included (the lookup before it has its own bound, {@see McpAppDefaults::resolve()}). */
     public const int FETCH_SECONDS = 3;
 
     private const array COLUMNS = ['id', 'client_id', 'kind', 'name', 'client_uri', 'redirect_uris', 'auth_method', 'disabled_at'];
@@ -82,8 +84,10 @@ final readonly class McpClients
             return ClientRefusal::BadRedirect;
         }
         // Not `xkmcp_`: that prefix marks tokens, which every other route refuses.
-        $clientId = 'xkclient_'.substr(TokenSecret::randomText(), 0, 22);
-        $secret = $confidential ? TokenSecret::randomText() : null;
+        do {
+            $clientId = 'xkclient_'.substr(TokenSecret::randomText(), 0, 22);
+            $secret = $confidential ? TokenSecret::randomText() : null;
+        } while (stripos($clientId.$secret, 'xkmcp_') !== false);
         $this->db->run(fn (): bool => $this->db->table(McpTables::CLIENTS)->insert([
             'client_key' => self::keyOf($clientId), 'client_id' => $clientId, 'kind' => 'preregistered', 'name' => $name,
             'redirect_uris' => json_encode($redirectUris, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
@@ -152,38 +156,41 @@ final readonly class McpClients
     /** @return array{ClientDocument, int}|FetchRefusal|DocumentRefusal */
     private static function fetch(McpApp $app, Url $url): array|FetchRefusal|DocumentRefusal
     {
+        // The transport guarantees below hold on Guzzle 8's cURL handler only: refuse otherwise.
+        if (! self::transportHolds()) {
+            Log::error('xitekit: MCP client documents need guzzlehttp/guzzle 8 and ext-curl; the fetch is refused');
+
+            return FetchRefusal::Unreachable;
+        }
         $host = (string) $url->getAsciiHost();
         try {
-            $addresses = $app->resolve($host);
+            $addresses = (static fn (): mixed => $app->resolve($host))();
         } catch (Throwable) {
             return FetchRefusal::Unreachable;
         }
-        if ($addresses === []) {
+        if (! is_array($addresses) || $addresses === []) { // @phpstan-ignore function.alreadyNarrowedType (an app's resolver may return anything)
             return FetchRefusal::Unreachable;
         }
+        $pinned = [];
         foreach ($addresses as $address) {
-            if (! Ip::isGlobalUnicast($address)) {
+            if (! is_string($address) || ! Ip::isGlobalUnicast($address)) { // @phpstan-ignore function.alreadyNarrowedType
                 return FetchRefusal::Address;
             }
+            $pinned[] = str_contains($address, ':') ? "[{$address}]" : $address;
         }
-        $pinned = str_contains($addresses[0], ':') ? "[{$addresses[0]}]" : $addresses[0];
         try {
-            $response = Http::withOptions([
-                'allow_redirects' => false,
-                'timeout' => self::FETCH_SECONDS,
-                'connect_timeout' => self::FETCH_SECONDS,
-                'protocols' => ['https'],
-                'proxy' => ['http' => null, 'https' => null, 'no' => ['*']],
-                // Stops a body past the limit while it downloads, whatever its length says.
-                'progress' => static fn (int $total, int $downloaded): bool => $downloaded > ClientDocument::MAX_BYTES || $total > ClientDocument::MAX_BYTES,
-                // Connect to the address checked above, never one a second lookup gives.
-                'curl' => [CURLOPT_RESOLVE => ["{$host}:443:{$pinned}"]],
-            ])->accept('application/json')->get($url->toAsciiString());
+            $response = Http::withOptions(self::transport($host, $pinned))
+                ->withHeaders(['Accept' => 'application/json', 'Accept-Encoding' => 'identity'])
+                ->get($url->toAsciiString());
         } catch (Throwable) {
             return FetchRefusal::Unreachable;
         }
         if ($response->status() !== 200) {
             return FetchRefusal::Status;
+        }
+        $encoding = strtolower(trim($response->header('Content-Encoding')));
+        if ($encoding !== '' && $encoding !== 'identity') {
+            return DocumentRefusal::TooLarge;
         }
         $body = $response->body();
         if (strlen($body) > ClientDocument::MAX_BYTES) {
@@ -195,6 +202,48 @@ final readonly class McpClients
         }
 
         return [$document, ClientDocument::cacheSeconds($response->header('Cache-Control') ?: null)];
+    }
+
+    /**
+     * The Guzzle options of a document fetch: every guarantee said out loud, so no global
+     * option of the application weakens it.
+     *
+     * @param  list<string>  $pinned
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public static function transport(string $host, array $pinned): array
+    {
+        return [
+            'allow_redirects' => false,
+            'verify' => true,
+            'timeout' => self::FETCH_SECONDS,
+            'connect_timeout' => self::FETCH_SECONDS,
+            'protocols' => ['https'],
+            // No proxy, environment ones included: a proxy would resolve the host itself.
+            'proxy' => ['http' => null, 'https' => null, 'no' => ['*']],
+            // Bytes as sent: a compressed body would inflate past the limit after the check.
+            'decode_content' => false,
+            // Stops a body past the limit while it downloads, whatever its length says (the
+            // fetch then answers unreachable).
+            'progress' => static fn (int $total, int $downloaded): bool => $downloaded > ClientDocument::MAX_BYTES || $total > ClientDocument::MAX_BYTES,
+            'curl' => [
+                // Connect to the addresses checked above, never ones a second lookup gives,
+                // on a connection of its own.
+                CURLOPT_RESOLVE => ["{$host}:443:".implode(',', $pinned)],
+                CURLOPT_FRESH_CONNECT => true,
+                CURLOPT_FORBID_REUSE => true,
+            ],
+        ];
+    }
+
+    private static function transportHolds(): bool
+    {
+        // Read at run time: the Guzzle installed with the app may be 7, which composer allows.
+        $major = constant(ClientInterface::class.'::MAJOR_VERSION');
+
+        return function_exists('curl_init') && is_int($major) && $major >= 8; // @phpstan-ignore function.alreadyNarrowedType, greaterOrEqual.alwaysTrue
     }
 
     /**
@@ -222,8 +271,10 @@ final readonly class McpClients
                     'client_key' => $key, 'client_id' => $document->clientId, 'kind' => 'cimd', 'auth_method' => 'none', 'created_at' => $now, ...$values,
                 ]));
             } catch (McpRace $race) {
-                // Two fetches racing, or the id of a pre-registered client: only the first is updated.
-                if ($this->updateDocument($key, $values) === 0) {
+                // Two fetches racing (MySQL counts changed rows, so an identical update reads
+                // 0): the row is there. A pre-registered client of that id is never updated.
+                $this->updateDocument($key, $values);
+                if (! $this->db->run(fn (): bool => $this->db->table(McpTables::CLIENTS)->where('client_key', $key)->where('kind', 'cimd')->exists())) {
                     throw $race;
                 }
             }
