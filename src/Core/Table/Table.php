@@ -76,6 +76,8 @@ final class Table implements JsonSerializable
 
     private ?string $i18n = null;
 
+    private ?TableExport $export = null;
+
     private function __construct(public readonly string $id)
     {
         $this->endpoint = '/_xk/table/'.$id;
@@ -216,6 +218,33 @@ final class Table implements JsonSerializable
         return $this;
     }
 
+    /**
+     * D245: offer an export (`GET {endpoint}/export`). Gate it with the table's export ability,
+     * which `see` never implies: `TableExport::of(ExportFormat::Csv)->can('items.export')`.
+     */
+    public function export(TableExport $export): self
+    {
+        $this->export = $export;
+
+        return $this;
+    }
+
+    /** The declared export, whoever asks (D245: `404` on the export endpoint when null). */
+    public function exportSpec(): ?TableExport
+    {
+        return $this->export;
+    }
+
+    /**
+     * The export the actor is sent: declared and its gate passed (authorize the table first).
+     *
+     * @throws InvalidPayload when the export names no gate
+     */
+    public function sentExport(): ?TableExport
+    {
+        return $this->export !== null && $this->export->isSent() ? $this->export : null;
+    }
+
     /** The dictionary namespace of the table's own texts. */
     public function i18n(string $namespace): self
     {
@@ -249,6 +278,7 @@ final class Table implements JsonSerializable
         foreach ($this->commands() as $command) {
             $command->authorize($permissions);
         }
+        $this->export?->gate()->authorize($permissions);
 
         return $this;
     }
@@ -822,6 +852,11 @@ final class Table implements JsonSerializable
             'row' => $this->wireCommands($this->rowButtons),
         ], static fn (mixed $value): bool => $value !== null);
         $orderColumn = $this->orderColumn();
+        $export = $this->sentExport();
+        if ($export !== null) {
+            // D245: a column the file could not carry safely fails the render, not the download.
+            ExportFile::columns($this);
+        }
 
         $payload = array_filter([
             '$v' => Spec::SCHEMA_VERSION,
@@ -843,6 +878,8 @@ final class Table implements JsonSerializable
             'includes' => $sent->includes === [] ? null : $sent->includes,
             'breadcrumbs' => $this->breadcrumbs === null ? null : array_map(static fn (Breadcrumb $crumb): array => $crumb->toArray(), $this->breadcrumbs),
             'i18n' => $this->i18n,
+            // D245: absent, not disabled, for an actor without the export ability.
+            'export' => $export?->toArray(),
         ], static fn (mixed $value): bool => $value !== null);
 
         $problems = Lint::problems('table', CanonicalJson::decode(CanonicalJson::encode($payload)));
@@ -869,6 +906,9 @@ final class Table implements JsonSerializable
         $this->includes = $this->includes === null ? null : array_map(static fn (TableInclude $include): TableInclude => clone $include, $this->includes);
         if ($this->search !== null) {
             $this->search = clone $this->search;
+        }
+        if ($this->export !== null) {
+            $this->export = clone $this->export;
         }
     }
 
