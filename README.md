@@ -111,6 +111,12 @@ MCP server (D241–D243): set `xitekit.mcp.path`, implement `Mcp\McpApp` (extend
 (client metadata documents, PKCE, consent, rotating refresh tokens) or use personal tokens; see
 [docs/guide/mcp.md](docs/guide/mcp.md).
 
+Development MCP server for coding agents (D248): bind a `DevMcpApp` with your pages and users,
+and register `php artisan xitekit:mcp` with the agent with `XITEKIT_DEV_MCP=true` in a `local`
+or `testing` environment. It reads the installed docs, lists pages, and runs a page as a user in
+rolled-back transactions with everything outbound faked; see
+[docs/guide/coding-agents.md](docs/guide/coding-agents.md).
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

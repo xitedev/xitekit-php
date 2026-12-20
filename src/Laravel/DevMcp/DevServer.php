@@ -134,7 +134,7 @@ final class DevServer
                 'list-pages' => $this->listPages($args->only()),
                 'describe-page' => $this->describe($args->only('route', 'as')),
                 'page-schema' => $this->pageSchema($args->only('route', 'as')),
-                'doctor' => throw new ToolRefusal('This tool is not available in this version yet.'),
+                'doctor' => $this->doctor($args->only('route', 'as')),
                 default => throw new ToolRefusal('Unknown tool.'),
             };
         } catch (ToolRefusal $refusal) {
@@ -212,8 +212,17 @@ final class DevServer
         return (object) $answer;
     }
 
+    private function doctor(ToolArgs $args): stdClass
+    {
+        $route = $args->text('route', 1, 2048);
+        $user = $args->user();
+
+        return (object) ['findings' => Doctor::report($this, $this->app, $route, $user, $user === null ? null : $args->actor())];
+    }
+
     /** The redaction table of `resources/dev-mcp/keys.json` (the spec's, word for word). */
-    private static function redaction(): DevSchema
+    /** @internal */
+    public static function redaction(): DevSchema
     {
         if (self::$redaction === null) {
             $table = json_decode((string) file_get_contents(self::DATA.'keys.json'), false, 512, JSON_THROW_ON_ERROR);
