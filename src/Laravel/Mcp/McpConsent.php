@@ -220,7 +220,7 @@ final readonly class McpConsent
             return self::private(new JsonResponse(['message' => 'Unauthenticated.'], 401));
         }
         $app = $this->server->app();
-        if ($app->impersonated($request) || ! $this->passedTwoFactor($request, $user)) {
+        if ($app->impersonated($request) || ! $this->reauth->sessionPassed($request, $user)) {
             return self::private(new JsonResponse(['message' => 'This action is unauthorized.'], 403));
         }
         $owner = $this->owner($user);
@@ -417,14 +417,15 @@ final readonly class McpConsent
 
     private function owner(Authenticatable $user): Owner
     {
-        return Owner::of($this->server->app()->userType(), $user) ?? throw new LogicException('mcp: the actor\'s id is not a usable owner id');
+        // Another user model (or an id that cannot own tokens) is not an MCP actor here.
+        return $this->server->ownerOf($user) ?? self::refuse(403);
     }
 
-    /** `$url` when it is a plain local path (`/…` of unreserved characters and slashes), for {@see McpApp::consentUrl()}. */
+    /** `$url` when it is a plain local path (`/…` of unreserved characters and slashes), for {@see McpApp::consentUrl()} and the profile page. */
     public static function checkedConsentUrl(string $url): string
     {
         if (preg_match('~^/(?!/)[A-Za-z0-9._\~/-]*$~D', $url) !== 1) {
-            throw new LogicException('mcp: `consentUrl()` must be a local path');
+            throw new LogicException('mcp: a page path (`consentUrl()`, the profile page) must be a plain local path');
         }
 
         return $url;
@@ -447,24 +448,9 @@ final readonly class McpConsent
      */
     private function refuseActor(Request $request, Authenticatable $user): void
     {
-        if ($this->server->app()->impersonated($request) || ! $this->passedTwoFactor($request, $user)) {
+        if ($this->server->app()->impersonated($request) || ! $this->reauth->sessionPassed($request, $user)) {
             self::refuse(403);
         }
-    }
-
-    private function passedTwoFactor(Request $request, Authenticatable $user): bool
-    {
-        if (! app()->bound(TwoFactor::class)) {
-            return true;
-        }
-        $twoFactor = app(TwoFactor::class);
-
-        if ($twoFactor->store()->enrollment($user) === null) {
-            // Not yet enrolled where the application requires it: the enrollment guard's case.
-            return ! $twoFactor->mustEnroll($user);
-        }
-
-        return $twoFactor->sessionPassed($request, $user);
     }
 
     /** Ends the consent requests of the login session on `$session`: a new sign-in never inherits them. */

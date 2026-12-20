@@ -69,6 +69,11 @@ final class ClientsTestApp extends McpAppDefaults
         return 'https://app.example.com/mcp';
     }
 
+    public function owns(Authenticatable $user): bool
+    {
+        return true;
+    }
+
     public function impersonated(Request $request): bool
     {
         return false;

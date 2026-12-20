@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Xite\Xitekit\Core\Auth\McpReauth;
 use Xite\Xitekit\Core\ValidationError;
+use Xite\Xitekit\Laravel\Http\Middleware\TwoFactorGuard;
 use Xite\Xitekit\Laravel\PasswordChange;
 use Xite\Xitekit\Laravel\SignUps;
 use Xite\Xitekit\Laravel\TwoFactor;
@@ -46,6 +47,25 @@ final readonly class McpReauthentication
         }
 
         return self::hasPassword($user) ? McpReauth::Password : McpReauth::Signin;
+    }
+
+    /**
+     * Whether the session of `$request` may act for `$user` on MCP access: with a {@see TwoFactor}
+     * bound, an enrolled actor's session passed its current factor, and an actor the application
+     * requires to enroll has enrolled (D241 item 1: past the challenge and the enrollment guard,
+     * even where the application left {@see TwoFactorGuard} off the route).
+     */
+    public function sessionPassed(Request $request, Authenticatable $user): bool
+    {
+        $twoFactor = self::twoFactor();
+        if ($twoFactor === null) {
+            return true;
+        }
+        if ($twoFactor->store()->enrollment($user) === null) {
+            return ! $twoFactor->mustEnroll($user);
+        }
+
+        return $twoFactor->sessionPassed($request, $user);
     }
 
     /** Whether the actor of `$request` signed in with a primary method at most 5 minutes ago (not in the future). */

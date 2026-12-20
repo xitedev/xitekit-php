@@ -7,6 +7,7 @@ namespace Xite\Xitekit\Laravel\Mcp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Xite\Xitekit\Core\Auth\LevelDays;
+use Xite\Xitekit\Core\Auth\McpLimits;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
 use Xite\Xitekit\Core\Mcp\Principal;
 use Xite\Xitekit\Core\Mcp\Registry;
@@ -32,6 +33,13 @@ interface McpApp
      * also call {@see McpTokens::revokeAll()}, or the tokens work again once it is let back in.
      */
     public function user(string $id): ?Authenticatable;
+
+    /**
+     * Whether `$user` is an actor of {@see userType()}, such as `$user instanceof Admin`: owners
+     * are matched by id alone, so in an application with several user models a customer must
+     * never stand for the admin with the same id. No default.
+     */
+    public function owns(Authenticatable $user): bool;
 
     /** The highest level the actor may hold now (D243 item 2); none ends every MCP access. */
     public function maxLevel(Authenticatable $user): McpMaxLevel;
@@ -106,6 +114,9 @@ interface McpApp
      * it. Null: such an actor approves `read` only.
      */
     public function signedInAt(Request $request): ?int;
+
+    /** Personal token limits: how many an actor holds and their longest life by level (D243 item 3). */
+    public function limits(): McpLimits;
 
     /** The call budget. */
     public function budget(): Budget;

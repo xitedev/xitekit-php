@@ -6,6 +6,7 @@ namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\NullStore;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -240,6 +241,67 @@ final class McpServer
     public function oauth(): McpOAuth
     {
         return new McpOAuth($this, $this->db);
+    }
+
+    /**
+     * Registers the `profile.mcp` actions, `POST` {@see AuthForms::PROFILE_MCP}`/{path}`, and
+     * with `$page` the section as its own page at that path. Call it inside the application's
+     * `web` group with its authentication middleware and {@see TwoFactorGuard}, after binding
+     * the `McpServer`. To embed the section in a profile page instead, render
+     * `McpProfile::form()`.
+     */
+    public static function profileRoutes(?string $page = null): void
+    {
+        self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the profile routes');
+        Route::post(AuthForms::PROFILE_MCP.'/{path}', [McpRoutes::class, 'profileAction'])->where('path', '[a-z0-9/]+');
+        if ($page !== null) {
+            Route::get(McpConsent::checkedConsentUrl($page), [McpRoutes::class, 'profilePage']);
+        }
+    }
+
+    /** The owner `$user` stands for; null when it is not an actor of the app's user type ({@see McpApp::owns()}) or its id cannot own tokens. */
+    public function ownerOf(Authenticatable $user): ?Owner
+    {
+        return $this->app->owns($user) ? Owner::of($this->app->userType(), $user) : null;
+    }
+
+    /**
+     * Ends every MCP token and OAuth grant of `$user` (D243 item 8), on the server's database:
+     * the package calls it on a password change or reset and on two-factor turned off; call it
+     * when the actor is blocked or deleted, or their second factor is reset another way. Returns
+     * how many tokens were live; 0 for a user that is not an MCP actor.
+     */
+    public function revokeAll(Authenticatable $user): int
+    {
+        $owner = $this->ownerOf($user);
+
+        return $owner === null ? 0 : $this->tokens->revokeAll($owner);
+    }
+
+    /**
+     * {@see revokeAll()} for a lifecycle change that must not leave access behind: retried
+     * once, then logged (with the actor, never a secret) and thrown.
+     */
+    public function revokeAllOrFail(Authenticatable $user): void
+    {
+        try {
+            $this->revokeAll($user);
+        } catch (Throwable) {
+            try {
+                $this->revokeAll($user);
+            } catch (Throwable $failure) {
+                $owner = $this->ownerOf($user);
+                Log::critical('xitekit: the MCP tokens of a changed account were not revoked', ['user_type' => $owner?->userType, 'user_id' => $owner?->userId]);
+
+                throw $failure;
+            }
+        }
+    }
+
+    /** The `profile.mcp` section. */
+    public function profile(): McpProfile
+    {
+        return new McpProfile($this, $this->db);
     }
 
     /** The authorization server's front channel. */

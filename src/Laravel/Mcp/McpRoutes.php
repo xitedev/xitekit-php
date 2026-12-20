@@ -60,6 +60,16 @@ final class McpRoutes
         return self::server()->consent()->decision($request, $request->user());
     }
 
+    public function profilePage(Request $request): Response
+    {
+        return self::server()->profile()->page($request, $request->user() ?? abort(401));
+    }
+
+    public function profileAction(Request $request, string $path): Response
+    {
+        return self::server()->profile()->action($request, $request->user(), $path);
+    }
+
     private static function server(): McpServer
     {
         if (! app()->bound(McpServer::class)) {

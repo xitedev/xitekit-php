@@ -45,6 +45,7 @@ use Xite\Xitekit\Laravel\Events\TwoFactorChange;
 use Xite\Xitekit\Laravel\Events\TwoFactorChanged;
 use Xite\Xitekit\Laravel\Http\DeviceCookie;
 use Xite\Xitekit\Laravel\Http\ExactHeaderBag;
+use Xite\Xitekit\Laravel\Mcp\McpServer;
 use Xite\Xitekit\Laravel\TwoFactor\Enrollment;
 use Xite\Xitekit\Laravel\TwoFactor\TwoFactorStore;
 
@@ -875,6 +876,10 @@ final class TwoFactor
     private function disable(Request $request, Authenticatable $user, #[SensitiveParameter] array $values): Response
     {
         $this->reauthenticate($user, $values);
+        // D243 item 8: every MCP token and grant ends first; a failure leaves two-factor on.
+        if (app()->bound(McpServer::class)) {
+            app(McpServer::class)->revokeAllOrFail($user);
+        }
         $this->store->disable($user);
         $this->store->forgetDevices($user);
         $this->rotate($this->actor($user));

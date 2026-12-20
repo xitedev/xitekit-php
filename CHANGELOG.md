@@ -19,11 +19,6 @@ README.
   registry's decision (run, step up, or unknown for unpermitted, above-cap and unknown tools;
   account-security tools only by name and two-step) and audit redaction (`Redact`).
 
-## [1.1.0] - 2026-12-20
-
-Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs
-with every actor it lists, on SQLite, PostgreSQL and MySQL.
-
 - D243 (part b): `Core\Mcp\OAuth`, the framework-free OAuth 2.1 checks ported from xitekit-rs
   `xitekit-mcp::oauth`: strict form parameters (`Params`), PKCE S256 (`Pkce`), canonical resources
   and the redirect URI profile (`Uri`, `Redirect`, `Ip`), Client ID Metadata Documents
@@ -93,6 +88,27 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   document host and `https` redirect host are both `trustedClientHosts()`. New hooks
   `impersonated()` and `account()` (required), `consentUrl()`, `trustedClientHosts()`,
   `redirectHosts()` and `signedInAt()`.
+- D242, D243 (part e): `McpProfile` serves `profile.mcp`: the state (tokens, connected agents
+  with the consent page's verified rule, the cap, limits, the re-authentication kind), the page
+  or the form to embed, and the actions `POST /_xk/profile/mcp/{path}` (`McpServer::profileRoutes()`):
+  create (checked before re-authenticating, the secret shown once), change the level (compare
+  and set; a raise re-authenticates and rotates the secret), revoke, and the same for
+  connections (audited, the actor notified of raises). `403` while impersonated, for an action
+  the cap does not offer, or for a session that has not passed two-factor; the bare `404` for an
+  unknown path or another actor's id; every answer `no-store`. A connection whose client cannot
+  be shown is listed as an unknown app that can only be revoked. The package now ends every MCP
+  token and grant on `PasswordChanged` and `PasswordReset`, and before `TwoFactor` turns
+  two-factor off (`McpServer::revokeAll()`; `revokeAllOrFail()` retries once, then fails the
+  request, and two-factor stays on). A token whose name cannot be shown is listed unnamed and
+  revoke-only. New hooks `limits()` and
+  `owns()` (required: a user of another model with the same id is never the MCP actor; consent
+  and profile answer `403` for it). Guide: `docs/guide/mcp.md`.
+
+## [1.1.0] - 2026-12-20
+
+Conforms to xitekit-spec 1.7.0 (pinned at `9018021`): every one of its 62 access cases runs
+with every actor it lists, on SQLite, PostgreSQL and MySQL.
+
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

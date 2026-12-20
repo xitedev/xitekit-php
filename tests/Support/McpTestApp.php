@@ -9,6 +9,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Xite\Xitekit\Core\Auth\McpLevel;
+use Xite\Xitekit\Core\Auth\McpLimits;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
 use Xite\Xitekit\Core\Mcp\Args;
 use Xite\Xitekit\Core\Mcp\Mode;
@@ -40,6 +41,11 @@ final class McpTestApp extends McpAppDefaults
     public bool $boom = false;
 
     public bool $impersonating = false;
+
+    public ?McpLimits $limitsOverride = null;
+
+    /** @var list<string> the user ids that are not actors of this app's user type (another user model) */
+    public array $strangers = [];
 
     public ?int $signedInAt = null;
 
@@ -114,6 +120,16 @@ final class McpTestApp extends McpAppDefaults
     public function mcpUrl(): string
     {
         return $this->url;
+    }
+
+    public function limits(): McpLimits
+    {
+        return $this->limitsOverride ?? parent::limits();
+    }
+
+    public function owns(Authenticatable $user): bool
+    {
+        return ! in_array((string) $user->getAuthIdentifier(), $this->strangers, true);
     }
 
     public function impersonated(Request $request): bool

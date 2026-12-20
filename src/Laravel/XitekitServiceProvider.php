@@ -158,6 +158,15 @@ final class XitekitServiceProvider extends ServiceProvider
                 }
             }
         });
+        // D243 item 8: a password change or reset ends every MCP token and OAuth grant of the
+        // actor (turning two-factor off revokes inside `TwoFactor`, before the change). Last of
+        // the package's listeners, so its failure skips none of their clean-ups; retried once,
+        // then it fails the request: access must not survive.
+        Event::listen([PasswordChanged::class, PasswordReset::class], function (PasswordChanged|PasswordReset $event): void {
+            if ($this->app->bound(McpServer::class)) {
+                $this->app->make(McpServer::class)->revokeAllOrFail($event->user);
+            }
+        });
         Blade::directive('xitekitHead', static fn (): string => '<?php echo \\'.DocumentHead::class.'::html(is_array($page ?? null) ? $page : []); ?>');
         if ($this->app->runningInConsole()) {
             $this->publishes([
