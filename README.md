@@ -103,6 +103,13 @@ Idle sessions (D161, D244): set `xitekit.idle.minutes`; refreshed widget URLs go
 to `SessionEndpoint::status` and `keepAlive` in the `web` group. Turning the window on signs
 out every open session at its next background request.
 
+MCP server (D241–D243): set `xitekit.mcp.path`, implement `Mcp\McpApp` (extend
+`McpAppDefaults`) with your tools and hooks, bind one `McpServer` and register
+`McpServer::routes()` and `oauthRoutes()` outside the `web` group, `consentRoutes()` and
+`profileRoutes()` inside it behind the actor's `auth` guard, `auth.session` and `TwoFactorGuard`. Agents sign in with OAuth 2.1
+(client metadata documents, PKCE, consent, rotating refresh tokens) or use personal tokens; see
+[docs/guide/mcp.md](docs/guide/mcp.md).
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

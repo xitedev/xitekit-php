@@ -60,3 +60,8 @@ Walk the whole diff from `origin/main` through this list.
     shared cache that counts atomically, `TrustProxies` set to the real proxies.
 11. Denial tests ship with the screen: without the ability, outside the scope, a hidden
     column's parameter ignored, a masked value never raw.
+12. MCP (`docs/guide/mcp.md`): every tool names the permission of the matching screen and calls
+    the same action; no account-security tool; `owns()` names the MCP user model; `user()` refuses
+    blocked and deleted actors and every lifecycle change revokes (`McpServer::revokeAll()`); the
+    consent and profile routes sit behind the actor's `auth` guard, `auth.session` and
+    `TwoFactorGuard`, the MCP and OAuth routes outside the `web` group.

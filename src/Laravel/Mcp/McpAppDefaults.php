@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Uri\WhatWg\Url;
 use Xite\Xitekit\Core\Auth\LevelDays;
+use Xite\Xitekit\Core\Auth\McpLimits;
 
 /** The optional hooks of {@see McpApp} with their defaults. */
 abstract class McpAppDefaults implements McpApp
@@ -83,6 +84,12 @@ abstract class McpAppDefaults implements McpApp
     public function signedInAt(Request $request): ?int
     {
         return null;
+    }
+
+    /** 20 tokens; at most 365, 90 and 30 days. */
+    public function limits(): McpLimits
+    {
+        return McpLimits::defaults();
     }
 
     public function grantDays(): LevelDays

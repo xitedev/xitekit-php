@@ -191,7 +191,7 @@ final readonly class McpTokens
     /**
      * Revokes every MCP token of the owner, personal and OAuth, and ends every OAuth grant:
      * call it on a password change or reset, a reset of the second factor, and when the owner
-     * is blocked or deleted (D243 item 7). Returns how many tokens were live.
+     * is blocked or deleted (D243 item 8). Returns how many tokens were live.
      */
     public function revokeAll(Owner $owner): int
     {
