@@ -24,9 +24,9 @@ final readonly class WriteArgs
      */
     public static function parse(array $common): self
     {
-        $bool = static fn (string $name): bool => match ($common[$name] ?? null) {
-            null, false => false,
-            true => true,
+        $bool = static fn (string $name): bool => match (true) {
+            ! array_key_exists($name, $common) => false,
+            is_bool($common[$name]) => $common[$name],
             default => throw self::mismatch(),
         };
         $text = static fn (string $name): ?string => match (true) {

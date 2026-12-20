@@ -37,8 +37,6 @@ final class Redact
     /** Text (case-insensitive) that marks a string as a secret wherever it appears. */
     public const array SECRET_MARKS = ['xkmcp_', '-----begin'];
 
-    private const array CREDENTIAL_WORDS = ['bearer', 'basic', 'mcp-'];
-
     private const int PAYLOAD_CHARS = 256;
 
     private const int LONG_CHARS = 2048;
@@ -47,11 +45,18 @@ final class Redact
 
     public static function value(mixed $value): mixed
     {
+        if (is_object($value) && ! $value instanceof stdClass) {
+            try {
+                $value = json_decode(json_encode($value, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                return self::REDACTED;
+            }
+        }
         if ($value instanceof stdClass || (is_array($value) && ! array_is_list($value))) {
             $out = new stdClass;
             foreach ((array) $value as $key => $item) {
                 $key = (string) $key;
-                $out->{self::isSecretText($key) ? self::REDACTED : $key} = self::field($key, $item);
+                $out->{strlen($key) >= self::LONG_CHARS || self::isSecretText($key) ? self::REDACTED : $key} = self::field($key, $item);
             }
 
             return $out;
@@ -60,6 +65,10 @@ final class Redact
             return array_map(self::value(...), $value);
         }
         if (is_string($value)) {
+            // Long text is kept only as its size and hash, before any scan: the scans stay small.
+            if (strlen($value) >= self::LONG_CHARS) {
+                return (object) ['bytes' => strlen($value), 'sha256' => hash('sha256', $value)];
+            }
             if (self::isSecretText($value)) {
                 return self::REDACTED;
             }
@@ -94,6 +103,9 @@ final class Redact
     {
         if ($key === 'idempotency_key') {
             return self::value($value);
+        }
+        if (strlen($key) >= self::LONG_CHARS) {
+            return self::REDACTED;
         }
         $words = self::words($key);
         if (! self::isSecretName($key, $words)) {
@@ -173,38 +185,13 @@ final class Redact
         return $out;
     }
 
+    /**
+     * `bearer` followed by white space, `:` or `=`; `basic` so followed by at least 8 base64
+     * characters; a legacy `mcp-` token of at least 16 characters; each at the start of a word.
+     */
     private static function hasCredentialWord(string $lower): bool
     {
-        foreach (self::CREDENTIAL_WORDS as $word) {
-            $offset = 0;
-            while (($at = strpos($lower, $word, $offset)) !== false) {
-                $offset = $at + 1;
-                $before = $at === 0 ? '' : (string) mb_substr(substr($lower, 0, $at), -1, 1, 'UTF-8');
-                if ($before !== '' && preg_match('/^[\p{L}\p{N}]$/u', $before) === 1) {
-                    continue;
-                }
-                $rest = substr($lower, $at + strlen($word));
-                if (str_ends_with($word, '-')) {
-                    if (preg_match('/^[a-z0-9_-]{16}/', $rest) === 1) {
-                        return true;
-                    }
-
-                    continue;
-                }
-                if (preg_match('/^[\s:=]/u', $rest) !== 1) {
-                    continue;
-                }
-                if ($word !== 'basic') {
-                    return true;
-                }
-                $value = (string) preg_replace('/^[\s:=]+/u', '', $rest);
-                if (preg_match('/^[a-z0-9+\/=]{8}/', $value) === 1) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return preg_match('~(?<![\p{L}\p{N}])(?:bearer[\s:=]|basic[\s:=]++[a-z0-9+/=]{8}|mcp-[a-z0-9_-]{16})~u', $lower) === 1;
     }
 
     private static function hasSecretUrl(string $text): bool

@@ -12,7 +12,8 @@ final readonly class Confirm
     public function __construct(private Guards $guards, private string $principal, private string $tool, private string $argsSha256) {}
 
     /**
-     * The dry run's answer with a confirm token, unless it has blockers.
+     * The dry run's answer with a confirm token, unless it has blockers. A two-step tool's dry
+     * run answers an object (a non-empty associative array or `stdClass`).
      *
      * @throws ToolError
      */

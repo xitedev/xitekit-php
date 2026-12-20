@@ -98,12 +98,13 @@ final class Tool
         return new self($name, $description, ToolKind::Read, null, Args::none(), static fn (mixed $ctx, array $args, Mode $mode): mixed => $run($ctx));
     }
 
-    /** Marks the tool as calling a service outside the application. */
+    /** The tool, marked as calling a service outside the application. */
     public function openWorld(): self
     {
-        $this->openWorld = true;
+        $tool = clone $this;
+        $tool->openWorld = true;
 
-        return $this;
+        return $tool;
     }
 
     public function isOpenWorld(): bool
@@ -118,9 +119,10 @@ final class Tool
      */
     public function accountSecurity(): self
     {
-        $this->accountSecurity = true;
+        $tool = clone $this;
+        $tool->accountSecurity = true;
 
-        return $this;
+        return $tool;
     }
 
     public function isAccountSecurity(): bool
@@ -159,13 +161,24 @@ final class Tool
     }
 
     /**
-     * Calls the tool for `$principal` with its guards; {@see Registry::call()} decides first.
-     * `$args` is the decoded `arguments` of the call: absent (null) or an object.
+     * Calls the tool for `$caller`, with its guards. It decides again what {@see Registry::call()}
+     * decides, so a tool handed out by {@see Registry::find()} never runs beyond the caller's
+     * permission, cap or level. `$args` is the decoded `arguments` of the call: absent (null) or
+     * an object.
      *
+     * @throws StepUp
      * @throws ToolError
      */
-    public function call(mixed $ctx, Principal $principal, Guards $guards, mixed $args): Ran
+    public function call(Caller $caller, mixed $ctx, mixed $args): Ran
     {
+        if (! $caller->reaches($this)) {
+            throw ToolError::unknownTool();
+        }
+        if (! $this->kind->level()->atMost($caller->token)) {
+            throw new StepUp($this->kind->level());
+        }
+        $principal = $caller->principal;
+        $guards = $caller->guards;
         if ($args === null) {
             $args = [];
         } elseif ($args instanceof stdClass) {
@@ -187,7 +200,8 @@ final class Tool
         $argsSha256 = Redact::canonicalSha256((object) $own);
         $key = $mode === Mode::Apply ? $write->idempotencyKey : null;
         if ($key !== null) {
-            $reserved = $guards->reserve($principalKey, $key, $this->name, $argsSha256);
+            $name = $this->name;
+            $reserved = self::guarded(static fn (): Reserved => $guards->reserve($principalKey, $key, $name, $argsSha256));
             switch ($reserved->kind) {
                 case ReservedKind::Fresh:
                     break;
@@ -218,6 +232,8 @@ final class Tool
             $value = $this->run($ctx, $own, $mode);
         } catch (ToolError $caught) {
             $error = $caught;
+        } catch (Throwable $caught) {
+            $error = ToolError::internal($caught);
         }
         if ($key !== null) {
             $outcome = match (true) {
@@ -227,10 +243,10 @@ final class Tool
             };
             try {
                 $guards->settle($principalKey, $key, $outcome);
-            } catch (ToolError $settleError) {
+            } catch (Throwable $settleError) {
                 // A write that happened answers as such; the key stays unsettled (never fresh again).
                 if ($error !== null) {
-                    throw $settleError;
+                    throw $settleError instanceof ToolError ? $settleError : ToolError::internal($settleError);
                 }
             }
         }
@@ -239,6 +255,25 @@ final class Tool
         }
 
         return new Ran($value);
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $guard
+     * @return T
+     *
+     * @throws ToolError
+     */
+    private static function guarded(Closure $guard): mixed
+    {
+        try {
+            return $guard();
+        } catch (ToolError $error) {
+            throw $error;
+        } catch (Throwable $error) {
+            throw ToolError::internal($error);
+        }
     }
 
     /**

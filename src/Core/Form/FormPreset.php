@@ -37,9 +37,9 @@ enum FormPreset: string
         return str_starts_with($this->value, 'profile.');
     }
 
-    /** A preset whose one-time inputs are two-factor codes (D76, D215). */
+    /** A preset whose one-time inputs are two-factor codes (D76, D215, D241, D242). */
     public function isTwoFactor(): bool
     {
-        return $this === self::TwoFactor || $this === self::ProfileTwoFactor || $this === self::ProfileSocial;
+        return in_array($this, [self::TwoFactor, self::ProfileTwoFactor, self::ProfileSocial, self::Consent, self::ProfileMcp], true);
     }
 }

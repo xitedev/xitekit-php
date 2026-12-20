@@ -99,6 +99,53 @@ final class MemoryGuards implements Guards
     }
 }
 
+final class BrokenGuards implements Guards
+{
+    public function __construct(private readonly MemoryGuards $inner, private readonly string $breaks) {}
+
+    public function reserve(string $principal, string $key, string $tool, string $argsSha256): Reserved
+    {
+        $this->breakIf('reserve');
+
+        return $this->inner->reserve($principal, $key, $tool, $argsSha256);
+    }
+
+    public function settle(string $principal, string $key, Settle $outcome): void
+    {
+        $this->breakIf('settle');
+        $this->inner->settle($principal, $key, $outcome);
+    }
+
+    public function seal(ConfirmClaims $claims): string
+    {
+        return $this->inner->seal($claims);
+    }
+
+    public function open(string $sealed): ?ConfirmClaims
+    {
+        return $this->inner->open($sealed);
+    }
+
+    public function spendOnce(string $nonce, int $expiresAt): bool
+    {
+        $this->breakIf('spend');
+
+        return $this->inner->spendOnce($nonce, $expiresAt);
+    }
+
+    public function clock(): int
+    {
+        return $this->inner->clock();
+    }
+
+    private function breakIf(string $step): void
+    {
+        if ($step === $this->breaks) {
+            throw new RuntimeException('redis at cache.internal refused');
+        }
+    }
+}
+
 final class ToolCtx
 {
     public int $writes = 0;
@@ -146,7 +193,7 @@ function mcpRegistry(): Registry
 }
 
 /** @param list<string> $permissions */
-function mcpCaller(MemoryGuards $guards, McpLevel $token = McpLevel::Full, McpMaxLevel $cap = McpMaxLevel::Full, array $permissions = ['items.view', 'items.manage'], ?Principal $principal = null): Caller
+function mcpCaller(Guards $guards, McpLevel $token = McpLevel::Full, McpMaxLevel $cap = McpMaxLevel::Full, array $permissions = ['items.view', 'items.manage'], ?Principal $principal = null): Caller
 {
     return new Caller($principal ?? Principal::personal(5, 9), $token, $cap, static fn (string $permission): bool => in_array($permission, $permissions, true), $guards);
 }
@@ -372,5 +419,125 @@ describe('MCP audit redaction (D243 item 10)', function (): void {
     it('hashes canonically', function (): void {
         expect(Redact::canonicalSha256(mcpArgs(['a' => 1, 'b' => [1, ['y' => 2, 'x' => 1]]])))->toBe(Redact::canonicalSha256(mcpArgs(['b' => [1, ['x' => 1, 'y' => 2]], 'a' => 1])))
             ->and(Redact::canonicalSha256(mcpArgs(['a' => 1])))->not->toBe(Redact::canonicalSha256(mcpArgs(['a' => '1'])));
+    });
+});
+
+describe('MCP guard denials', function (): void {
+    it('answers unknown for every tool at cap none, whoami included', function (): void {
+        $guards = new MemoryGuards;
+
+        expect(mcpRegistry()->listed(mcpCaller($guards, cap: McpMaxLevel::None)))->toBe([])
+            ->and(mcpError(fn () => mcpRegistry()->call(mcpCaller($guards, cap: McpMaxLevel::None), 'whoami', new ToolCtx, null))->getMessage())->toBe(ToolError::unknownTool()->getMessage());
+    });
+
+    it('never runs a found tool beyond the caller', function (): void {
+        $guards = new MemoryGuards;
+        $tool = mcpRegistry()->find('items_add');
+        $ctx = new ToolCtx;
+
+        expect(mcpError(fn () => $tool?->call(mcpCaller($guards, McpLevel::Read, McpMaxLevel::None, []), $ctx, mcpArgs(['name' => 'x'])))->getMessage())->toBe(ToolError::unknownTool()->getMessage())
+            ->and(mcpError(fn () => $tool?->call(mcpCaller($guards, McpLevel::Read), $ctx, mcpArgs(['name' => 'x']))))->toBeInstanceOf(StepUp::class)
+            ->and($ctx->writes)->toBe(0);
+    });
+
+    it('refuses guard arguments of another type, null included', function (mixed $value, string $name): void {
+        $ctx = new ToolCtx;
+        $error = mcpError(fn () => mcpRegistry()->call(mcpCaller(new MemoryGuards), 'items_add', $ctx, mcpArgs(['name' => 'x', $name => $value])));
+
+        expect($error->kind)->toBe(ToolErrorCode::Invalid)->and($ctx->writes)->toBe(0);
+    })->with([
+        'dry_run null' => [null, 'dry_run'],
+        'dry_run text' => ['true', 'dry_run'],
+        'dry_run one' => [1, 'dry_run'],
+        'key 15' => [str_repeat('k', 15), 'idempotency_key'],
+        'key 65' => [str_repeat('k', 65), 'idempotency_key'],
+        'key space' => ['key with a space 123', 'idempotency_key'],
+        'key non-ascii' => ['ключ-0123456789abcdef', 'idempotency_key'],
+    ]);
+
+    it('refuses confirm null and a reason short after a Unicode trim', function (): void {
+        $registry = mcpRegistry();
+        $guards = new MemoryGuards;
+
+        expect(mcpError(fn () => $registry->call(mcpCaller($guards), 'items_clear', new ToolCtx, mcpArgs(['confirm' => null, 'reason' => 'a long enough reason'])))->kind)->toBe(ToolErrorCode::Invalid)
+            ->and(mcpError(fn () => $registry->call(mcpCaller($guards), 'items_clear', new ToolCtx, mcpArgs(['confirm' => true, 'reason' => "\u{3000}123456789\u{3000}"])))->kind)->toBe(ToolErrorCode::ConfirmRequired);
+    });
+
+    it('answers a running key as a conflict and frees a key after a failure before the write', function (): void {
+        $guards = new MemoryGuards;
+        $ctx = new ToolCtx;
+        $registry = mcpRegistry();
+        $guards->reserve(Principal::personal(5, 9)->key(), 'held-0123456789abcd', 'items_add', Redact::canonicalSha256(mcpArgs(['name' => 'x'])));
+        $running = mcpError(fn () => $registry->call(mcpCaller($guards), 'items_add', $ctx, mcpArgs(['name' => 'x', 'idempotency_key' => 'held-0123456789abcd'])));
+        $otherTool = mcpError(fn () => $registry->call(mcpCaller($guards), 'items_fail', $ctx, mcpArgs(['idempotency_key' => 'held-0123456789abcd'])));
+        $badToken = mcpError(fn () => $registry->call(mcpCaller($guards), 'items_purge', $ctx, mcpArgs(['confirm' => true, 'reason' => 'remove the old items', 'confirm_token' => 'forged', 'idempotency_key' => 'free-0123456789abcd'])));
+
+        expect($running->kind)->toBe(ToolErrorCode::Conflict)
+            ->and($otherTool->kind)->toBe(ToolErrorCode::Conflict)
+            ->and($badToken->kind)->toBe(ToolErrorCode::ConfirmInvalid)
+            ->and(array_key_exists(Principal::personal(5, 9)->key().'|free-0123456789abcd', $guards->keys))->toBeFalse()
+            ->and($ctx->writes)->toBe(0);
+    });
+
+    it('turns a failing guard into an internal error and frees or keeps the key as the reference does', function (): void {
+        $memory = new MemoryGuards;
+        $ctx = new ToolCtx;
+        $registry = mcpRegistry();
+        $token = $registry->call(mcpCaller($memory), 'items_purge', $ctx, mcpArgs(['dry_run' => true]))->value->confirm_token;
+        $args = mcpArgs(['confirm' => true, 'reason' => 'remove the old items', 'confirm_token' => $token, 'idempotency_key' => 'spend-0123456789abc']);
+        $spend = mcpError(fn () => $registry->call(mcpCaller(new BrokenGuards($memory, 'spend')), 'items_purge', $ctx, $args));
+        $reserve = mcpError(fn () => $registry->call(mcpCaller(new BrokenGuards($memory, 'reserve')), 'items_add', $ctx, mcpArgs(['name' => 'x', 'idempotency_key' => 'reserve-0123456789a'])));
+        $settled = $registry->call(mcpCaller(new BrokenGuards($memory, 'settle')), 'items_add', $ctx, mcpArgs(['name' => 'y', 'idempotency_key' => 'settle-0123456789ab']));
+
+        expect($spend->kind)->toBe(ToolErrorCode::Internal)
+            ->and(json_encode($spend->toArray()))->not->toContain('cache.internal')
+            ->and(array_key_exists(Principal::personal(5, 9)->key().'|spend-0123456789abc', $memory->keys))->toBeFalse()
+            ->and($reserve->kind)->toBe(ToolErrorCode::Internal)
+            ->and($settled->value->applied)->toBeTrue()
+            ->and($ctx->writes)->toBe(1);
+    });
+
+    it('refuses confirm tokens of another tool, another kind or at expiry', function (): void {
+        $guards = new MemoryGuards;
+        $ctx = new ToolCtx;
+        $registry = mcpRegistry();
+        $apply = static fn (string $token) => mcpError(fn () => $registry->call(mcpCaller($guards), 'items_purge', $ctx, mcpArgs(['confirm' => true, 'reason' => 'remove the old items', 'confirm_token' => $token])));
+        $claims = $guards->open($registry->call(mcpCaller($guards), 'items_purge', $ctx, mcpArgs(['dry_run' => true]))->value->confirm_token);
+        assert($claims !== null);
+        $forge = static fn (array $change): string => $guards->seal(ConfirmClaims::fromArray(array_merge($claims->toArray(), $change)) ?? throw new LogicException);
+
+        expect($apply($forge(['tool' => 'items_clear']))->kind)->toBe(ToolErrorCode::ConfirmInvalid)
+            ->and($apply($forge(['kind' => 'other']))->kind)->toBe(ToolErrorCode::ConfirmInvalid)
+            ->and($apply($forge(['expires_at' => $guards->time]))->kind)->toBe(ToolErrorCode::ConfirmInvalid)
+            ->and($ctx->writes)->toBe(0);
+    });
+
+    it('checks secret shapes and stored errors strictly', function (): void {
+        $body = str_repeat('A', 43);
+
+        expect(TokenSecret::isShaped('xkmcp_pat_'.$body, TokenKind::Personal))->toBeTrue()
+            ->and(TokenSecret::isShaped('xkmcp_pat_'.substr($body, 1), TokenKind::Personal))->toBeFalse()
+            ->and(TokenSecret::isShaped('xkmcp_pat_'.$body.'A', TokenKind::Personal))->toBeFalse()
+            ->and(TokenSecret::isShaped('xkmcp_pat_'.$body."\n", TokenKind::Personal))->toBeFalse()
+            ->and(ToolError::fromArray(['code' => 'nope', 'message' => 'x'])->kind)->toBe(ToolErrorCode::Internal)
+            ->and(ToolError::fromArray(['code' => 'blocked'])->kind)->toBe(ToolErrorCode::Internal);
+    });
+
+    it('keeps secrets out of exports and array casts', function (): void {
+        $secret = TokenSecret::generate(TokenKind::Personal);
+
+        expect(var_export($secret, true))->not->toContain($secret->expose())
+            ->and(print_r((array) $secret, true))->not->toContain($secret->expose())
+            ->and(fn () => clone $secret)->toThrow(LogicException::class);
+    });
+
+    it('redacts other objects and bounds the scans', function (): void {
+        $started = hrtime(true);
+        $long = Redact::value(str_repeat('eyJ', 100_000).' '.str_repeat(' basic', 60_000));
+
+        expect(Redact::value(new ArrayObject(['password' => 'hunter2']))->password)->toBe(Redact::REDACTED)
+            ->and($long->bytes)->toBe(660_001)
+            ->and((hrtime(true) - $started) / 1e9)->toBeLessThan(1.0)
+            ->and(Redact::value(['note' => str_repeat('eyJ x ', 300)])->note)->toBe(str_repeat('eyJ x ', 300));
     });
 });

@@ -114,6 +114,6 @@ final class Registry
      */
     public function call(Caller $caller, string $name, mixed $ctx, mixed $args): Ran
     {
-        return $this->decide($caller, $name)->call($ctx, $caller->principal, $caller->guards, $args);
+        return $this->decide($caller, $name)->call($caller, $ctx, $args);
     }
 }

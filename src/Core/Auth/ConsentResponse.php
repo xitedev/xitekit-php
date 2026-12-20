@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Core\Auth;
 
 use InvalidArgumentException;
+use Xite\Xitekit\Core\Secret;
 
 /**
  * The answer of an `auth.consent` decision (`auth.schema.json#/$defs/consentResponse`, D241):
@@ -13,9 +14,15 @@ use InvalidArgumentException;
  */
 final readonly class ConsentResponse
 {
-    private function __construct(private string $redirect) {}
+    /** @var Secret<string> the redirect carries the code: it lives outside the object */
+    private Secret $redirect;
 
-    public static function redirectTo(string $redirect): self
+    private function __construct(#[\SensitiveParameter] string $redirect)
+    {
+        $this->redirect = new Secret($redirect);
+    }
+
+    public static function redirectTo(#[\SensitiveParameter] string $redirect): self
     {
         if (! Mcp::isConsentRedirect($redirect)) {
             throw new InvalidArgumentException("a consent answer's `redirect` is https on a public host name or http on a loopback address, without a fragment or userinfo (D241)");
@@ -27,7 +34,7 @@ final readonly class ConsentResponse
     /** @return array{redirect: string} */
     public function toArray(): array
     {
-        return ['redirect' => $this->redirect];
+        return ['redirect' => $this->redirect->expose()];
     }
 
     /** It carries an authorization code: never stored in a session, cache or queue payload. */

@@ -17,6 +17,7 @@ use Xite\Xitekit\Core\Auth\McpReauth;
 use Xite\Xitekit\Core\Auth\McpResponse;
 use Xite\Xitekit\Core\Auth\McpState;
 use Xite\Xitekit\Core\Auth\McpToken;
+use Xite\Xitekit\Core\Form\Field;
 use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Form\FormPreset;
 use Xite\Xitekit\Core\InvalidPayload;
@@ -126,6 +127,32 @@ describe('MCP pages (D241, D242)', function (): void {
         'consent without field' => [fn () => Form::preset(FormPreset::Consent, 'auth.consent', '/_xk/auth/consent')->consent(ConsentState::of(MCP_REQUEST, mcpClient(), 'agent.example.com', 'Dana', McpLevel::Write, McpLevel::Read)), 'needs a current-password input'],
         'profile code field missing' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/profile/mcp')->mcp(McpState::of('https://admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Code, [], [])), 'no code field'],
         'reauth code echoed' => [fn () => AuthForms::profileMcp(McpState::of('https://admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Code, [], []))->value('code', '123456'), 'never echoed'],
+        'redirect localhost suffix' => [fn () => ConsentResponse::redirectTo('http://localhost.evil.com/cb?code=a'), '`redirect`'],
+        'redirect userinfo' => [fn () => ConsentResponse::redirectTo('https://user@agent.example.com/cb?code=a'), '`redirect`'],
+        'redirect https port' => [fn () => ConsentResponse::redirectTo('https://agent.example.com:8443/cb?code=a'), '`redirect`'],
+        'redirect port zero' => [fn () => ConsentResponse::redirectTo('http://127.0.0.1:0/cb?code=a'), '`redirect`'],
+        'redirect port high' => [fn () => ConsentResponse::redirectTo('http://127.0.0.1:99999/cb?code=a'), '`redirect`'],
+        'redirect upper host' => [fn () => ConsentResponse::redirectTo('https://Agent.example.com/cb?code=a'), '`redirect`'],
+        'redirect trailing dot' => [fn () => ConsentResponse::redirectTo('https://agent.example.com./cb?code=a'), '`redirect`'],
+        'redirect home arpa' => [fn () => ConsentResponse::redirectTo('https://router.home.arpa/cb?code=a'), '`redirect`'],
+        'redirect localhost tld' => [fn () => ConsentResponse::redirectTo('https://a.localhost/cb?code=a'), '`redirect`'],
+        'redirect space' => [fn () => ConsentResponse::redirectTo('https://agent.example.com/cb?code=a b'), '`redirect`'],
+        'redirect too long' => [fn () => ConsentResponse::redirectTo('https://agent.example.com/cb?code='.str_repeat('a', 4100)), '`redirect`'],
+        'request id long' => [fn () => ConsentState::of(str_repeat('a', 129), mcpClient(), 'agent.example.com', 'Dana', McpLevel::Read, McpLevel::Read), '`request`'],
+        'request id newline' => [fn () => ConsentState::of(MCP_REQUEST."\n", mcpClient(), 'agent.example.com', 'Dana', McpLevel::Read, McpLevel::Read), '`request`'],
+        'blank account' => [fn () => ConsentState::of(MCP_REQUEST, mcpClient(), 'agent.example.com', "  \u{3000}", McpLevel::Read, McpLevel::Read), '`account`'],
+        'duplicate reauth' => [fn () => ConsentState::of(MCP_REQUEST, mcpClient(), 'agent.example.com', 'Dana', McpLevel::Full, McpLevel::Read)->reauth(McpLevel::Write, McpLevel::Write), 'twice'],
+        'days zero' => [fn () => LevelDays::of(0, 30, 7), 'lifetime'],
+        'days over' => [fn () => LevelDays::of(366, 30, 7), 'lifetime'],
+        'limit over' => [fn () => McpLimits::of(101, LevelDays::of(30, 30, 7)), '`limits.tokens`'],
+        'mcp url fragment' => [fn () => McpState::of('https://admin.example.com/mcp#x', McpMaxLevel::Read, McpReauth::Signin, [], []), '`mcpUrl`'],
+        'mcp url userinfo' => [fn () => McpState::of('https://u@admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Signin, [], []), '`mcpUrl`'],
+        'bad instant' => [fn () => McpToken::of(1, 'x', McpLevel::Read, 'xkmcp_pat_Ab12', '2026-12-01 09:00', '2027-12-01T09:00:00Z'), 'UTC instant'],
+        'duplicate connection ids' => [fn () => McpState::of('https://admin.example.com/mcp', McpMaxLevel::Write, McpReauth::Signin, [], [mcpConnection(), mcpConnection()]), 'ids are unique'],
+        'consent under profile' => [fn () => Form::preset(FormPreset::Consent, 'auth.consent', '/_xk/profile/consent')->consent(ConsentState::of(MCP_REQUEST, mcpClient(), 'agent.example.com', 'Dana', McpLevel::Read, McpLevel::Read)), '/_xk/'],
+        'profile under auth' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/auth/mcp')->mcp(McpState::of('https://admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Signin, [], [])), '/_xk/'],
+        'profile password field missing' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/profile/mcp')->mcp(McpState::of('https://admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Password, [], [])), 'no current-password input'],
+        'plain code field echoed' => [fn () => Form::preset(FormPreset::ProfileMcp, 'profile.mcp', '/_xk/profile/mcp')->mcp(McpState::of('https://admin.example.com/mcp', McpMaxLevel::Read, McpReauth::Code, [], []))->field(Field::text('code')->label('Code'))->value('code', '123456'), 'never echoed'],
         'password echoed' => [fn () => AuthForms::consent(ConsentState::of(MCP_REQUEST, mcpClient(), 'agent.example.com', 'Dana', McpLevel::Write, McpLevel::Read), McpReauth::Password)->value('current_password', 'hunter2'), 'D20'],
     ]);
 
@@ -133,6 +160,9 @@ describe('MCP pages (D241, D242)', function (): void {
         $answer = McpResponse::created(mcpToken(), 'xkmcp_pat_Ab12x9Fq3LmN0pQrS7tUvWyZ2aBcDeFgHiJkLmNoPqRsTuV');
 
         expect(print_r($answer, true))->not->toContain('x9Fq3')
+            ->and(var_export($answer, true))->not->toContain('x9Fq3')
+            ->and(print_r((array) $answer, true))->not->toContain('x9Fq3')
+            ->and(var_export(ConsentResponse::redirectTo('https://agent.example.com/cb?code=abc123'), true))->not->toContain('abc123')
             ->and(fn () => serialize($answer))->toThrow(LogicException::class)
             ->and(fn () => serialize(ConsentResponse::redirectTo('https://agent.example.com/cb?code=abc')))->toThrow(LogicException::class)
             ->and(Mcp::isTokenSecret('xkmcp_pat_Ab12x9Fq3LmN0pQrS7tUvWyZ2aBcDeFgHiJkLmNoPqRsTuV'))->toBeTrue();

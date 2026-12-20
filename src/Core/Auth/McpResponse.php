@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Core\Auth;
 
 use InvalidArgumentException;
+use Xite\Xitekit\Core\Secret;
 
 /**
  * The answer of a `profile.mcp` action (`auth.schema.json#/$defs/mcpResponse`, D242), sent
@@ -15,8 +16,14 @@ use InvalidArgumentException;
  */
 final class McpResponse
 {
+    /** @var Secret<array<string, mixed>> the answer lives outside the object: no dump, export or `(array)` cast shows the secret */
+    private readonly Secret $wire;
+
     /** @param array<string, mixed> $wire */
-    private function __construct(private readonly array $wire) {}
+    private function __construct(#[\SensitiveParameter] array $wire)
+    {
+        $this->wire = new Secret($wire);
+    }
 
     public static function created(McpToken $token, #[\SensitiveParameter] string $secret): self
     {
@@ -50,7 +57,12 @@ final class McpResponse
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return $this->wire;
+        return $this->wire->expose();
+    }
+
+    public function __clone()
+    {
+        throw new \LogicException('an MCP answer is not cloned');
     }
 
     public function __serialize(): array
@@ -61,7 +73,9 @@ final class McpResponse
     /** @return array<string, string> */
     public function __debugInfo(): array
     {
-        return ['answer' => implode(',', array_keys($this->wire)).(isset($this->wire['secret']) ? ' [secret redacted]' : '')];
+        $wire = $this->wire->expose();
+
+        return ['answer' => implode(',', array_keys($wire)).(isset($wire['secret']) ? ' [secret redacted]' : '')];
     }
 
     /** @return array<string, mixed> */
