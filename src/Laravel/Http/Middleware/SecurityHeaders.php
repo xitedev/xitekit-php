@@ -27,6 +27,13 @@ use Xite\Xitekit\Laravel\SecurityHeadersPolicy;
  */
 final class SecurityHeaders
 {
+    /**
+     * A request attribute: when `true`, the answer also gets `Content-Security-Policy:
+     * frame-ancestors 'none'` (a policy of its own, so it narrows whatever else applies) and
+     * `X-Frame-Options: DENY`, such as the MCP consent page (D241 item 6).
+     */
+    public const string DENY_FRAMING = 'xitekit.deny_framing';
+
     /** Bytes of the per-request CSP nonce (sent as 32 hex digits). */
     private const int NONCE_BYTES = 16;
 
@@ -90,6 +97,10 @@ final class SecurityHeaders
                 'add' => $headers->set($name, $value, false),
                 default => null,
             };
+        }
+        if ($request->attributes->get(self::DENY_FRAMING) === true) {
+            $headers->set('content-security-policy', "frame-ancestors 'none'", false);
+            $headers->set('x-frame-options', 'DENY');
         }
         if ($childCall) {
             // Exactly `no-store` (D131).

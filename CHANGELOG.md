@@ -72,6 +72,27 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   body of a `POST` to the registered revocation endpoint; `oauthRoutes()` refuses a token or
   revocation path another route (Passport) already holds. Route actions live on `McpRoutes`
   (no dependencies, cacheable) and answer `404` when no `McpServer` is bound.
+- D241, D243 (part d3): the authorization server's front channel. `McpServer::consentRoutes()`
+  (inside the app's `web` + `auth` group) registers `GET /oauth/authorize`, the consent page at
+  `McpApp::consentUrl()` and its decision `POST /_xk/auth/consent` (`McpConsent`). Until the
+  redirect URI is trusted (a known, enabled client that registered it exactly, on a host
+  `redirectHosts()` allows) every refusal is a `400` page; later ones go back to the agent with
+  `error`, `state` and `iss`. A checked request is stored for 10 minutes, bound to the actor and
+  a random value of the login session (5 pending per session); the page and the decision are
+  `no-store` and `no-referrer`, the page `X-Frame-Options: DENY`. `403` while impersonated or
+  without MCP access (before any metadata fetch), 20 authorizations a minute per actor. Approving
+  `write` or `full` re-authenticates (`McpReauthentication`: a fresh two-factor code for an
+  enrolled actor, through the new `TwoFactor::codeReauthentication()`; else the password, in the
+  throttle bucket of `PasswordChange`; else a sign-in within 5 minutes, without which such an
+  actor approves `read` only); a refusal leaves the request unspent. With a `TwoFactor` bound, a
+  session of an enrolled actor that has not passed its factor is refused. A new login session
+  never inherits pending requests (`McpConsent::endLogin()` on login and logout). The page gets
+  `Content-Security-Policy: frame-ancestors 'none'` next to any other policy
+  (`SecurityHeaders::DENY_FRAMING`). `McpGrants::approve()` counts and inserts under a per-actor
+  cache lock, so parallel approvals never pass the 20-grant limit. A client from a metadata document is shown verified only when its
+  document host and `https` redirect host are both `trustedClientHosts()`. New hooks
+  `impersonated()` and `account()` (required), `consentUrl()`, `trustedClientHosts()`,
+  `redirectHosts()` and `signedInAt()`.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

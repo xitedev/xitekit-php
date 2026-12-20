@@ -658,6 +658,28 @@ final class TwoFactor
     }
 
     /**
+     * The re-authentication by a fresh code (`values.code`: TOTP or recovery, single use, under
+     * the actor's lockout) whatever else the actor has: null when proved, otherwise the plain-JSON
+     * `422` or `429` answer, `403` for an actor without two-factor. For actions the spec has
+     * prove the second factor first, such as approving MCP access (D241 item 4, D243 item 6).
+     *
+     * @param  array<string, mixed>  $values
+     */
+    public function codeReauthentication(Authenticatable $user, #[SensitiveParameter] array $values): ?Response
+    {
+        if ($this->store->enrollment($user) === null) {
+            return self::refusal(403, 'This action is unauthorized.');
+        }
+        try {
+            $this->reauthenticateByCode($user, $values);
+        } catch (ValidationException|TooManyRequestsHttpException $refused) {
+            return self::refusedAnswer($refused);
+        }
+
+        return null;
+    }
+
+    /**
      * Whether this session passed the actor's current second factor in the current epoch (what
      * {@see Http\Middleware\TwoFactorGuard} checks): false for a session another session's
      * change, a confirm or a disable ended.
@@ -939,6 +961,19 @@ final class TwoFactor
 
             return;
         }
+        $this->reauthenticateByCode($user, $values);
+    }
+
+    /**
+     * A TOTP or recovery code of the enrolled actor under the D76 lockout, single use.
+     *
+     * @param  array<string, mixed>  $values
+     *
+     * @throws ValidationException|TooManyRequestsHttpException
+     */
+    private function reauthenticateByCode(Authenticatable $user, #[SensitiveParameter] array $values): void
+    {
+        $actor = $this->actor($user);
         $enrollment = $this->store->enrollment($user) ?? throw new LogicException('TwoFactor: no code re-authenticates an actor without two-factor');
         $code = is_string($values['code'] ?? null) ? trim($values['code']) : '';
         if ($code === '') {
@@ -987,6 +1022,12 @@ final class TwoFactor
         }
 
         return TwoFactorState::enabled(min($enrollment->recoveryCodesLeft, RecoveryCodes::MAX), ! $this->requires($user));
+    }
+
+    /** Whether the application requires `$user` to enroll ({@see requiredFor()}): the enrollment guard holds it at the setup page until it does. */
+    public function mustEnroll(Authenticatable $user): bool
+    {
+        return $this->requires($user);
     }
 
     private function requires(Authenticatable $user): bool

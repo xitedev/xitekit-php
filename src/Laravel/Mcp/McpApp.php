@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Request;
 use Xite\Xitekit\Core\Auth\LevelDays;
 use Xite\Xitekit\Core\Auth\McpMaxLevel;
 use Xite\Xitekit\Core\Mcp\Principal;
@@ -66,6 +67,45 @@ interface McpApp
 
     /** Records an OAuth security event; a throwable is logged and the action stands. */
     public function oauthAudit(OAuthAudit $entry): void;
+
+    /**
+     * Whether the session of `$request` is impersonated: the authorization endpoint, the consent
+     * page and its decision (and the profile's MCP actions) answer `403` then (D243 item 7). No
+     * default: an application that impersonates must say so.
+     */
+    public function impersonated(Request $request): bool;
+
+    /** The signed-in actor as the user menu names it, shown on the consent page (D241): 1 to 255 characters. */
+    public function account(Authenticatable $user): string;
+
+    /** The consent page's path, where the authorization endpoint sends the browser (D241 item 1). */
+    public function consentUrl(): string;
+
+    /**
+     * The hosts of client metadata document URLs the operator trusts: such a client is shown
+     * verified when its redirect is `https` on a trusted host too (never loopback, D243 item 4).
+     *
+     * @return list<string>
+     */
+    public function trustedClientHosts(): array;
+
+    /**
+     * The `https` redirect hosts agents may use when the application restricts them; null for
+     * any public host. Lowercase ASCII host names (punycode), without port or trailing dot; an
+     * empty list allows loopback redirects only, which are always allowed. A redirect elsewhere
+     * is the error page at authorization and is refused at the consent page and decision;
+     * grants already issued keep working until they end.
+     *
+     * @return ?list<string>
+     */
+    public function redirectHosts(): ?array;
+
+    /**
+     * When the actor of `$request` last signed in with a primary method (Unix seconds): an actor
+     * with neither password nor two-factor approves more than `read` only within 5 minutes of
+     * it. Null: such an actor approves `read` only.
+     */
+    public function signedInAt(Request $request): ?int;
 
     /** The call budget. */
     public function budget(): Budget;

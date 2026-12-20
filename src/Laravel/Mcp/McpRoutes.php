@@ -8,7 +8,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The route actions of {@see McpServer::routes()} and {@see McpServer::oauthRoutes()}: a
+ * The route actions of {@see McpServer::routes()} and {@see McpServer::oauthRoutes()} and
+ * {@see McpServer::consentRoutes()}: a
  * controller without dependencies (route caching works), serving the `McpServer` the
  * application bound, or a bare `404` when it bound none.
  */
@@ -42,6 +43,21 @@ final class McpRoutes
     public function oauthRevoke(Request $request): Response
     {
         return self::server()->oauth()->revoke($request);
+    }
+
+    public function oauthAuthorize(Request $request): Response
+    {
+        return self::server()->consent()->authorize($request, $request->user() ?? abort(401));
+    }
+
+    public function consentPage(Request $request): Response
+    {
+        return self::server()->consent()->page($request, $request->user() ?? abort(401));
+    }
+
+    public function consentDecision(Request $request): Response
+    {
+        return self::server()->consent()->decision($request, $request->user());
     }
 
     private static function server(): McpServer

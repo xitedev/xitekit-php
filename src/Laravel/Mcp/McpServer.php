@@ -20,6 +20,7 @@ use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 use Uri\WhatWg\Url;
+use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Auth\McpLevel;
 use Xite\Xitekit\Core\Mcp\OAuth\Metadata;
 use Xite\Xitekit\Core\Mcp\OAuth\Uri;
@@ -29,6 +30,8 @@ use Xite\Xitekit\Core\Mcp\Tool;
 use Xite\Xitekit\Core\Mcp\ToolError;
 use Xite\Xitekit\Core\Mcp\ToolErrorCode;
 use Xite\Xitekit\Core\Mcp\ToolKind;
+use Xite\Xitekit\Laravel\Http\Middleware\TwoFactorGuard;
+use Xite\Xitekit\Laravel\TwoFactor;
 
 /**
  * The `/mcp` endpoint (D243): bearer authentication before the body is read, the step-up
@@ -208,10 +211,41 @@ final class McpServer
         Route::post($base.Metadata::REVOKE_PATH, [McpRoutes::class, 'oauthRevoke']);
     }
 
+    /**
+     * Registers the authorization server's front channel for the signed-in actor: `GET
+     * /oauth/authorize` under {@see oauthBase()}, the consent page at the bound app's
+     * {@see McpApp::consentUrl()} and its decision `POST` {@see AuthForms::AUTH_CONSENT}. Call
+     * it inside the application's `web` group with its authentication middleware and
+     * {@see TwoFactorGuard} (a guest goes to the sign-in page and comes back), after binding the
+     * `McpServer`. With a {@see TwoFactor} bound, a session of an enrolled actor that has not
+     * passed its factor is refused here too.
+     */
+    public static function consentRoutes(): void
+    {
+        self::endpoint() ?? throw new InvalidArgumentException('mcp: set `xitekit.mcp.path` before registering the consent routes');
+        $server = app()->bound(self::class) ? app(self::class) : throw new InvalidArgumentException('mcp: bind the McpServer before registering the consent routes');
+        $authorize = self::oauthBase().Metadata::AUTHORIZE_PATH;
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if ($route->uri() === ltrim($authorize, '/') && in_array('GET', $route->methods(), true)) {
+                // Another package (Passport) took it.
+                throw new InvalidArgumentException("mcp: GET {$authorize} is already a route; set `xitekit.mcp.oauth_path` (and the issuer) to another path");
+            }
+        }
+        Route::get($authorize, [McpRoutes::class, 'oauthAuthorize']);
+        Route::get(McpConsent::checkedConsentUrl($server->app()->consentUrl()), [McpRoutes::class, 'consentPage']);
+        Route::post(AuthForms::AUTH_CONSENT, [McpRoutes::class, 'consentDecision']);
+    }
+
     /** The authorization server's back channel. */
     public function oauth(): McpOAuth
     {
         return new McpOAuth($this, $this->db);
+    }
+
+    /** The authorization server's front channel. */
+    public function consent(): McpConsent
+    {
+        return new McpConsent($this, $this->db);
     }
 
     /**

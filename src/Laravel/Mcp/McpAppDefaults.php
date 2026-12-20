@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\Mcp;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Uri\WhatWg\Url;
 use Xite\Xitekit\Core\Auth\LevelDays;
@@ -58,6 +59,30 @@ abstract class McpAppDefaults implements McpApp
         }
 
         return $addresses;
+    }
+
+    /** `/oauth/authorize/consent`. */
+    public function consentUrl(): string
+    {
+        return '/oauth/authorize/consent';
+    }
+
+    /** None: every client is shown unverified. */
+    public function trustedClientHosts(): array
+    {
+        return [];
+    }
+
+    /** Any public host. */
+    public function redirectHosts(): ?array
+    {
+        return null;
+    }
+
+    /** Unknown: an actor without password or two-factor approves `read` only. */
+    public function signedInAt(Request $request): ?int
+    {
+        return null;
     }
 
     public function grantDays(): LevelDays
