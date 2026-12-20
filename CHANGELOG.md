@@ -33,6 +33,19 @@ with every actor it lists, on SQLite, PostgreSQL and MySQL.
   differ are refused), client authentication, token and revocation requests
   (`ClientCredentials`, `TokenRequest`) and the token answer (`TokenResponse`); parameters,
   credentials and tokens are held in `Secret`.
+- D243 (part c): the MCP server on Laravel. The package migration adds the `xk_mcp_*` tables
+  (owners, principals and keys matched by SHA-256 keys, times in Unix seconds). `McpTokens`:
+  personal tokens (create, re-level with compare-and-set and secret rotation on a raise,
+  revoke), `revokeAll()` for the actor's lifecycle, the bearer check of personal and OAuth
+  access tokens (live grant, enabled client, our resource), use tracking and `prune()`
+  (`xitekit:mcp:prune`, hourly). `McpGuards`: idempotency keys, sealed confirm tokens and spent
+  nonces. `McpServer`: a stateless JSON-RPC transport without SDK (`initialize`, `ping`,
+  `tools/list`, `tools/call`, notifications `202`; protocol versions 2024-11-05 to 2025-11-25),
+  header-only bearer authentication before the body, `Origin` allowlist, `401` challenges naming
+  the protected resource metadata, `403 insufficient_scope` step-up, request, call and
+  concurrency budgets, throttled refused tokens per address, and the redacted call audit
+  (`McpApp`, `McpAppDefaults`). `RefuseMcpTokens` (global, installed by
+  `XitekitServiceProvider::middleware()`) answers `401` when an MCP token reaches any other route.
 - D247: `TableQuery::order()` gives the full row order (the
   sort keys with NULLs last in both directions, or first for `Column::sortNullsFirst()`, then
   the resource key), `OrderKey::sql()` writes it per database and `Laravel\TableOrder` applies

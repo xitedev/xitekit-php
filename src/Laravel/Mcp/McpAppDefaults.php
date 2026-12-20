@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Xite\Xitekit\Laravel\Mcp;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Log;
+use Uri\WhatWg\Url;
+
+/** The optional hooks of {@see McpApp} with their defaults. */
+abstract class McpAppDefaults implements McpApp
+{
+    /** {@see mcpUrl()} without its last `/mcp` segment, else its origin. */
+    public function issuer(): string
+    {
+        $url = rtrim($this->mcpUrl(), '/');
+        if (str_ends_with($url, '/mcp')) {
+            $base = substr($url, 0, -4);
+            if (substr_count($base, '/') >= 2 && ! str_ends_with($base, '/') && ! str_ends_with($base, ':/')) {
+                return $base;
+            }
+        }
+        $parsed = Url::parse($url);
+
+        return $parsed === null ? '' : $parsed->getScheme().'://'.$parsed->getAsciiHost().($parsed->getPort() === null ? '' : ':'.$parsed->getPort());
+    }
+
+    /** 120 reads, 30 writes and 10 destructive calls a minute, 4 at once, 300 requests a minute, 1 MiB bodies. */
+    public function budget(): Budget
+    {
+        return new Budget;
+    }
+
+    /** A log entry on the default channel. */
+    public function audit(Authenticatable $user, CallAudit $entry): void
+    {
+        Log::info('MCP tool call', ['xitekit_mcp' => $entry->toArray()]);
+    }
+}
