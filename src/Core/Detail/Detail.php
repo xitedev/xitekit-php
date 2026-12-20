@@ -278,31 +278,53 @@ final class Detail implements JsonSerializable
         return $this;
     }
 
-    /** @return list<DetailItem> the declared meta items, sent or not (D248 `describe-page`) */
+    /**
+     * The declared parts, sent or not (D248 `describe-page`).
+     *
+     * @internal
+     *
+     * @return list<DetailItem>
+     */
     public function declaredMeta(): array
     {
         return $this->meta;
     }
 
-    /** @return list<DetailSection> */
+    /**
+     * @internal
+     *
+     * @return list<DetailSection>
+     */
     public function declaredSections(): array
     {
         return $this->sections;
     }
 
-    /** @return list<DetailBlock|StatWidget|TableWidget|ChartWidget> */
+    /**
+     * @internal
+     *
+     * @return list<DetailBlock|StatWidget|TableWidget|ChartWidget>
+     */
     public function declaredBlocks(): array
     {
         return $this->blocks ?? [];
     }
 
-    /** @return list<Command> */
+    /**
+     * @internal
+     *
+     * @return list<Command>
+     */
     public function declaredButtons(): array
     {
         return $this->buttons;
     }
 
-    /** @return list<Widget> */
+    /**
+     * @internal
+     *
+     * @return list<Widget>
+     */
     public function declaredWidgets(): array
     {
         return $this->widgets ?? [];

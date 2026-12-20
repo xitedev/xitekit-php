@@ -610,13 +610,19 @@ final class Column
         return $cells;
     }
 
-    /** Resolve `can()` gates here and on stack children. */
-    /** @return list<Column> a stack's declared children, sent or not */
+    /**
+     * A stack's declared children, sent or not (D248 `describe-page`).
+     *
+     * @internal
+     *
+     * @return list<Column>
+     */
     public function declaredColumns(): array
     {
         return $this->columns ?? [];
     }
 
+    /** Resolve `can()` gates here and on stack children. */
     public function authorize(Permissions $permissions): void
     {
         $this->gate()->authorize($permissions);

@@ -67,7 +67,11 @@ final class Gate
         return $this->allowed ?? true;
     }
 
-    /** The first permission the entry requires, or `null` (D248 `describe-page`). */
+    /**
+     * The first permission the entry requires, or `null` (D248 `describe-page`).
+     *
+     * @internal
+     */
     public function ability(): ?string
     {
         return $this->required[0] ?? null;

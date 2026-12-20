@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Laravel\DevMcp;
 
 use Illuminate\Container\Container;
-use Illuminate\Http\Request;
 use Illuminate\Support\Env;
 use stdClass;
 use Xite\Xitekit\Core\DevMcp\DevSchema;
@@ -247,7 +246,7 @@ final class DevServer
     {
         $path = substr($route, 0, strcspn($route, '?#'));
         try {
-            $matched = Container::getInstance()->make('router')->getRoutes()->match(Request::create($path, 'GET'));
+            $matched = Container::getInstance()->make('router')->getRoutes()->match(PageRun::request($route));
         } catch (\Throwable) {
             return false;
         }

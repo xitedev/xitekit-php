@@ -61,7 +61,11 @@ final class TableWidget extends Widget
         return $this;
     }
 
-    /** The embedded table, `null` for a lazy widget. */
+    /**
+     * The embedded table, `null` for a lazy widget (D248 `describe-page`).
+     *
+     * @internal
+     */
     public function embeddedTable(): ?Table
     {
         return $this->table;

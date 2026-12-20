@@ -312,6 +312,8 @@ final class Table implements JsonSerializable
     /**
      * The declared commands by group, sent or not (D248 `describe-page`).
      *
+     * @internal
+     *
      * @return array{global: list<Command>, row: list<Command>, actions: list<Command>}
      */
     public function declaredCommands(): array

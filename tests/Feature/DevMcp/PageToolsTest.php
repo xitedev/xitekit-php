@@ -6,11 +6,13 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Xite\Xitekit\Core\Detail\Detail;
 use Xite\Xitekit\Core\Detail\DetailItem;
 use Xite\Xitekit\Core\Detail\DetailSection;
@@ -57,6 +59,10 @@ final class DevPagesApp implements DevMcpApp
             DevPage::at('/dev/mails', PageKind::Table),
             DevPage::at('/dev/calls-out', PageKind::Table),
             DevPage::at('/dev/commits', PageKind::Table),
+            DevPage::at('/dev/purges', PageKind::Table),
+            DevPage::at('/dev/reconnects', PageKind::Table),
+            DevPage::at('/dev/raw-commits', PageKind::Table),
+            DevPage::at('/dev/stores', PageKind::Table),
         ];
     }
 
@@ -94,6 +100,10 @@ function devOpen(): DevServer
 }
 
 beforeEach(function (): void {
+    // A file, so that a purged or reconnected connection finds the same database.
+    $this->databaseFile = tempnam(sys_get_temp_dir(), 'xk-dev-mcp-');
+    config(['database.connections.testing.database' => $this->databaseFile]);
+    DB::purge('testing');
     AdapterApp::install();
     Pages::shareUsing(fn () => SharedProps::guest('en'));
     Schema::create('dev_users', function (Blueprint $table): void {
@@ -147,6 +157,32 @@ beforeEach(function (): void {
 
             return Pages::render(devItemsTable($request));
         });
+        Route::get('/dev/purges', function (Request $request) {
+            DB::purge();
+            DB::table('dev_writes')->insert(['note' => 'after a purge']);
+
+            return Pages::render(devItemsTable($request));
+        });
+        Route::get('/dev/reconnects', function (Request $request) {
+            DB::reconnect();
+            DB::table('dev_writes')->insert(['note' => 'after a reconnect']);
+
+            return Pages::render(devItemsTable($request));
+        });
+        Route::get('/dev/raw-commits', function (Request $request) {
+            DB::table('dev_writes')->insert(['note' => 'raw commit']);
+            DB::unprepared('COMMIT');
+
+            return Pages::render(devItemsTable($request));
+        });
+        Route::get('/dev/stores', function (Request $request) {
+            $seen = Cache::store('file')->get('marker');
+            Cache::store('file')->put('marker', 'kept');
+            Storage::disk('local')->put('dev-mcp-marker.txt', 'written');
+            $page = devItemsTable($request);
+
+            return $seen === null ? Pages::render($page) : abort(409);
+        });
         Route::get('/_xk/form/profile', fn (Request $request) => response()->json(
             Form::make('profile', '/_xk/form/profile')->field(Field::text('name'))->modal()->authorize(devPermissions($request))->toArray(),
         ));
@@ -154,6 +190,7 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
+    @unlink($this->databaseFile);
     putenv(DevServer::ENABLE_VARIABLE);
     unset($_ENV[DevServer::ENABLE_VARIABLE], $_SERVER[DevServer::ENABLE_VARIABLE]);
     Pages::forgetResolver();
@@ -234,4 +271,25 @@ it('runs nothing for an unknown user, an unlisted route or a route another handl
     expect(devOpen()->call('page-schema', (object) ['route' => '/dev/items']))->toBe([false, '`as` is required.'])
         ->and(devOpen()->call('page-schema', (object) ['route' => '/dev/items', 'as' => '']))->toBe([false, '`as` must be a user key: a string of 1 to 200 characters or a safe integer.'])
         ->and(devOpen()->call('describe-page', (object) ['route' => '/dev/items', 'as' => '1', 'method' => 'POST']))->toBe([false, 'Unknown argument `method`.']);
+});
+
+it('holds a connection the page purges or reconnects', function (string $route): void {
+    [$ok, $answer] = devOpen()->call('page-schema', (object) ['route' => $route, 'as' => '1']);
+    expect($ok)->toBeTrue()->and($answer->status)->toBe(200)
+        ->and(DB::table('dev_writes')->count())->toBe(0);
+})->with(['/dev/purges', '/dev/reconnects']);
+
+it('reports a raw commit behind the transaction counter', function (): void {
+    [$ok, $message] = devOpen()->call('page-schema', (object) ['route' => '/dev/raw-commits', 'as' => '1']);
+    expect($ok)->toBeFalse()->and($message)->toContain('ended the server\'s database transaction');
+});
+
+it('keeps every named cache store and disk out of the real backends, emptied for each run', function (): void {
+    $server = devOpen();
+    foreach ([1, 2] as $run) {
+        [$ok, $answer] = $server->call('page-schema', (object) ['route' => '/dev/stores', 'as' => '1']);
+        expect($ok)->toBeTrue()->and($answer->status)->toBe(200, "run {$run}");
+    }
+    expect(file_exists(storage_path('app/dev-mcp-marker.txt')))->toBeFalse()
+        ->and(file_exists(storage_path('app/private/dev-mcp-marker.txt')))->toBeFalse();
 });

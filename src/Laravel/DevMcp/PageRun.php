@@ -24,12 +24,16 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
+use Xite\Xitekit\Core\Dashboard\Dashboard;
 use Xite\Xitekit\Core\DevMcp\Describe;
+use Xite\Xitekit\Core\Form\Form;
 use Xite\Xitekit\Core\Lint\Lint;
 use Xite\Xitekit\Core\Page;
+use Xite\Xitekit\Core\Table\Table;
 use Xite\Xitekit\Laravel\Http\Middleware\SessionBeforeCsrf;
 use Xite\Xitekit\Laravel\Pages;
 
@@ -50,6 +54,8 @@ final class PageRun
     /** The largest answer read. */
     public const int MAX_ANSWER_BYTES = 1024 * 1024;
 
+    private const string UNHELD = 'A database connection of the application could not open a transaction, so the page did not run.';
+
     /** Transactions the server opens on each connection. */
     private const int LEVELS = 2;
 
@@ -60,7 +66,7 @@ final class PageRun
     /** The application the fakes and stores were set up in. */
     private static ?Container $containedIn = null;
 
-    /** @var array<string, array{0: Connection, 1: int}> connections in the run, by name, with their level before it */
+    /** @var array<int, array{0: Connection, 1: int}> connections in the run, by object id, with their level before it */
     private static array $held = [];
 
     /** Whether a connection could not be held. */
@@ -96,8 +102,8 @@ final class PageRun
         self::$unheld = false;
         try {
             $database = Container::getInstance()->make(DatabaseManager::class);
-            foreach ($database->getConnections() as $name => $connection) {
-                self::hold((string) $name, $connection);
+            foreach ($database->getConnections() as $connection) {
+                self::hold($connection);
             }
             $user = $app->actAs($key);
             if ($user === null) {
@@ -114,6 +120,9 @@ final class PageRun
             self::$captured = null;
             $kept = self::release();
         }
+        if (self::$unheld) {
+            throw new ToolRefusal(self::UNHELD);
+        }
         if (! $kept) {
             throw new ToolRefusal('The page ended the server\'s database transaction, so its writes may have stayed; give the server a database account that may only read (docs/guide/coding-agents.md).');
         }
@@ -121,10 +130,28 @@ final class PageRun
         return self::read($response, $page);
     }
 
-    /** The fakes and in-process stores, once for the server's process. */
+    /** The fakes and in-process stores, once for the server's process; the stores emptied for each run. */
     private static function contain(): void
     {
-        if (self::$containedIn !== Container::getInstance()) {
+        $app = Container::getInstance();
+        if (self::$containedIn !== $app) {
+            $config = $app->make('config');
+            // Every named store and connection, not only the defaults: a handler may name one.
+            $stores = $config->get('cache.stores');
+            $config->set('cache.stores', array_map(static fn (): array => ['driver' => 'array', 'serialize' => true], is_array($stores) ? $stores : []) + ['array' => ['driver' => 'array', 'serialize' => true]]);
+            $config->set(['cache.default' => 'array', 'cache.limiter' => 'array', 'session.driver' => 'array']);
+            $connections = $config->get('broadcasting.connections');
+            $config->set('broadcasting.connections', array_map(static fn (): array => ['driver' => 'null'], is_array($connections) ? $connections : []) + ['null' => ['driver' => 'null']]);
+            $config->set('broadcasting.default', 'null');
+            $app->make(BroadcastManager::class)->forgetDrivers();
+            $cache = $app->make('cache');
+            $cache->forgetDriver(array_keys(is_array($stores) ? $stores : []));
+            $cache->setDefaultDriver('array');
+            $app->make('session')->setDefaultDriver('array');
+            foreach (['cache.store', 'session.store', RateLimiter::class, 'mailer'] as $instance) {
+                $app->forgetInstance($instance);
+            }
+            Cache::clearResolvedInstances();
             Mail::fake();
             Notification::fake();
             Queue::fake();
@@ -133,45 +160,49 @@ final class PageRun
             Http::preventStrayRequests();
             Process::fake();
             Process::preventStrayProcesses();
-            $app = Container::getInstance();
-            $config = $app->make('config');
-            $config->set('broadcasting.default', 'null');
-            $app->make(BroadcastManager::class)->forgetDrivers();
-            $config->set(['cache.default' => 'array', 'cache.limiter' => 'array', 'session.driver' => 'array']);
-            $app->make('cache')->setDefaultDriver('array');
-            $app->make('session')->setDefaultDriver('array');
-            foreach (['cache.store', 'session.store', RateLimiter::class] as $instance) {
-                $app->forgetInstance($instance);
+            $disks = $config->get('filesystems.disks');
+            foreach (array_keys(is_array($disks) ? $disks : []) as $disk) {
+                Storage::fake((string) $disk);
             }
-            Cache::clearResolvedInstances();
             Event::listen(ConnectionEstablished::class, static function (ConnectionEstablished $event): void {
                 if (self::$active) {
-                    self::hold($event->connectionName, $event->connection);
+                    self::hold($event->connection);
                 }
             });
             self::$containedIn = $app;
         }
-        $session = Container::getInstance()->make('session')->driver();
-        if (! Cache::getStore() instanceof ArrayStore || ! $session instanceof Store || ! $session->getHandler() instanceof ArraySessionHandler) {
+        $config = $app->make('config');
+        $stores = $config->get('cache.stores');
+        foreach (array_keys(is_array($stores) ? $stores : []) as $name) {
+            $store = Cache::store((string) $name)->getStore();
+            if (! $store instanceof ArrayStore) {
+                throw new ToolRefusal('The page tools could not keep the cache and session stores in the process.');
+            }
+            // Nothing a run cached, counted or locked reaches the next run.
+            $store->flush();
+        }
+        $session = $app->make('session')->driver();
+        if (! $session instanceof Store || ! $session->getHandler() instanceof ArraySessionHandler) {
             throw new ToolRefusal('The page tools could not keep the cache and session stores in the process.');
         }
     }
 
-    private static function hold(string $name, Connection $connection): void
+    /** Opens the server's transactions on `$connection`, again after a reconnect reset them. */
+    private static function hold(Connection $connection): void
     {
-        if (isset(self::$held[$name])) {
-            return;
-        }
+        $id = spl_object_id($connection);
         try {
-            $before = $connection->transactionLevel();
-            self::$held[$name] = [$connection, $before];
-            for ($i = 0; $i < self::LEVELS; $i++) {
+            if (! isset(self::$held[$id])) {
+                self::$held[$id] = [$connection, $connection->transactionLevel()];
+            }
+            $before = self::$held[$id][1];
+            while ($connection->transactionLevel() < $before + self::LEVELS) {
                 $connection->beginTransaction();
             }
         } catch (\Throwable) {
             // A connection that cannot open a transaction runs nothing in this call.
             self::$unheld = true;
-            throw new ToolRefusal('A database connection of the application could not open a transaction, so the page did not run.');
+            throw new ToolRefusal(self::UNHELD);
         }
     }
 
@@ -181,7 +212,13 @@ final class PageRun
         $kept = ! self::$unheld;
         foreach (self::$held as [$connection, $before]) {
             try {
-                if ($connection->transactionLevel() < $before + self::LEVELS) {
+                $pdo = $connection->getRawPdo();
+                if ($pdo === null) {
+                    // Disconnected: the server drops an open transaction with the session.
+                    continue;
+                }
+                // A raw `COMMIT` or MySQL DDL ends the transaction behind Laravel's counter.
+                if ($connection->transactionLevel() < $before + self::LEVELS || ! $pdo instanceof \PDO || ! $pdo->inTransaction()) {
                     $kept = false;
                 }
                 if ($connection->transactionLevel() > $before) {
@@ -214,17 +251,27 @@ final class PageRun
         }
         $auth->guard($guard)->setUser($user);
 
-        $headers = str_starts_with($route, DevServer::PROTOCOL_PREFIX)
-            // As the renderer sends its plain-JSON calls (D24).
-            ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_XITEKIT' => '1']
-            : ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_X_INERTIA_VERSION' => (string) Inertia::getVersion()];
-        $origin = rtrim(is_string(config('app.url')) ? config('app.url') : 'http://localhost', '/');
-        $request = Request::create($origin.$route, 'GET', server: [...$headers, 'HTTP_SEC_FETCH_SITE' => 'same-origin']);
+        $request = self::request($route);
         $kernel = $app->make(Kernel::class);
         $response = $kernel->handle($request);
         $kernel->terminate($request, $response);
 
         return $response;
+    }
+
+    /**
+     * The GET of `$route` as the renderer sends it from the application's origin: the request
+     * the route check matches and the kernel then handles.
+     */
+    public static function request(string $route): Request
+    {
+        $headers = str_starts_with($route, DevServer::PROTOCOL_PREFIX)
+            // As the renderer sends its plain-JSON calls (D24).
+            ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_XITEKIT' => '1']
+            : ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_X_INERTIA_VERSION' => (string) Inertia::getVersion()];
+        $origin = rtrim(is_string(config('app.url')) ? config('app.url') : 'http://localhost', '/');
+
+        return Request::create($origin.$route, 'GET', server: [...$headers, 'HTTP_SEC_FETCH_SITE' => 'same-origin']);
     }
 
     /** @throws ToolRefusal */
@@ -249,7 +296,14 @@ final class PageRun
         if ($response->headers->get('X-Inertia') === 'true') {
             $props = $decoded->props ?? null;
             $schema = $props instanceof stdClass ? ($props->schema ?? null) : null;
-            if (($decoded->component ?? null) !== 'Xitekit' || ! $schema instanceof stdClass || ! self::valid($schema, $page !== null)) {
+            if (! $schema instanceof stdClass) {
+                return new self($status);
+            }
+            // Only the page the answer carries: a handler may have rendered another one first.
+            if ($page !== null && ($schema->kind ?? null) !== self::kindOf($page)) {
+                $page = null;
+            }
+            if (($decoded->component ?? null) !== 'Xitekit' || ! self::valid($schema, $page !== null)) {
                 return new self($status);
             }
             $shared = $props->xk ?? null;
@@ -267,6 +321,16 @@ final class PageRun
         }
 
         return new self($status, null, $decoded, null, Describe::payload(self::assoc($decoded)));
+    }
+
+    private static function kindOf(Page $page): string
+    {
+        return match (true) {
+            $page->builder() instanceof Table => 'table',
+            $page->builder() instanceof Form => 'form',
+            $page->builder() instanceof Dashboard => 'dashboard',
+            default => 'detail',
+        };
     }
 
     /** A Xitekit payload: built by the builders, or one of the four kinds without a rule broken. */

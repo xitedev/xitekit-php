@@ -125,7 +125,11 @@ final class Dashboard implements JsonSerializable
         return $this->widgets;
     }
 
-    /** @return list<Command> the declared page commands, sent or not */
+    /**
+     * @internal D248 `describe-page`
+     *
+     * @return list<Command> the declared page commands, sent or not
+     */
     public function declaredButtons(): array
     {
         return $this->buttons;
