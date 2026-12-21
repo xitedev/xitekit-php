@@ -117,6 +117,12 @@ or `testing` environment. It reads the installed docs, lists pages, and runs a p
 rolled-back transactions with everything outbound faked; see
 [docs/guide/coding-agents.md](docs/guide/coding-agents.md).
 
+Typed column names (XIT-568): every builder takes a name as text or as a case of a
+string-backed enum. `php artisan xitekit:columns App\\Models\\Product` writes `ProductColumn`
+from the table, so `Column::text(ProductColumn::Name)` gets IDE completion and rename refactoring;
+`xitekit:columns --all --check` in a test fails when an enum falls behind a migration; see
+[docs/guide/typed-columns.md](docs/guide/typed-columns.md).
+
 ## Scope and non-goals
 
 xitekit is a toolkit for building admin and cabinet interfaces; products are built on it. It

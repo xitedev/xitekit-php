@@ -34,6 +34,15 @@ for existing applications.
   is no record; every answer is `no-store`, refusals bare. The case runner compares the change
   log's list page (subject `changeLog`), and `access/change-log` is green.
 
+- XIT-571 (typed column references, XIT-568; no spec change): every name parameter of the
+  builders (`Column`, `Filter`, `Field` constructors, `sortable`, `filterable`, `dependsOn`,
+  `dependsOnSensitive`, `resetOnChange`, `Table::sort`, `sortableRowsBy`, `Search`, `SearchRelation`,
+  `Row::cell`, `Cell::quickFilter`, `Decoration::quickFilter`, `FormStep::of`, `Form::value`,
+  `withoutField`, `rulesClient`, `DetailItem::make`, `ChangeItem`, the change-log reader) takes
+  `string|BackedEnum`; an int-backed case is refused. `php artisan xitekit:columns` writes a
+  string-backed enum per model table under `xitekit.columns.path` (`--all`, `--check` fails on
+  drift, `--force` keeps `#[Virtual]` cases). Guide: `docs/guide/typed-columns.md`.
+
 Spec 1.8.0 (`98aede8`) brought the development MCP server for coding agents
 (D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;
 nothing changes for existing applications.

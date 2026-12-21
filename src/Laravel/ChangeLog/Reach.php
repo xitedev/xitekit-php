@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\ChangeLog;
 
+use BackedEnum;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 
 /**
  * The rows of a table an actor reaches (D249 item 7.3): all of them (the scope bypass) or those
@@ -49,8 +51,8 @@ final readonly class Reach
      *
      * @throws InvalidArgumentException
      */
-    public static function team(string $column, string|int|bool|null $value): self
+    public static function team(string|BackedEnum $column, string|int|bool|null $value): self
     {
-        return self::where([$column => $value]);
+        return self::where([Name::of($column) => $value]);
     }
 }

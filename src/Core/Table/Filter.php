@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Xite\Xitekit\Core\Access\Gated;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\InvalidPayload;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\SelectOption;
 
@@ -56,29 +57,29 @@ final class Filter
         Check::name($name, 'filter name');
     }
 
-    public static function of(FilterType $type, string $name): self
+    public static function of(FilterType $type, string|BackedEnum $name): self
     {
-        return new self($type, $name);
+        return new self($type, Name::of($name));
     }
 
-    public static function text(string $name): self
+    public static function text(string|BackedEnum $name): self
     {
-        return new self(FilterType::Text, $name);
+        return new self(FilterType::Text, Name::of($name));
     }
 
-    public static function number(string $name): self
+    public static function number(string|BackedEnum $name): self
     {
-        return new self(FilterType::Number, $name);
+        return new self(FilterType::Number, Name::of($name));
     }
 
-    public static function boolean(string $name): self
+    public static function boolean(string|BackedEnum $name): self
     {
-        return new self(FilterType::Boolean, $name);
+        return new self(FilterType::Boolean, Name::of($name));
     }
 
-    public static function select(string $name): self
+    public static function select(string|BackedEnum $name): self
     {
-        return new self(FilterType::Select, $name);
+        return new self(FilterType::Select, Name::of($name));
     }
 
     /**
@@ -87,12 +88,12 @@ final class Filter
      *
      * @param  class-string<BackedEnum>  $enum
      */
-    public static function selectEnum(string $name, string $enum): self
+    public static function selectEnum(string|BackedEnum $name, string $enum): self
     {
         $filter = self::select($name);
         $cases = $enum::cases();
         if ($cases === []) {
-            throw new InvalidArgumentException("Filter::selectEnum: `{$name}` has no cases");
+            throw new InvalidArgumentException("Filter::selectEnum: `{$filter->name}` has no cases");
         }
         foreach ($cases as $case) {
             $label = method_exists($case, 'label') ? $case->label() : $case->name;
@@ -103,28 +104,28 @@ final class Filter
     }
 
     /** A select whose options come from `GET {endpoint}/options/{options}`. */
-    public static function asyncSelect(string $name, string $options): self
+    public static function asyncSelect(string|BackedEnum $name, string $options): self
     {
-        return (new self(FilterType::AsyncSelect, $name))->source($options);
+        return (new self(FilterType::AsyncSelect, Name::of($name)))->source($options);
     }
 
-    public static function date(string $name): self
+    public static function date(string|BackedEnum $name): self
     {
-        return new self(FilterType::Date, $name);
+        return new self(FilterType::Date, Name::of($name));
     }
 
-    public static function dateRange(string $name): self
+    public static function dateRange(string|BackedEnum $name): self
     {
-        $filter = new self(FilterType::DateRange, $name);
+        $filter = new self(FilterType::DateRange, Name::of($name));
         $filter->state = FilterState::Range;
         $filter->strategy = FilterStrategy::Range;
 
         return $filter;
     }
 
-    public static function numberRange(string $name): self
+    public static function numberRange(string|BackedEnum $name): self
     {
-        $filter = new self(FilterType::NumberRange, $name);
+        $filter = new self(FilterType::NumberRange, Name::of($name));
         $filter->state = FilterState::Range;
         $filter->strategy = FilterStrategy::Range;
 
@@ -227,9 +228,9 @@ final class Filter
     }
 
     /** Filters cleared when this one changes; hidden ones are left out when sent. */
-    public function resetOnChange(string ...$names): self
+    public function resetOnChange(string|BackedEnum ...$names): self
     {
-        $this->resetOnChange = Check::uniqueNames($names, 'resetOnChange');
+        $this->resetOnChange = Check::uniqueNames(Name::all($names), 'resetOnChange');
 
         return $this;
     }

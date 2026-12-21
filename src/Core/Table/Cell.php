@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use InvalidArgumentException;
 use JsonSerializable;
 use Xite\Xitekit\Core\Check;
@@ -14,6 +15,7 @@ use Xite\Xitekit\Core\Key;
 use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Money\Money;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Number;
 use Xite\Xitekit\Core\Phone;
 use Xite\Xitekit\Core\Text;
@@ -188,9 +190,9 @@ final class Cell implements JsonSerializable
     }
 
     /** D90: clicking the cell applies filter `$name` with `$value` (a quick filter). */
-    public function quickFilter(string $name, int|string $value): self
+    public function quickFilter(string|BackedEnum $name, int|string $value): self
     {
-        return $this->set('filter', ['name' => Check::name($name, 'cell filter'), 'value' => Key::of($value)->value]);
+        return $this->set('filter', ['name' => Check::name(Name::of($name), 'cell filter'), 'value' => Key::of($value)->value]);
     }
 
     /** @param array<mixed> $terms parts of the text to highlight (non-empty strings) */

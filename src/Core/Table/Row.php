@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use InvalidArgumentException;
 use JsonSerializable;
 use stdClass;
@@ -11,6 +12,7 @@ use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\Confirm;
 use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Text;
 use Xite\Xitekit\Core\Validate;
 
@@ -54,9 +56,9 @@ final class Row implements JsonSerializable
         return new self($key instanceof Key ? $key : Key::of($key));
     }
 
-    public function cell(string $column, Cell $cell): self
+    public function cell(string|BackedEnum $column, Cell $cell): self
     {
-        $this->cells[Check::name($column, 'cell key')] = $cell;
+        $this->cells[Check::name(Name::of($column), 'cell key')] = $cell;
 
         return $this;
     }

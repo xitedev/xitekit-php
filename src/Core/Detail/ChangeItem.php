@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Detail;
 
+use BackedEnum;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\ChangeLog\ChangeLog;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Text;
 
 /**
@@ -28,8 +30,9 @@ final class ChangeItem
      *
      * @throws InvalidArgumentException
      */
-    public static function shown(string $name, string $label, ?string $old, ?string $new): self
+    public static function shown(string|BackedEnum $name, string $label, ?string $old, ?string $new): self
     {
+        $name = Name::of($name);
         foreach ([$old, $new] as $value) {
             if ($value !== null && (! Text::isUtf8($value) || Text::length($value) > ChangeLog::MAX_TEXT)) {
                 throw new InvalidArgumentException("change `{$name}` value is at most ".ChangeLog::MAX_TEXT.' characters of UTF-8 text');
@@ -44,8 +47,10 @@ final class ChangeItem
      *
      * @throws InvalidArgumentException
      */
-    public static function masked(string $name, string $label): self
+    public static function masked(string|BackedEnum $name, string $label): self
     {
+        $name = Name::of($name);
+
         return new self(Check::name($name, 'change name'), Check::title($label, "change `{$name}` label"), true, null, null);
     }
 

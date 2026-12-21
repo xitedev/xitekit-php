@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use Xite\Xitekit\Core\Key;
+use Xite\Xitekit\Core\Name;
 
 /**
  * What a row confirm may quote (D96): the row's key and the display text of its cells in columns
@@ -32,8 +34,9 @@ final class RowNames
      * The display text of the cell in `$column` (`text`, else `formatted`, else a string or
      * integer value); null for a column not sent, a masked one, or a blank cell.
      */
-    public function text(string $column): ?string
+    public function text(string|BackedEnum $column): ?string
     {
+        $column = Name::of($column);
         $text = ($this->cells[$column] ?? null)?->displayText();
         if ($text !== null) {
             $this->read[$column] = $text;

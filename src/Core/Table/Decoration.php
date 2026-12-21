@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 
 /** A composable column decoration (`column.schema.json#/$defs/decoration`). */
 final readonly class Decoration
@@ -53,9 +55,9 @@ final readonly class Decoration
     }
 
     /** Filter the table by this cell's value with filter `$filter`. */
-    public static function quickFilter(string $filter): self
+    public static function quickFilter(string|BackedEnum $filter): self
     {
-        return new self('quick_filter', ['filter' => Check::name($filter, 'quick filter')]);
+        return new self('quick_filter', ['filter' => Check::name(Name::of($filter), 'quick filter')]);
     }
 
     public static function prefix(string $text): self

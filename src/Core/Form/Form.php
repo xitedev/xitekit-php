@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Form;
 
+use BackedEnum;
 use InvalidArgumentException;
 use JsonSerializable;
 use stdClass;
@@ -26,6 +27,7 @@ use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Lint\Lint;
 use Xite\Xitekit\Core\Media;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Spec;
 
@@ -264,8 +266,9 @@ final class Form implements JsonSerializable
     }
 
     /** Remove field `$name` with its value and its `_confirmation` value. */
-    public function withoutField(string $name): self
+    public function withoutField(string|BackedEnum $name): self
     {
+        $name = Name::of($name);
         foreach ($this->fields as $field) {
             if ($field->name === $name && $field->flag('confirmation')) {
                 unset($this->values["{$name}_confirmation"]);
@@ -278,9 +281,9 @@ final class Form implements JsonSerializable
     }
 
     /** The value of input `$name`: JSON data (arrays, `stdClass`, scalars, `Money`, `Phone`). */
-    public function value(string $name, mixed $value): self
+    public function value(string|BackedEnum $name, mixed $value): self
     {
-        $this->values[Check::name($name, 'value name')] = $value;
+        $this->values[Check::name(Name::of($name), 'value name')] = $value;
 
         return $this;
     }
@@ -290,8 +293,9 @@ final class Form implements JsonSerializable
      *
      * @param  array<mixed>  $rules
      */
-    public function rulesClient(string $name, array $rules): self
+    public function rulesClient(string|BackedEnum $name, array $rules): self
     {
+        $name = Name::of($name);
         foreach ($rules as $rule) {
             if (! is_string($rule) || preg_match('/^[a-z_]+(:.+)?$/Ds', $rule) !== 1) {
                 throw new InvalidArgumentException('a rule is `name` or `name:parameters`');

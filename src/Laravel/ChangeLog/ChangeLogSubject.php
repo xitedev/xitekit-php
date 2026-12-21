@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\ChangeLog;
 
+use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Laravel\Spatie\ChangeLog as SpatieChangeLog;
 
 /**
@@ -97,9 +99,9 @@ final class ChangeLogSubject
      *
      * @throws InvalidArgumentException
      */
-    public function key(string $column): self
+    public function key(string|BackedEnum $column): self
     {
-        $this->key = Check::name($column, 'change-log subject key column');
+        $this->key = Check::name(Name::of($column), 'change-log subject key column');
 
         return $this;
     }
@@ -123,9 +125,9 @@ final class ChangeLogSubject
      *
      * @throws InvalidArgumentException
      */
-    public function snapshot(string ...$columns): self
+    public function snapshot(string|BackedEnum ...$columns): self
     {
-        $this->snapshot = array_values(array_map(static fn (string $column): string => Check::name($column, 'change-log snapshot column'), $columns));
+        $this->snapshot = array_map(static fn (string $column): string => Check::name($column, 'change-log snapshot column'), Name::all($columns));
 
         return $this;
     }
@@ -135,9 +137,9 @@ final class ChangeLogSubject
      *
      * @throws InvalidArgumentException
      */
-    public function softDeletes(string $column = 'deleted_at'): self
+    public function softDeletes(string|BackedEnum $column = 'deleted_at'): self
     {
-        $this->trashed = Check::name($column, 'change-log soft-delete column');
+        $this->trashed = Check::name(Name::of($column), 'change-log soft-delete column');
 
         return $this;
     }
