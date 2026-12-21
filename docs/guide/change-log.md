@@ -2,8 +2,8 @@
 
 xitekit records every create, update and delete of the models you opt in (D249) and serves the
 change log page itself. Rows live in the `activity_log` table of spatie/laravel-activitylog v5,
-so a PHP and a Rust application read each other's rows. This guide covers writing; the reader
-(registry, list, entry page, record history) follows in the next part of XIT-575.
+so a PHP and a Rust application read each other's rows. The first half of this guide covers
+writing, the second half the reader (registry, list, entry page, record history).
 
 ## Opt a model in
 
@@ -74,6 +74,68 @@ key, so a value put in the queue by anything else reads as `queue`. Work that ru
 route returns (`dispatchAfterResponse`, `defer()`, streamed bodies) runs as `system`, and
 `Event::fake()` in tests silences the job and command listeners.
 
+## Reading: the registry and the routes
+
+```php
+use Xite\Xitekit\Laravel\ChangeLog\{ChangeLogCausers, ChangeLogField, ChangeLogReader, ChangeLogSubject, Reach};
+
+$teamOr = fn (string $bypass) => fn (User $user): Reach => $user->can($bypass) ? Reach::all() : Reach::team('team_id', $user->team_id);
+
+$log = ChangeLogReader::make(fn (User $user): bool => $user->can('changelog.view'))
+    ->unregistered(fn (User $user): bool => $user->can('changelog.view_unregistered'))
+    ->causers(ChangeLogCausers::make('user', 'users', 'name')->reach($teamOr('users.view_any')))
+    ->subject(
+        ChangeLogSubject::model(Product::class, 'Product', fn (User $user): bool => $user->can('products.view'))
+            ->reach($teamOr('products.view_any'))
+            ->field(
+                ChangeLogField::make('name', 'Name'),
+                ChangeLogField::make('price', 'Price')->sensitive(fn (User $user): bool => $user->can('products.price.unmask')),
+                ChangeLogField::make('internal_code', 'Internal code')->see(fn (User $user): bool => $user->can('products.internal.view')),
+            ),
+    );
+
+Route::middleware(['web', 'auth'])->group(function () use ($log): void {
+    Route::get('/change-log', fn (Request $request) => $log->index($request, $request->user()));
+    Route::get(ChangeLogReader::ENDPOINT, fn (Request $request) => $log->index($request, $request->user()));
+    Route::get('/change-log/{id}', fn (Request $request, string $id) => $log->show($request, $request->user(), $id));
+});
+```
+
+`ChangeLogSubject::model()` reads the morph name, the table, the key, the soft-delete column,
+the scope snapshot (`scope:`) and the declared secrets from the model; `ChangeLogSubject::make()`
+takes them by hand. Pass the subject's own read ability and the same row scope as its list.
+
+`index()` answers the list page on a visit and its rows on a plain-JSON data call; `show()`
+answers the entry page (a `fields` block and a `changes` block). Every rule of D249 item 7 runs
+in the SQL query, before paging and counting: an entry shows only when its type is registered,
+the actor holds that subject's ability and the record is in the actor's reach now (a record that
+is gone: the bypass, or a stored scope snapshot equal to the actor's values), and an update
+whose only changes are fields the actor may not see is absent. Fields are shown only when
+declared and seen; sensitive fields without unmask, secrets (declared, by name, or listed in the
+entry's `secretChanged`) are masked items. Causers show by name only within the causer reach.
+
+Fail closed: without a `reach`, a subject reaches no record and every causer is "someone";
+write `Reach::all()` for the bypass. A reach value that is `null` reaches nothing. An actor with
+the unregistered ability sees entries of unregistered types and of records gone without a
+matching snapshot with every attribute masked, never a record inside the registry that is out of
+its reach. Every answer is `Cache-Control: no-store`; refusals are bare (`403` without the log's
+ability, the same `404` for a hidden, unknown or malformed entry id); a `type` value outside the
+actor's options is a `422` on a data call.
+
+## History on a record page
+
+```php
+$load = $log->history($request->user(), 'product', $product->getKey());
+if ($load !== null) {
+    $paging = ActivityPaging::for($request, (string) $product->getKey(), 'history', '/_xk/products/history');
+    $detail->block($paging->block(ActivityBlock::make('history')->href($log->historyHref('product', $product->getKey())), $load));
+}
+```
+
+`history()` is null for an actor without the change log ability (leave the block out). Its
+"load more" endpoint answers `$paging->answer(ActivityPaging::request($request), true, $load)`
+with a fresh `history()` loader, which re-runs every rule.
+
 ## Known limits
 
 - spatie computes the old values from the attributes the model holds: a column filled by a
@@ -81,3 +143,10 @@ route returns (`dispatchAfterResponse`, `defer()`, streamed bodies) runs as `sys
   declares it in `$attributes` or is refreshed.
 - An app's `LogActivityAction::beforeLogging()` callbacks run after xitekit's hook and can add
   data back: keep secrets out of them.
+- The reader's dictionary texts are English and Ukrainian (any other locale reads English).
+- The subject cell carries no `href`, and the log has no export.
+- Keys compare as text (`CAST(.. AS TEXT)`, `CHAR` on MySQL), so the record lookups use no index
+  on `subject_id`; on MySQL both tables should share a collation. The reader's case runs on
+  SQLite and PostgreSQL; MySQL is not run locally yet.
+- A stored scope snapshot member that is a JSON array or object (not written by xitekit) can
+  match in SQL; the row check then shows such an entry masked to unregistered readers only.

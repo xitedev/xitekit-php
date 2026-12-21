@@ -475,13 +475,15 @@ final class ResourceCases
     {
         $always = $actor->secrets();
         $leaks = self::leaks($case, $actor);
-        [, $table] = Pointer::get($case->input, '/table/url');
-        $tablePage = ($case->case->subject ?? null) === 'table' && is_string($table) ? $table : null;
+        // D249: the change log's list URL answers the plain-JSON data call too.
+        $subject = $case->case->subject ?? null;
+        [, $table] = Pointer::get($case->input, $subject === 'changeLog' ? '/changeLog/url' : '/table/url');
+        $tablePage = in_array($subject, ['table', 'changeLog'], true) && is_string($table) ? $table : null;
         $idle = property_exists($case->input, 'idleSession');
         [, $endpoint] = Pointer::get($case->input, '/signOut/endpoint');
         $signOut = is_string($endpoint) ? $endpoint : null;
         $problems = [];
-        if ($tablePage !== null) {
+        if ($tablePage !== null && $subject === 'table') {
             $problems = self::schemaProblems($backend, $case, $actor, $jar, $tablePage, [...$always, ...self::needles($leaks, null)]);
         }
         [, $device] = Pointer::get($case->input, '/auth/rememberDevice/cookie');
