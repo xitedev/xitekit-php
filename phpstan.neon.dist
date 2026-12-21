@@ -6,4 +6,6 @@ parameters:
     paths:
         - src
         - config
+        # A model that uses HasChangeLog, so phpstan analyses the trait.
+        - tests/Support/LoggedItem.php
     tmpDir: .phpstan.cache

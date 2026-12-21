@@ -25,8 +25,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Xite\Xitekit\Core\Form\Form;
+use Xite\Xitekit\Laravel\ChangeLog\Origins;
 use Xite\Xitekit\Laravel\DevMcp\Console\DevServerCommand;
 use Xite\Xitekit\Laravel\Events\PasswordChanged;
+use Xite\Xitekit\Laravel\Http\Middleware\ChangeLogOrigin;
 use Xite\Xitekit\Laravel\Http\Middleware\FormValues;
 use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 use Xite\Xitekit\Laravel\Http\Middleware\IdleTimeout;
@@ -109,6 +111,7 @@ final class XitekitServiceProvider extends ServiceProvider
         TrimStrings::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
         ConvertEmptyStringsToNull::skipWhen(static fn (Request $request): bool => McpServer::isEndpoint($request->getPathInfo()));
         $this->app->make(SecurityHeadersPolicy::class);
+        Origins::listen();
         $this->callAfterResolving(ExceptionHandler::class, static function (mixed $handler): void {
             $handler = is_object($handler) ? self::foundationHandler($handler) : null;
             if ($handler !== null) {
@@ -208,7 +211,7 @@ final class XitekitServiceProvider extends ServiceProvider
             prepend: [IgnoreErrorBag::class],
             replace: [PreventRequestForgery::class => SessionBeforeCsrf::class],
         );
-        $middleware->alias(['xitekit.passive' => Passive::class, 'xitekit.run-channels' => RunChannels::class]);
+        $middleware->alias(['xitekit.passive' => Passive::class, 'xitekit.run-channels' => RunChannels::class, 'xitekit.change-log-origin' => ChangeLogOrigin::class]);
     }
 
     private static function foundationHandler(object $handler): ?Handler

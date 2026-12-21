@@ -16,6 +16,17 @@ for existing applications.
   (`text()`, cut to 999 code points and `…`), compact canonical JSON (`json()`) and
   `withoutSecrets()`. `Lint` reports a changed field listed twice. The `access/change-log` case
   runs once the reader lands (part c).
+- D249 (XIT-575 part b): the writer. `Laravel\Spatie\HasChangeLog` with `#[ChangeLogged(subject:,
+  secret:, json:, ignore:, scope:)]` writes one spatie/laravel-activitylog v5 row per create,
+  update and delete inside a transaction (`save()` and `delete()` open one): secrets (by name,
+  hidden, encrypted and `hashed` casts, declared) only as names in `properties.xitekit.secretChanged`, undeclared non-scalars
+  left out, an update with nothing logged writes nothing, the morph name is required and must be
+  in the morph map, spatie's buffer is refused. `ChangeLog::record()` logs writes that bypass the
+  model. `Core\ChangeLog\Origin` and `Laravel\ChangeLog\Origins`: `ui` (page routes and
+  `/_xk/` calls), `api` (`xitekit.change-log-origin:api`), `mcp` (with the token's user as the
+  causer), `console`, `queue` (the dispatcher's origin carried in the job, sealed with the app
+  key), `system`. Guide:
+  `docs/guide/change-log.md`. spatie/laravel-activitylog is a suggestion, not a requirement.
 
 Spec 1.8.0 (`98aede8`) brought the development MCP server for coding agents
 (D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;

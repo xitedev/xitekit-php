@@ -23,6 +23,7 @@ use Throwable;
 use Uri\WhatWg\Url;
 use Xite\Xitekit\Core\Auth\AuthForms;
 use Xite\Xitekit\Core\Auth\McpLevel;
+use Xite\Xitekit\Core\ChangeLog\Origin;
 use Xite\Xitekit\Core\Mcp\OAuth\Metadata;
 use Xite\Xitekit\Core\Mcp\OAuth\Uri;
 use Xite\Xitekit\Core\Mcp\Redact;
@@ -31,7 +32,9 @@ use Xite\Xitekit\Core\Mcp\Tool;
 use Xite\Xitekit\Core\Mcp\ToolError;
 use Xite\Xitekit\Core\Mcp\ToolErrorCode;
 use Xite\Xitekit\Core\Mcp\ToolKind;
+use Xite\Xitekit\Laravel\ChangeLog\Origins;
 use Xite\Xitekit\Laravel\Http\Middleware\TwoFactorGuard;
+use Xite\Xitekit\Laravel\Spatie\ChangeLog;
 use Xite\Xitekit\Laravel\TwoFactor;
 
 /**
@@ -378,6 +381,12 @@ final class McpServer
      */
     public function handle(Request $request): Response
     {
+        // D249 item 5: the writes of a tool call are logged as `mcp`.
+        return Origins::run(Origin::Mcp, fn (): Response => $this->serve($request));
+    }
+
+    private function serve(Request $request): Response
+    {
         if (! $this->originAllowed($request)) {
             return self::plain(403, 'forbidden', 'The Origin is not allowed.');
         }
@@ -620,7 +629,8 @@ final class McpServer
             $failure = ToolError::rateLimited(1);
         } else {
             try {
-                $ran = $this->app->registry()->call($caller, $name, $this->app->context($session->user, $session->principal, $session->requestId), $args);
+                // D249 item 5: a logged write of the tool names the token's user as its causer.
+                $ran = ChangeLog::withCauser($session->user, fn () => $this->app->registry()->call($caller, $name, $this->app->context($session->user, $session->principal, $session->requestId), $args));
                 $value = $ran->value;
                 $replayed = $ran->replayed;
             } catch (StepUp $stepUp) {
