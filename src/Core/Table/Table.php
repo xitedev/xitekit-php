@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use InvalidArgumentException;
 use JsonSerializable;
 use Xite\Xitekit\Core\Access\HeldPermissions;
@@ -16,6 +17,7 @@ use Xite\Xitekit\Core\Href;
 use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Lint\Lint;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Spec;
 use Xite\Xitekit\Core\Text;
@@ -132,9 +134,14 @@ final class Table implements JsonSerializable
         return $this;
     }
 
-    /** The sort keys the client may ask for and the default sort expression (`-created_at,id`). */
-    public function sort(?string $default, string ...$allowed): self
+    /**
+     * The sort keys the client may ask for and the default sort expression (`-created_at,id`;
+     * an enum case is its name ascending).
+     */
+    public function sort(string|BackedEnum|null $default, string|BackedEnum ...$allowed): self
     {
+        $default = $default === null ? null : Name::of($default);
+        $allowed = Name::all($allowed);
         if ($default !== null && ! Validate::sortExpression($default)) {
             throw new InvalidArgumentException("sort default `{$default}` is not a sort expression");
         }
@@ -162,9 +169,9 @@ final class Table implements JsonSerializable
      * Rows reorder by drag (D34, D93) in the default order, which must be `$orderColumn`
      * ascending; add a `dragHandle()` column and serve `POST {endpoint}/reorder`.
      */
-    public function sortableRowsBy(string $orderColumn): self
+    public function sortableRowsBy(string|BackedEnum $orderColumn): self
     {
-        $this->orderColumn = Check::path($orderColumn, 'order column');
+        $this->orderColumn = Check::path(Name::of($orderColumn), 'order column');
 
         return $this;
     }

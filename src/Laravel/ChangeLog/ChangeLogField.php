@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Laravel\ChangeLog;
 
+use BackedEnum;
 use Closure;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\ChangeLog\ChangeLog;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 
 /**
  * One declared field of a change-log subject (D249 item 6): the stored attribute name, its
@@ -32,9 +34,9 @@ final class ChangeLogField
      *
      * @throws InvalidArgumentException
      */
-    public static function make(string $name, string $label): self
+    public static function make(string|BackedEnum $name, string $label): self
     {
-        return new self(Check::name($name, 'change-log field'), Check::title($label, 'change-log field label'));
+        return new self(Check::name(Name::of($name), 'change-log field'), Check::title($label, 'change-log field label'));
     }
 
     /**

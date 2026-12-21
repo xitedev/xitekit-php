@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Form;
 
+use BackedEnum;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Text;
 
 /** One step of a wizard form (D123, `form.schema.json#/$defs/step`). */
@@ -16,7 +18,7 @@ final class FormStep
     /** @param list<string> $fields */
     private function __construct(public readonly string $id, public readonly string $title, public readonly array $fields) {}
 
-    /** @param list<string> $fields the top-level fields of the step, at least one */
+    /** @param list<string|BackedEnum> $fields the top-level fields of the step, at least one */
     public static function of(string $id, string $title, array $fields): self
     {
         Check::identifier($id, 'step id');
@@ -27,7 +29,7 @@ final class FormStep
             throw new InvalidArgumentException("step `{$id}` lists no field");
         }
 
-        return new self($id, $title, Check::uniqueNames($fields, "step `{$id}` fields"));
+        return new self($id, $title, Check::uniqueNames(Name::all($fields), "step `{$id}` fields"));
     }
 
     public function description(string $description): self

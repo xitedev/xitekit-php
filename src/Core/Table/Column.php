@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use InvalidArgumentException;
 use stdClass;
 use Xite\Xitekit\Core\Access\Gated;
@@ -14,6 +15,7 @@ use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\InvalidPayload;
 use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Mask;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Target;
 use Xite\Xitekit\Core\Validate;
@@ -77,56 +79,56 @@ final class Column
         Check::name($name, 'column name');
     }
 
-    public static function of(ColumnType $type, string $name): self
+    public static function of(ColumnType $type, string|BackedEnum $name): self
     {
-        return new self($type, $name);
+        return new self($type, Name::of($name));
     }
 
-    public static function text(string $name, ?TextFormat $format = null): self
+    public static function text(string|BackedEnum $name, ?TextFormat $format = null): self
     {
-        $column = new self(ColumnType::Text, $name);
+        $column = new self(ColumnType::Text, Name::of($name));
 
         return $format === null ? $column : $column->format($format);
     }
 
-    public static function badge(string $name): self
+    public static function badge(string|BackedEnum $name): self
     {
-        return new self(ColumnType::Badge, $name);
+        return new self(ColumnType::Badge, Name::of($name));
     }
 
-    public static function link(string $name): self
+    public static function link(string|BackedEnum $name): self
     {
-        return new self(ColumnType::Link, $name);
+        return new self(ColumnType::Link, Name::of($name));
     }
 
     /** Row commands. */
-    public static function actions(string $name = 'actions'): self
+    public static function actions(string|BackedEnum $name = 'actions'): self
     {
-        return new self(ColumnType::Actions, $name);
+        return new self(ColumnType::Actions, Name::of($name));
     }
 
     /** Row selection. */
-    public static function checkbox(string $name = 'select'): self
+    public static function checkbox(string|BackedEnum $name = 'select'): self
     {
-        return new self(ColumnType::Checkbox, $name);
+        return new self(ColumnType::Checkbox, Name::of($name));
     }
 
     /** The handle of row reordering (`sortableRows`, D34). */
-    public static function dragHandle(string $name = 'drag'): self
+    public static function dragHandle(string|BackedEnum $name = 'drag'): self
     {
-        return new self(ColumnType::DragHandle, $name);
+        return new self(ColumnType::DragHandle, Name::of($name));
     }
 
     /** One related record: `cell.v` and `cell.href`. */
-    public static function relation(string $name): self
+    public static function relation(string|BackedEnum $name): self
     {
-        return new self(ColumnType::Relation, $name);
+        return new self(ColumnType::Relation, Name::of($name));
     }
 
     /** Several related records (`cell.items`), at most `$limit` shown. */
-    public static function relationMany(string $name, int $limit): self
+    public static function relationMany(string|BackedEnum $name, int $limit): self
     {
-        $column = new self(ColumnType::Relation, $name);
+        $column = new self(ColumnType::Relation, Name::of($name));
         $column->own['many'] = true;
         $column->own['limit'] = Check::between($limit, 1, PHP_INT_MAX, 'relation limit');
 
@@ -137,21 +139,21 @@ final class Column
      * A relation counter (`count: true`, D90): `cell.v` is the number of related records the
      * actor may see. Count inside the actor's scope of the related resource.
      */
-    public static function relationCount(string $name): self
+    public static function relationCount(string|BackedEnum $name): self
     {
-        $column = new self(ColumnType::Relation, $name);
+        $column = new self(ColumnType::Relation, Name::of($name));
         $column->own['count'] = true;
 
         return $column;
     }
 
     /** A `media` column, shown as `$display` or as the renderer's default when null. */
-    public static function media(string $name, ?Display $display = null): self
+    public static function media(string|BackedEnum $name, ?Display $display = null): self
     {
         if ($display !== null && ! in_array($display, [Display::Image, Display::Gallery, Display::File], true)) {
             throw new InvalidArgumentException("`display: {$display->value}` does not fit a media column");
         }
-        $column = new self(ColumnType::Media, $name);
+        $column = new self(ColumnType::Media, Name::of($name));
         if ($display !== null) {
             $column->own['display'] = $display->value;
         }
@@ -160,7 +162,7 @@ final class Column
     }
 
     /** Several child columns in one cell; child cells are keyed by child name. */
-    public static function stack(string $name, Column ...$columns): self
+    public static function stack(string|BackedEnum $name, Column ...$columns): self
     {
         if ($columns === []) {
             throw new InvalidArgumentException('a stack needs child columns');
@@ -170,19 +172,19 @@ final class Column
                 throw new InvalidArgumentException("a stack child cannot be a {$child->type->value} column (D90)");
             }
         }
-        $column = new self(ColumnType::Stack, $name);
+        $column = new self(ColumnType::Stack, Name::of($name));
         $column->columns = array_values($columns);
 
         return $column;
     }
 
     /** A registered client component with JSON props (`cell.props`). */
-    public static function component(string $name, string $component): self
+    public static function component(string|BackedEnum $name, string $component): self
     {
         if (! Validate::componentName($component)) {
             throw new InvalidArgumentException("`{$component}` is not a component name (`^[A-Z][A-Za-z0-9]*$`)");
         }
-        $column = new self(ColumnType::Component, $name);
+        $column = new self(ColumnType::Component, Name::of($name));
         $column->own['component'] = $component;
 
         return $column;
@@ -203,9 +205,9 @@ final class Column
     }
 
     /** Sortable by its name, or by `$key`. */
-    public function sortable(?string $key = null): self
+    public function sortable(string|BackedEnum|null $key = null): self
     {
-        $this->sortable = $key === null ? true : Check::path($key, 'sort key');
+        $this->sortable = $key === null ? true : Check::path(Name::of($key), 'sort key');
 
         return $this;
     }
@@ -258,9 +260,9 @@ final class Column
      * Filterable by the table filter of the column's name, or by filter `$filter`. While that
      * filter is not sent, the column goes out without `filterable`.
      */
-    public function filterable(?string $filter = null): self
+    public function filterable(string|BackedEnum|null $filter = null): self
     {
-        $this->filterable = $filter === null ? true : Check::name($filter, 'filter');
+        $this->filterable = $filter === null ? true : Check::name(Name::of($filter), 'filter');
 
         return $this;
     }
@@ -345,9 +347,9 @@ final class Column
     }
 
     /** Sensitive columns this one derives from; hidden ones are left out when sent. */
-    public function dependsOnSensitive(string ...$names): self
+    public function dependsOnSensitive(string|BackedEnum ...$names): self
     {
-        $this->dependsOnSensitive = Check::uniqueNames($names, 'dependsOnSensitive');
+        $this->dependsOnSensitive = Check::uniqueNames(Name::all($names), 'dependsOnSensitive');
 
         return $this;
     }

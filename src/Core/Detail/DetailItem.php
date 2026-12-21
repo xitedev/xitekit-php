@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Detail;
 
+use BackedEnum;
 use InvalidArgumentException;
 use Xite\Xitekit\Core\Access\Gated;
 use Xite\Xitekit\Core\Check;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\SecretName;
 use Xite\Xitekit\Core\Table\Cell;
 
@@ -30,8 +32,10 @@ final class DetailItem
     private function __construct(public readonly string $name, public readonly string $label, public readonly Cell $value) {}
 
     /** @throws InvalidArgumentException */
-    public static function make(string $name, string $label, Cell $value): self
+    public static function make(string|BackedEnum $name, string $label, Cell $value): self
     {
+        $name = Name::of($name);
+
         return new self(Check::name($name, 'item name'), Check::title($label, "item `{$name}` label"), $value);
     }
 

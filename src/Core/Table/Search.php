@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core\Table;
 
+use BackedEnum;
 use Xite\Xitekit\Core\Check;
 use Xite\Xitekit\Core\InvalidPayload;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Text;
 
 /**
@@ -53,17 +55,17 @@ final class Search
     private function __construct() {}
 
     /** A search over `$fields` of the table's own resource. */
-    public static function fields(string ...$fields): self
+    public static function fields(string|BackedEnum ...$fields): self
     {
         $search = new self;
-        $search->fields = Check::uniqueNames($fields, 'search field');
+        $search->fields = Check::uniqueNames(Name::all($fields), 'search field');
 
         return $search;
     }
 
-    public function exact(string ...$fields): self
+    public function exact(string|BackedEnum ...$fields): self
     {
-        $this->exact = Check::uniqueNames($fields, 'search exact field');
+        $this->exact = Check::uniqueNames(Name::all($fields), 'search exact field');
 
         return $this;
     }
@@ -77,9 +79,9 @@ final class Search
     }
 
     /** Per-key search (`search[key]=`) over these declared keys. */
-    public function allowlist(string ...$keys): self
+    public function allowlist(string|BackedEnum ...$keys): self
     {
-        $this->allowlist = Check::uniqueNames($keys, 'search allowlist key', true);
+        $this->allowlist = Check::uniqueNames(Name::all($keys), 'search allowlist key', true);
 
         return $this;
     }
@@ -127,16 +129,16 @@ final class Search
         return $this;
     }
 
-    public function normalize(string $key, SearchNormalizer $normalizer): self
+    public function normalize(string|BackedEnum $key, SearchNormalizer $normalizer): self
     {
-        $this->normalize[Check::path($key, 'search normalize key')] = $normalizer;
+        $this->normalize[Check::path(Name::of($key), 'search normalize key')] = $normalizer;
 
         return $this;
     }
 
-    public function strategy(string $key, SearchStrategy $strategy): self
+    public function strategy(string|BackedEnum $key, SearchStrategy $strategy): self
     {
-        $this->strategy[Check::path($key, 'search strategy key')] = $strategy;
+        $this->strategy[Check::path(Name::of($key), 'search strategy key')] = $strategy;
 
         return $this;
     }

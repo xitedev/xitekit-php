@@ -17,6 +17,7 @@ use Xite\Xitekit\Core\Mask;
 use Xite\Xitekit\Core\Media;
 use Xite\Xitekit\Core\Money\Currency;
 use Xite\Xitekit\Core\Money\Money;
+use Xite\Xitekit\Core\Name;
 use Xite\Xitekit\Core\Number;
 use Xite\Xitekit\Core\Phone;
 use Xite\Xitekit\Core\SecretName;
@@ -87,70 +88,70 @@ final class Field
         Check::name($name, 'field name');
     }
 
-    public static function of(FieldType $type, string $name): self
+    public static function of(FieldType $type, string|BackedEnum $name): self
     {
-        return new self($type, $name);
+        return new self($type, Name::of($name));
     }
 
-    public static function text(string $name): self
+    public static function text(string|BackedEnum $name): self
     {
-        return new self(FieldType::Text, $name);
+        return new self(FieldType::Text, Name::of($name));
     }
 
-    public static function input(InputType $inputType, string $name): self
+    public static function input(InputType $inputType, string|BackedEnum $name): self
     {
         return self::text($name)->inputType($inputType);
     }
 
-    public static function email(string $name): self
+    public static function email(string|BackedEnum $name): self
     {
         return self::input(InputType::Email, $name);
     }
 
     /** A password input: never trimmed, never pre-filled (D20); `current_password` gets its autocomplete (D51). */
-    public static function password(string $name): self
+    public static function password(string|BackedEnum $name): self
     {
         $field = self::input(InputType::Password, $name)->trim(false);
 
-        return $name === 'current_password' ? $field->autocomplete('current-password') : $field;
+        return $field->name === 'current_password' ? $field->autocomplete('current-password') : $field;
     }
 
-    public static function hidden(string $name): self
+    public static function hidden(string|BackedEnum $name): self
     {
         return self::input(InputType::Hidden, $name);
     }
 
-    public static function number(string $name): self
+    public static function number(string|BackedEnum $name): self
     {
         return self::input(InputType::Number, $name);
     }
 
-    public static function textarea(string $name): self
+    public static function textarea(string|BackedEnum $name): self
     {
-        return new self(FieldType::Textarea, $name);
+        return new self(FieldType::Textarea, Name::of($name));
     }
 
-    public static function boolean(string $name): self
+    public static function boolean(string|BackedEnum $name): self
     {
-        return new self(FieldType::Boolean, $name);
+        return new self(FieldType::Boolean, Name::of($name));
     }
 
     /** A single checkbox (a `boolean` with `variant: checkbox`). */
-    public static function checkbox(string $name): self
+    public static function checkbox(string|BackedEnum $name): self
     {
         return self::boolean($name)->variant(BooleanVariant::Checkbox);
     }
 
     /** @param list<SelectOption> $options */
-    public static function checkboxGroup(string $name, array $options): self
+    public static function checkboxGroup(string|BackedEnum $name, array $options): self
     {
-        return (new self(FieldType::Checkbox, $name))->options($options);
+        return (new self(FieldType::Checkbox, Name::of($name)))->options($options);
     }
 
     /** @param list<SelectOption> $options */
-    public static function select(string $name, array $options): self
+    public static function select(string|BackedEnum $name, array $options): self
     {
-        return (new self(FieldType::Select, $name))->options($options);
+        return (new self(FieldType::Select, Name::of($name)))->options($options);
     }
 
     /**
@@ -159,7 +160,7 @@ final class Field
      *
      * @param  class-string<BackedEnum>  $enum
      */
-    public static function selectEnum(string $name, string $enum): self
+    public static function selectEnum(string|BackedEnum $name, string $enum): self
     {
         $options = [];
         foreach ($enum::cases() as $case) {
@@ -167,68 +168,68 @@ final class Field
             $options[] = SelectOption::of($case->value, is_string($label) ? $label : $case->name);
         }
         if ($options === []) {
-            throw new InvalidArgumentException("Field::selectEnum: `{$name}` has no cases");
+            throw new InvalidArgumentException(sprintf('Field::selectEnum: `%s` has no cases', Name::of($name)));
         }
 
         return self::select($name, $options);
     }
 
     /** @param list<SelectOption> $options at least one */
-    public static function radio(string $name, array $options): self
+    public static function radio(string|BackedEnum $name, array $options): self
     {
         if ($options === []) {
             throw new InvalidArgumentException('a radio field has at least one option');
         }
 
-        return (new self(FieldType::Radio, $name))->options($options);
+        return (new self(FieldType::Radio, Name::of($name)))->options($options);
     }
 
     /** A select whose options load from `GET {endpoint}/options/{options}`. */
-    public static function asyncSelect(string $name, string $options): self
+    public static function asyncSelect(string|BackedEnum $name, string $options): self
     {
-        $field = new self(FieldType::AsyncSelect, $name);
+        $field = new self(FieldType::AsyncSelect, Name::of($name));
 
         return $field->set('source', ['options' => Check::name($options, 'options name')]);
     }
 
     /** A date picker; `withTime()` for an instant, `range()` for `{from, to}`. */
-    public static function date(string $name): self
+    public static function date(string|BackedEnum $name): self
     {
-        return new self(FieldType::Datetime, $name);
+        return new self(FieldType::Datetime, Name::of($name));
     }
 
-    public static function time(string $name): self
+    public static function time(string|BackedEnum $name): self
     {
-        return new self(FieldType::Time, $name);
+        return new self(FieldType::Time, Name::of($name));
     }
 
-    public static function money(string $name, Currency|string $currency): self
+    public static function money(string|BackedEnum $name, Currency|string $currency): self
     {
         $currency = $currency instanceof Currency ? $currency : Currency::of($currency);
 
-        return (new self(FieldType::Money, $name))->set('currency', $currency->code);
+        return (new self(FieldType::Money, Name::of($name)))->set('currency', $currency->code);
     }
 
-    public static function phone(string $name): self
+    public static function phone(string|BackedEnum $name): self
     {
-        return new self(FieldType::Phone, $name);
+        return new self(FieldType::Phone, Name::of($name));
     }
 
     /** Rich text; the server sanitizes the stored value. */
-    public static function richText(string $name): self
+    public static function richText(string|BackedEnum $name): self
     {
-        return new self(FieldType::RichText, $name);
+        return new self(FieldType::RichText, Name::of($name));
     }
 
-    public static function markdown(string $name): self
+    public static function markdown(string|BackedEnum $name): self
     {
-        return new self(FieldType::Markdown, $name);
+        return new self(FieldType::Markdown, Name::of($name));
     }
 
     /** An object of string keys to string values. */
-    public static function keyValue(string $name): self
+    public static function keyValue(string|BackedEnum $name): self
     {
-        return new self(FieldType::KeyValue, $name);
+        return new self(FieldType::KeyValue, Name::of($name));
     }
 
     /**
@@ -236,41 +237,41 @@ final class Field
      *
      * @param  list<string>  $accept  MIME types (`image/*`) or extensions (`.pdf`)
      */
-    public static function file(string $name, array $accept = []): self
+    public static function file(string|BackedEnum $name, array $accept = []): self
     {
-        $field = new self(FieldType::File, $name);
+        $field = new self(FieldType::File, Name::of($name));
 
         return $accept === [] ? $field : $field->accept($accept);
     }
 
     /** A list of stored media (D69); `$collection` names the media library collection, when there is one. */
-    public static function mediaGallery(string $name, ?string $collection = null): self
+    public static function mediaGallery(string|BackedEnum $name, ?string $collection = null): self
     {
-        $field = new self(FieldType::MediaGallery, $name);
+        $field = new self(FieldType::MediaGallery, Name::of($name));
 
         return $collection === null ? $field : $field->set('collection', Check::name($collection, 'collection'));
     }
 
     /** A registered client component with JSON props. */
-    public static function component(string $name, string $component): self
+    public static function component(string|BackedEnum $name, string $component): self
     {
         if (! Validate::componentName($component)) {
             throw new InvalidArgumentException("`{$component}` is not a component name (`^[A-Z][A-Za-z0-9]*$`)");
         }
 
-        return (new self(FieldType::Component, $name))->set('component', $component);
+        return (new self(FieldType::Component, Name::of($name)))->set('component', $component);
     }
 
     /** Labels: unique strings (D60). */
-    public static function tags(string $name): self
+    public static function tags(string|BackedEnum $name): self
     {
-        return new self(FieldType::Tags, $name);
+        return new self(FieldType::Tags, Name::of($name));
     }
 
     /** Ordered short texts (D60). */
-    public static function textList(string $name): self
+    public static function textList(string|BackedEnum $name): self
     {
-        return new self(FieldType::TextList, $name);
+        return new self(FieldType::TextList, Name::of($name));
     }
 
     /**
@@ -278,9 +279,9 @@ final class Field
      *
      * @param  list<self>  $fields  1 to 50
      */
-    public static function group(string $name, array $fields): self
+    public static function group(string|BackedEnum $name, array $fields): self
     {
-        return (new self(FieldType::Group, $name))->withChildren($fields);
+        return (new self(FieldType::Group, Name::of($name)))->withChildren($fields);
     }
 
     /**
@@ -288,9 +289,9 @@ final class Field
      *
      * @param  list<self>  $fields  1 to 50
      */
-    public static function repeater(string $name, array $fields): self
+    public static function repeater(string|BackedEnum $name, array $fields): self
     {
-        return (new self(FieldType::Repeater, $name))->withChildren($fields);
+        return (new self(FieldType::Repeater, Name::of($name)))->withChildren($fields);
     }
 
     // ---- common keys ---------------------------------------------------------------------
@@ -409,11 +410,11 @@ final class Field
     /**
      * Fields whose values this field's options or state depend on (`/resolve`, options URLs).
      *
-     * @param  list<string>  $names
+     * @param  list<string|BackedEnum>  $names
      */
     public function dependsOn(array $names): self
     {
-        return $this->set('dependsOn', Check::uniqueNames($names, '`dependsOn`'));
+        return $this->set('dependsOn', Check::uniqueNames(Name::all($names), '`dependsOn`'));
     }
 
     public function disableUntilDependenciesSet(bool $disable = true): self

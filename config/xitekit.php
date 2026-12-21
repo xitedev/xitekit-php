@@ -63,4 +63,11 @@ return [
         // MCP path without its last `/mcp` segment, as McpAppDefaults::issuer() does.
         'oauth_path' => null,
     ],
+
+    // `php artisan xitekit:columns` (XIT-571): where the column enums go. `null` path:
+    // app/Xitekit/Columns.
+    'columns' => [
+        'path' => null,
+        'namespace' => 'App\\Xitekit\\Columns',
+    ],
 ];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core;
 
+use BackedEnum;
 use InvalidArgumentException;
 
 /**
@@ -49,8 +50,9 @@ final class FormRef
     }
 
     /** Prefill input `$name` of a create form. A name that looks like a secret is refused. */
-    public function fill(string $name, string|bool|int|null $value): self
+    public function fill(string|BackedEnum $name, string|bool|int|null $value): self
     {
+        $name = Name::of($name);
         Check::name($name, 'fill key');
         if (SecretName::looks($name)) {
             throw new InvalidArgumentException(SecretName::refused('form fill key', $name));
@@ -61,8 +63,9 @@ final class FormRef
     }
 
     /** D73: send the opening form's current value of field `$source` as `fill[$child]`. */
-    public function fillFrom(string $child, string $source): self
+    public function fillFrom(string|BackedEnum $child, string|BackedEnum $source): self
     {
+        [$child, $source] = [Name::of($child), Name::of($source)];
         Check::name($child, 'fillFrom key');
         if (SecretName::looks($child)) {
             throw new InvalidArgumentException(SecretName::refused('form fillFrom key', $child));

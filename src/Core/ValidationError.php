@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xite\Xitekit\Core;
 
+use BackedEnum;
 use JsonSerializable;
 use RuntimeException;
 
@@ -24,16 +25,16 @@ final class ValidationError extends RuntimeException implements JsonSerializable
         parent::__construct('The given data was invalid.');
     }
 
-    /** One error under `$key`. */
-    public static function of(string $key, string $message): self
+    /** One error under `$key` (a field name, an enum case of one, or an error path). */
+    public static function of(string|BackedEnum $key, string $message): self
     {
         return (new self)->error($key, $message);
     }
 
     /** Add `$message` under `$key`. */
-    public function error(string $key, string $message): self
+    public function error(string|BackedEnum $key, string $message): self
     {
-        $this->errors[$key][] = $message;
+        $this->errors[Name::of($key)][] = $message;
 
         return $this;
     }
