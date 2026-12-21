@@ -6,8 +6,12 @@ README.
 
 ## [Unreleased]
 
-Pins xitekit-spec 1.9.0 (`952394d`) and starts its change log (D249, XIT-575). Nothing changes
-for existing applications.
+## [1.3.0] - 2026-12-21
+
+Conforms to xitekit-spec 1.9.0 (pinned at `952394d`): every one of its 63 access cases runs
+(`change-log` added). Additive: nothing changes for 1.2.0 code. Adds the change log (D249,
+XIT-575), typed column references (XIT-571) and the development MCP server for coding agents
+(D248, XIT-567, below).
 
 - D249 (XIT-575 part a): `Core\Detail\ChangesBlock` (`ChangeEvent`, `ChangeItem::shown`/`masked`):
   a `created` entry sends no `old`, a `deleted` one no `new`, at most 200 items with unique names,
