@@ -705,6 +705,16 @@ final class Lint
             if ($type === 'flow') {
                 array_push($problems, ...self::flowProblems($block));
             }
+            if ($type === 'changes') {
+                $changed = [];
+                foreach (Json::list(Json::at($block, 'items')) as $item) {
+                    $field = Json::text(Json::get($item, 'name'));
+                    if (isset($changed[$field])) {
+                        $problems[] = "block {$blockName}: changed field {$field} is listed twice (D249)";
+                    }
+                    $changed[$field] = true;
+                }
+            }
             if ($type !== 'fields') {
                 continue;
             }
