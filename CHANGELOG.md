@@ -14,8 +14,7 @@ for existing applications.
   and a shown value of a secret name is refused. `Core\ChangeLog\ChangeLog`: the spec's secret
   name rule (`secret()`, the `changeLogSecret` vectors), the display text of a stored value
   (`text()`, cut to 999 code points and `…`), compact canonical JSON (`json()`) and
-  `withoutSecrets()`. `Lint` reports a changed field listed twice. The `access/change-log` case
-  runs once the reader lands (part c).
+  `withoutSecrets()`. `Lint` reports a changed field listed twice.
 - D249 (XIT-575 part b): the writer. `Laravel\Spatie\HasChangeLog` with `#[ChangeLogged(subject:,
   secret:, json:, ignore:, scope:)]` writes one spatie/laravel-activitylog v5 row per create,
   update and delete inside a transaction (`save()` and `delete()` open one): secrets (by name,
@@ -27,6 +26,13 @@ for existing applications.
   causer), `console`, `queue` (the dispatcher's origin carried in the job, sealed with the app
   key), `system`. Guide:
   `docs/guide/change-log.md`. spatie/laravel-activitylog is a suggestion, not a requirement.
+- D249 (XIT-575 part c): the reader. `Laravel\ChangeLog\ChangeLogReader` (`index()`: the list
+  page and its plain-JSON data call; `show()`: the entry page; `history()`: a loader for the
+  `activity` block of a record page, `historyHref()`), `ChangeLogSubject` (`make()`, or `model()`
+  from a `HasChangeLog` model), `ChangeLogField` (`see`, `sensitive`, `alwaysMasked`, `secret`),
+  `ChangeLogCausers` and `Reach`. Every read rule runs in SQL before paging and counting; no reach
+  is no record; every answer is `no-store`, refusals bare. The case runner compares the change
+  log's list page (subject `changeLog`), and `access/change-log` is green.
 
 Spec 1.8.0 (`98aede8`) brought the development MCP server for coding agents
 (D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;

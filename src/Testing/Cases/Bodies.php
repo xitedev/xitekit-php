@@ -56,6 +56,10 @@ final class Bodies
                 }
             }
         }
+        if ($schema === 'table.schema.json') {
+            self::tableDefaults($actual);
+            self::tableDefaults($body);
+        }
         if ($schema === 'page.schema.json') {
             self::inertiaPageKeys($actual, $body);
             foreach ([$actual, $body] as $value) {
@@ -140,9 +144,20 @@ final class Bodies
             && ! str_starts_with($step->url, '/_xk/');
     }
 
-    /** Whether `$step` is the page step of a dashboard or detail case, compared on the page payload. */
+    /**
+     * Whether `$step` is compared on the page payload: the page step of a dashboard or detail
+     * case, or the change log's list page (D249), the visit with `X-Inertia: true` (its plain
+     * `GET` is the data call).
+     */
     public static function comparesPayload(stdClass $step, ?string $schema): bool
     {
+        if ($schema === 'table.schema.json') {
+            $headers = $step->headers ?? null;
+
+            return (is_string($step->method ?? null) ? $step->method : 'GET') === 'GET'
+                && $headers instanceof stdClass && ($headers->{'X-Inertia'} ?? null) === 'true';
+        }
+
         return in_array($schema, ['dashboard.schema.json', 'detail.schema.json'], true) && self::isPageVisit($step);
     }
 
