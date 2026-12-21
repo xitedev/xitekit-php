@@ -6,7 +6,18 @@ README.
 
 ## [Unreleased]
 
-Pins xitekit-spec 1.8.0 (`98aede8`) and starts its development MCP server for coding agents
+Pins xitekit-spec 1.9.0 (`952394d`) and starts its change log (D249, XIT-575). Nothing changes
+for existing applications.
+
+- D249 (XIT-575 part a): `Core\Detail\ChangesBlock` (`ChangeEvent`, `ChangeItem::shown`/`masked`):
+  a `created` entry sends no `old`, a `deleted` one no `new`, at most 200 items with unique names,
+  and a shown value of a secret name is refused. `Core\ChangeLog\ChangeLog`: the spec's secret
+  name rule (`secret()`, the `changeLogSecret` vectors), the display text of a stored value
+  (`text()`, cut to 999 code points and `…`), compact canonical JSON (`json()`) and
+  `withoutSecrets()`. `Lint` reports a changed field listed twice. The `access/change-log` case
+  runs once the reader lands (part c).
+
+Spec 1.8.0 (`98aede8`) brought the development MCP server for coding agents
 (D248, XIT-567). It is off unless `XITEKIT_DEV_MCP=true` and `APP_ENV` is `local` or `testing`;
 nothing changes for existing applications.
 

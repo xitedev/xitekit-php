@@ -125,6 +125,7 @@ detail/invalid/block-duplicate-id-with-chart.json
 detail/invalid/block-duplicate-id-with-stat.json
 detail/invalid/block-duplicate-id.json
 detail/invalid/block-span-exceeds-grid.json
+detail/invalid/changes-duplicate-field.json
 detail/invalid/duplicate-button-key.json
 detail/invalid/duplicate-item-name.json
 detail/invalid/duplicate-section-id.json
