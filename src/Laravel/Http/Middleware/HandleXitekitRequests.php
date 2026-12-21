@@ -11,7 +11,9 @@ use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Middleware;
 use Symfony\Component\HttpFoundation\Response;
+use Xite\Xitekit\Core\ChangeLog\Origin;
 use Xite\Xitekit\Core\Href;
+use Xite\Xitekit\Laravel\ChangeLog\Origins;
 use Xite\Xitekit\Laravel\Pages;
 use Xite\Xitekit\Laravel\Tables;
 
@@ -28,6 +30,15 @@ use Xite\Xitekit\Laravel\Tables;
  */
 final class HandleXitekitRequests extends Middleware
 {
+    /**
+     * Runs the page route or `/_xk/` call with its writes logged as `ui` (D249 item 5).
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        /** @var Response */
+        return Origins::run(Origin::Ui, fn (): mixed => parent::handle($request, $next));
+    }
+
     public function rootView(Request $request): string
     {
         return self::rootViewName();

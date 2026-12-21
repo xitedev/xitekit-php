@@ -31,12 +31,14 @@
         "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.4",
         "pestphp/pest": "^5.4",
+        "spatie/laravel-activitylog": "^5",
         "spatie/laravel-medialibrary": "^11",
         "spatie/laravel-permission": "^7",
         "spatie/laravel-tags": "^4",
         "spatie/laravel-translatable": "^6"
     },
     "suggest": {
+        "spatie/laravel-activitylog": "The change log of opted-in models (Laravel\\Spatie\\HasChangeLog, D249), ^5",
         "spatie/laravel-medialibrary": "Media fields over medialibrary collections (Laravel\\Spatie\\MediaField), ^11",
         "spatie/laravel-permission": "Permission sets for gates from roles and permissions (Laravel\\Spatie\\PermissionSet), ^7",
         "spatie/laravel-tags": "Tags fields over tag namespaces (Laravel\\Spatie\\TagsField), ^4",
