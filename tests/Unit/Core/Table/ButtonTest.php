@@ -16,12 +16,12 @@ use Xite\Xitekit\Tests\Support\Spec;
 
 it('routes a button call to the row or the global action of its key (D39)', function (): void {
     $table = Table::make('items')->column(Column::text('name'))->command(
-        Command::rowAction('archive', 'Archive'),
-        Command::rowAction('both', 'Both'),
-        Command::globalAction('both', 'Both'),
-        Command::rowLink('open', 'Open'),
-        Command::rowAction('purge', 'Purge')->can('items.purge'),
-        Command::bulk('publish', 'Publish'),
+        Command::rowAction('archive', 'Archive')->icon('i-lucide-zap'),
+        Command::rowAction('both', 'Both')->icon('i-lucide-zap'),
+        Command::globalAction('both', 'Both')->icon('i-lucide-zap'),
+        Command::rowLink('open', 'Open')->icon('i-lucide-zap'),
+        Command::rowAction('purge', 'Purge')->icon('i-lucide-zap')->can('items.purge'),
+        Command::bulk('publish', 'Publish')->icon('i-lucide-zap'),
     );
     expect(fn () => $table->buttonCall('purge', true))->toThrow(UnresolvedPermission::class);
     $table->authorize([]);

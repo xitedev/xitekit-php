@@ -346,7 +346,7 @@ describe('dashboards', function (): void {
         'page buttons' => ['page-buttons', fn () => Dashboard::make('admin.dashboard')->title('Dashboard')->grid(12)
             ->button(
                 Command::globalModal('invite', 'Invite member', FormRef::to('admin.invitations.form')->endpoint('/_xk/form/admin.invitations.form')->keyless())->icon('i-heroicons-user-plus'),
-                Command::link('report', 'Open report', '/admin/reports/sales'),
+                Command::link('report', 'Open report', '/admin/reports/sales')->iconFromPayload(null),
             )
             ->widget(
                 Widget::lazyStat('revenue-year', 'Revenue this year', '/_xk/dashboard/admin.dashboard/widgets/revenue-year')->icon('i-heroicons-banknotes')->span(4),
@@ -358,7 +358,7 @@ describe('dashboards', function (): void {
     it('leaves out widgets and commands the actor may not use', function (): void {
         $dashboard = Dashboard::make('admin.home')
             ->widget(Widget::stat('orders', 'Orders', 3), Widget::stat('revenue', 'Revenue', 9)->can('orders.revenue'), Widget::stat('debug', 'Debug', 1)->visibleIf(false))
-            ->button(Command::link('report', 'Report', '/admin/report')->can('reports.view'));
+            ->button(Command::link('report', 'Report', '/admin/report')->icon('i-lucide-zap')->can('reports.view'));
         expect(fn () => $dashboard->toArray())->toThrow(UnresolvedPermission::class);
         $ids = static fn (object $page): array => array_map(static fn (object $widget): string => $widget->id, $page->widgets);
         $guest = dbPage($dashboard->authorize([]));
@@ -401,7 +401,7 @@ describe('dashboards', function (): void {
         $table->column(Column::text('cost')->title('Cost')->can('orders.cost'));
         expect(fn () => Dashboard::make('a')->widget(Widget::table('t', $table, dbCostlyRows()))->toArray())->toThrow(UnresolvedPermission::class)
             ->and(fn () => Dashboard::make('a')->widget(Widget::list('l', 'L', [ListItem::make('x')->can('p')]))->toArray())->toThrow(UnresolvedPermission::class)
-            ->and(fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r')->can('p'))->toArray())->toThrow(UnresolvedPermission::class)
+            ->and(fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r')->icon('i-lucide-zap')->can('p'))->toArray())->toThrow(UnresolvedPermission::class)
             ->and(dbPage(Dashboard::make('a')->widget(Widget::table('t', $table, dbCostlyRows())->visibleIf(false)))->widgets)->toBe([]);
     });
 
@@ -410,7 +410,7 @@ describe('dashboards', function (): void {
     })->with([
         'duplicate widget' => [fn () => Dashboard::make('a')->widget(Widget::stat('x', 'X', 1), Widget::stat('x', 'Y', 2)), 'not unique'],
         'span past grid' => [fn () => Dashboard::make('a')->grid(2)->widget(Widget::stat('x', 'X', 1)->span(3)), 'exceeds'],
-        'duplicate button' => [fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r'), Command::link('r', 'S', '/s')), 'D100'],
+        'duplicate button' => [fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r')->icon('i-lucide-zap'), Command::link('r', 'S', '/s')->icon('i-lucide-zap')), 'D100'],
         'duplicate table id' => [fn () => Dashboard::make('a')->widget(Widget::table('x', dbRecentOrders(), dbRecentRows()), Widget::table('y', dbRecentOrders(), dbRecentRows())), 'not unique'],
         'chart misfit' => [fn () => Dashboard::make('a')->widget(Widget::lazyChart('c', 'C', ChartKind::Bar, '/_xk/c')->yScale(YScale::Auto)), 'widget `c`'],
     ]);
@@ -418,13 +418,13 @@ describe('dashboards', function (): void {
     it('takes only global link and modal commands', function (Closure $command): void {
         expect(fn () => Dashboard::make('a')->button($command()))->toThrow(InvalidArgumentException::class, 'D100');
     })->with([
-        'action' => [fn () => Command::globalAction('run', 'Run')],
-        'row link' => [fn () => Command::rowLink('open', 'Open')],
-        'bulk' => [fn () => Command::bulk('archive', 'Archive')],
+        'action' => [fn () => Command::globalAction('run', 'Run')->icon('i-lucide-zap')],
+        'row link' => [fn () => Command::rowLink('open', 'Open')->icon('i-lucide-zap')],
+        'bulk' => [fn () => Command::bulk('archive', 'Archive')->icon('i-lucide-zap')],
     ]);
 
     it('caps page commands at 50', function (): void {
-        $commands = array_map(static fn (int $i): Command => Command::link("c{$i}", "C {$i}", "/c/{$i}"), range(1, 51));
+        $commands = array_map(static fn (int $i): Command => Command::link("c{$i}", "C {$i}", "/c/{$i}")->icon('i-lucide-zap'), range(1, 51));
         expect(fn () => Dashboard::make('a')->button(...$commands))->toThrow(InvalidArgumentException::class, 'at most 50');
     });
 
@@ -443,12 +443,12 @@ describe('dashboards', function (): void {
             return Dashboard::make('a')->widget(Widget::table('t', $table, dbCostlyRows()));
         }],
         'list row' => [fn () => Dashboard::make('a')->widget(Widget::list('l', 'L', [ListItem::make('x')->can('p')]))],
-        'command' => [fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r')->can('p'))],
+        'command' => [fn () => Dashboard::make('a')->button(Command::link('r', 'R', '/r')->icon('i-lucide-zap')->can('p'))],
     ]);
 
     it('adds no command when one of them is refused', function (): void {
         $dashboard = Dashboard::make('a');
-        expect(fn () => $dashboard->button(Command::link('r', 'R', '/r'), Command::globalAction('run', 'Run')))->toThrow(InvalidArgumentException::class);
+        expect(fn () => $dashboard->button(Command::link('r', 'R', '/r')->icon('i-lucide-zap'), Command::globalAction('run', 'Run')->icon('i-lucide-zap')))->toThrow(InvalidArgumentException::class);
         expect(isset(dbPage($dashboard)->buttons))->toBeFalse();
     });
 });

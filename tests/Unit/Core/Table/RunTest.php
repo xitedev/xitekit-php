@@ -35,7 +35,7 @@ it('answers run ids, progress and channels in the schema shapes', function (): v
 
 it('offers a bulk action only when its gate passes', function (): void {
     $table = Table::make('items')->column(Column::text('name'))
-        ->command(Command::bulk('archive', 'Archive'), Command::bulk('purge', 'Purge')->can('items.purge'), Command::rowAction('edit', 'Edit'))
+        ->command(Command::bulk('archive', 'Archive')->icon('i-lucide-zap'), Command::bulk('purge', 'Purge')->icon('i-lucide-zap')->can('items.purge'), Command::rowAction('edit', 'Edit')->icon('i-lucide-zap'))
         ->authorize([]);
     expect($table->bulkAction('archive')?->key)->toBe('archive')
         ->and($table->bulkAction('purge'))->toBeNull()

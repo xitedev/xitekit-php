@@ -1261,6 +1261,10 @@ final class Table implements JsonSerializable
         }
         $wire = [];
         foreach ($commands as $command) {
+            $problem = $command->problem();
+            if ($problem !== null) {
+                throw new InvalidPayload("table `{$this->id}`: {$problem}");
+            }
             if ($command->gate()->check()) {
                 $wire[] = $command->toWire();
             }

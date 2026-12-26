@@ -64,11 +64,11 @@ function orders(): Table
         ->sort('number', 'number', 'cost_amount')
         ->include('lines', TableInclude::of('payments')->can('orders.payments'))
         ->command(
-            Command::rowAction('cancel', 'Cancel')->confirm('Cancel this order?'),
-            Command::rowAction('archive', 'Archive'),
-            Command::rowLink('open', 'Open'),
-            Command::rowAction('refund', 'Refund')->can('orders.refund'),
-            Command::rowAction('touch', 'Touch')->noConfirm(),
+            Command::rowAction('cancel', 'Cancel')->icon('i-lucide-zap')->confirm('Cancel this order?'),
+            Command::rowAction('archive', 'Archive')->icon('i-lucide-zap'),
+            Command::rowLink('open', 'Open')->icon('i-lucide-zap'),
+            Command::rowAction('refund', 'Refund')->icon('i-lucide-zap')->can('orders.refund'),
+            Command::rowAction('touch', 'Touch')->icon('i-lucide-zap')->noConfirm(),
         )
         ->authorize([]);
 }
@@ -344,9 +344,9 @@ it('checks media items and confirms at once', function (): void {
     // A confirm for a command the row does not list, or quoting a cell masked at send time, is dropped.
     $listed = orders()->rowConfirm(orderRow()->buttons('archive'), 'cancel', static fn (): string => 'x');
     expect(isset(dataWire(orders()->visibleData(TableData::of([$listed], TableMeta::paginate(1, 25, 1))))->rows[0]->confirms))->toBeFalse();
-    $plain = Table::make('orders')->column(Column::text('number'))->command(Command::rowAction('cancel', 'Cancel'));
+    $plain = Table::make('orders')->column(Column::text('number'))->command(Command::rowAction('cancel', 'Cancel')->icon('i-lucide-zap'));
     $quoted = $plain->rowConfirm(Row::of(1)->cell('number', Cell::of('A-1')), 'cancel', static fn (RowNames $n): string => (string) $n->text('number'));
-    $masking = Table::make('orders')->column(Column::text('number')->masked(Mask::full()))->command(Command::rowAction('cancel', 'Cancel'));
+    $masking = Table::make('orders')->column(Column::text('number')->masked(Mask::full()))->command(Command::rowAction('cancel', 'Cancel')->icon('i-lucide-zap'));
     expect(isset(dataWire($masking->visibleData(TableData::of([$quoted->cell('number', Cell::masked(Mask::FULL_MASK))], TableMeta::paginate(1, 25, 1))))->rows[0]->confirms))->toBeFalse();
 });
 

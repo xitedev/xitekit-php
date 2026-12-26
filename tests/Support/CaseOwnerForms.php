@@ -63,7 +63,8 @@ final readonly class CaseOwnerForms
         if (($wire->modal->keyless ?? false) === true) {
             $ref->keyless();
         }
-        $command = Command::globalModal((string) $wire->key, (string) $wire->title, $ref);
+        $command = Command::globalModal((string) $wire->key, (string) $wire->title, $ref)
+            ->iconFromPayload(is_string($wire->icon ?? null) ? $wire->icon : null);
         if (is_string($button->see ?? null)) {
             $command->can($button->see);
         }

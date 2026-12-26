@@ -365,8 +365,8 @@ final readonly class CaseTables
         }
         foreach ($spec->commands ?? [] as $command) {
             $built = match ([$command->scope, $command->kind]) {
-                ['row', 'action'] => Command::rowAction((string) $command->key, (string) $command->title),
-                ['bulk', 'action'] => Command::bulk((string) $command->key, (string) $command->title),
+                ['row', 'action'] => Command::rowAction((string) $command->key, (string) $command->title)->iconFromPayload(is_string($command->icon ?? null) ? $command->icon : null),
+                ['bulk', 'action'] => Command::bulk((string) $command->key, (string) $command->title)->iconFromPayload(is_string($command->icon ?? null) ? $command->icon : null),
                 default => throw new LogicException('the workbench builds row and bulk actions only'),
             };
             if (! $declared && is_string($command->ability ?? null)) {

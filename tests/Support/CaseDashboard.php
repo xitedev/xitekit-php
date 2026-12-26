@@ -153,7 +153,8 @@ final readonly class CaseDashboard
     {
         $wire = $button->button;
         if ($wire->kind === 'link') {
-            $command = Command::link((string) $wire->key, (string) $wire->title, (string) $wire->href);
+            $command = Command::link((string) $wire->key, (string) $wire->title, (string) $wire->href)
+                ->iconFromPayload(is_string($wire->icon ?? null) ? $wire->icon : null);
             if (is_string($button->see ?? null) && $this->control !== 'no-see') {
                 $command->can($button->see);
             }

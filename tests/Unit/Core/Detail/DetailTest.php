@@ -63,7 +63,7 @@ function dtItemPage(): Detail
         ->grid(12)
         ->button(
             Command::link('edit', 'Edit', '/items/12/edit')->icon('i-heroicons-pencil'),
-            Command::globalAction('archive', 'Archive')->color('danger')->confirm(Confirm::dialog('Archive this item?', danger: true)),
+            Command::globalAction('archive', 'Archive')->iconFromPayload(null)->color('danger')->confirm(Confirm::dialog('Archive this item?', danger: true)),
         );
 }
 
@@ -222,8 +222,8 @@ describe('detail pages', function (): void {
         'unsafe key' => [fn () => Detail::make('a', 'A', '/_xk/a', 9007199254740992), 'safe'],
         'offset updatedAt' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->updatedAt('2026-12-01T09:00:00+02:00'), 'UTC instant'],
         'javascript back' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->back('javascript:alert(1)'), 'same-origin'],
-        'row command' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::rowAction('x', 'X')), 'global'],
-        'bulk command' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::bulk('x', 'X')), 'global'],
+        'row command' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::rowAction('x', 'X')->icon('i-lucide-zap')), 'global'],
+        'bulk command' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::bulk('x', 'X')->icon('i-lucide-zap')), 'global'],
         'meta span' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->meta(DetailItem::make('a', 'A', Cell::of(1))->span(1)), 'span'],
         'javascript item href' => [fn () => Cell::of('a')->href('javascript:alert(1)'), 'href'],
         'empty item label' => [fn () => DetailItem::make('a', '', Cell::of(1)), 'label'],
@@ -274,7 +274,7 @@ describe('detail pages', function (): void {
         'item span over columns' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->section(DetailSection::make('s')->columns(1)->item(DetailItem::make('a', 'A', Cell::of(1))->span(2))), 'columns'],
         'fields block item span' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->block(FieldsBlock::make('s')->columns(1)->item(DetailItem::make('a', 'A', Cell::of(1))->span(2))), 'columns'],
         'duplicate fields item name' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->meta(DetailItem::make('a', 'A', Cell::of(1)))->block(FieldsBlock::make('s')->item(DetailItem::make('a', 'A', Cell::of(1)))), 'not unique'],
-        'duplicate button key' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::link('e', 'E', '/e'), Command::globalAction('e', 'E')), 'D39'],
+        'duplicate button key' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->button(Command::link('e', 'E', '/e')->icon('i-lucide-zap'), Command::globalAction('e', 'E')->icon('i-lucide-zap')), 'D39'],
         'duplicate block id' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->block(dtMain(), dtPhotos(), MediaBlock::make('main')->item(Media::of(1, '/m/1'))), 'not unique'],
         'block id of a stat' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->block(dtPhotos(), Widget::stat('photos', 'P', 1)), 'not unique'],
         'block span over grid' => [fn () => Detail::make('a', 'A', '/_xk/a', 1)->grid(6)->block(dtMain()), 'span'],
@@ -304,7 +304,7 @@ describe('detail pages', function (): void {
                 DetailSection::make('gone')->item(DetailItem::make('debug', 'Debug', Cell::of('d'))->visibleIf(false)),
             )
             ->widget(Widget::stat('orders', 'Orders', 1), Widget::stat('revenue', 'Revenue', 2)->can('items.cost'))
-            ->button(Command::globalAction('archive', 'Archive')->can('items.archive'));
+            ->button(Command::globalAction('archive', 'Archive')->icon('i-lucide-zap')->can('items.archive'));
         expect(fn () => $detail->toArray())->toThrow(UnresolvedPermission::class);
         $guest = dtPage($detail->authorize([]));
         expect(isset($guest->status))->toBeFalse()

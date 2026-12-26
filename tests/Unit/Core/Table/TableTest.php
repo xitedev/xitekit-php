@@ -5,6 +5,9 @@ declare(strict_types=1);
 use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Breadcrumb;
 use Xite\Xitekit\Core\Confirm;
+use Xite\Xitekit\Core\Dashboard\Dashboard;
+use Xite\Xitekit\Core\Dashboard\Widget;
+use Xite\Xitekit\Core\Detail\Detail;
 use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\FormRefMode;
 use Xite\Xitekit\Core\InvalidPayload;
@@ -22,6 +25,8 @@ use Xite\Xitekit\Core\Table\PaginationMode;
 use Xite\Xitekit\Core\Table\Search;
 use Xite\Xitekit\Core\Table\SearchRelation;
 use Xite\Xitekit\Core\Table\Table;
+use Xite\Xitekit\Core\Table\TableData;
+use Xite\Xitekit\Core\Table\TableMeta;
 use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Core\Target;
 use Xite\Xitekit\Tests\Support\Spec;
@@ -58,10 +63,10 @@ function itemsTable(): Table
         ->sort('-id', 'id', 'name', 'brand_id', 'models_count', 'price_amount', 'created_at')
         ->pagination(Pagination::of(25, [25, 50, 100], PaginationMode::Numbered))
         ->command(
-            Command::link('create', 'Create', '/admin/items/create')->target(Target::Self),
+            Command::link('create', 'Create', '/admin/items/create')->icon('i-lucide-zap')->target(Target::Self),
             Command::rowModal('edit', 'Edit', FormRef::to('admin.items.edit-form')->mode(FormRefMode::Modal))->icon('heroicon-o-pencil'),
-            Command::rowAction('archive', 'Archive')->confirm(Confirm::dialog('It will be hidden from lists.', 'Archive item?', danger: true)),
-            Command::bulk('publish', 'Publish')->confirm('Publish selected items?')->realtime(),
+            Command::rowAction('archive', 'Archive')->icon('i-lucide-zap')->confirm(Confirm::dialog('It will be hidden from lists.', 'Archive item?', danger: true)),
+            Command::bulk('publish', 'Publish')->icon('i-lucide-zap')->confirm('Publish selected items?')->realtime(),
         )
         ->selectable()
         ->can('create', true)
@@ -84,6 +89,28 @@ it('builds a full table that passes the schema and the rules', function (): void
         ->and($wire->actions[0]->realtime)->toBeTrue()
         ->and($wire->buttons->row[1]->confirm->danger)->toBeTrue()
         ->and($wire->pagination->perPageOptions)->toBe([25, 50, 100]);
+});
+
+it('refuses a command without an icon, also one its gate hides (D251)', function (): void {
+    $bare = static fn (): Command => Command::rowAction('archive', 'Archive');
+    $message = 'command `archive`: every command needs an icon, set it with `->icon(..)` (D251)';
+
+    expect(fn () => Table::make('items')->column(Column::text('name'))->command($bare())->toArray())
+        ->toThrow(InvalidPayload::class, "table `items`: {$message}")
+        ->and(fn () => Table::make('items')->column(Column::text('name'))->command($bare()->can('items.archive'))->authorize([])->toArray())
+        ->toThrow(InvalidPayload::class, $message)
+        ->and(fn () => Table::make('items')->column(Column::text('name'))->selectable()->command(Command::bulk('archive', 'Archive'))->toArray())
+        ->toThrow(InvalidPayload::class, $message)
+        ->and(fn () => Detail::make('items.show', 'Item', '/_xk/items/1', 1)->button(Command::globalAction('archive', 'Archive'))->toArray())
+        ->toThrow(InvalidPayload::class, "detail `items.show`: {$message}")
+        ->and(fn () => Dashboard::make('home')->button(Command::link('archive', 'Archive', '/archive')->can('p'))->authorize([])->toArray())
+        ->toThrow(InvalidPayload::class, "dashboard `home`: {$message}")
+        ->and(fn () => $bare()->toWire())->toThrow(InvalidPayload::class, $message)
+        ->and(fn () => Dashboard::make('home')->widget(Widget::table('items', Table::make('items')->column(Column::text('name'))->command($bare()), TableData::of([], TableMeta::paginate(1, 5, 0))))->toArray())
+        ->toThrow(InvalidPayload::class, $message)
+        ->and(Command::rowAction('archive', 'Archive')->icon('i-lucide-archive')->problem())->toBeNull()
+        ->and(Command::rowAction('archive', 'Archive')->iconFromPayload(null)->problem())->toBeNull()
+        ->and(Command::rowAction('archive', 'Archive')->iconFromPayload('i-lucide-archive')->toWire()['icon'])->toBe('i-lucide-archive');
 });
 
 it('leaves out a hidden column with its filter, sort and search keys', function (): void {
@@ -200,7 +227,7 @@ it('refuses what breaks a secure default', function (Closure $build, string $mes
     'engine with exact' => [fn () => Table::make('t')->column(Column::text('name'))->search(Search::fields('name')->exact('name')->engine()), 'hybrid mode'],
     'undeclared search key' => [fn () => Table::make('t')->column(Column::text('name'))->search(Search::fields('name')->allowlist('sku')), 'not in fields'],
     'no visible column' => [fn () => Table::make('t')->column(Column::text('name')->visibleIf(false)), 'no visible column'],
-    'duplicate row command' => [fn () => Table::make('t')->column(Column::text('name'))->command(Command::rowAction('go', 'Go'), Command::rowAction('go', 'Again')), 'listed twice'],
+    'duplicate row command' => [fn () => Table::make('t')->column(Column::text('name'))->command(Command::rowAction('go', 'Go')->icon('i-lucide-zap'), Command::rowAction('go', 'Again')->icon('i-lucide-zap')), 'listed twice'],
     'stack without children' => [fn () => Table::make('t')->column(Column::text('a'), Column::of(ColumnType::Stack, 's')), 'needs child'],
     'secret column sort key without sort' => [fn () => Table::make('t')->column(Column::text('a')->sortable('password_hash')), 'looks like a secret'],
     'masked relation path in search' => [fn () => Table::make('t')->column(Column::relation('owner')->masked(Mask::full()))->search(Search::fields()->relation(SearchRelation::of('owner', 'email'))), 'masked column `owner`'],
@@ -234,9 +261,9 @@ it('refuses arguments that break the schema at once', function (Closure $build):
     'width 13' => [fn () => Column::text('a')->width(13)],
     'stack of actions' => [fn () => Column::stack('s', Column::actions())],
     'chips on media' => [fn () => Column::media('m', Display::Chips)],
-    'keyless row modal' => [fn () => Command::rowModal('edit', 'Edit', FormRef::to('f')->keyless())],
-    'bad command key' => [fn () => Command::rowAction('Edit', 'Edit')],
-    'external link' => [fn () => Command::link('go', 'Go', 'https://example.com')],
+    'keyless row modal' => [fn () => Command::rowModal('edit', 'Edit', FormRef::to('f')->keyless())->icon('i-lucide-zap')],
+    'bad command key' => [fn () => Command::rowAction('Edit', 'Edit')->icon('i-lucide-zap')],
+    'external link' => [fn () => Command::link('go', 'Go', 'https://example.com')->icon('i-lucide-zap')],
     'secret fill key' => [fn () => FormRef::to('f')->fill('password', 'x')],
     'secret prop' => [fn () => Column::component('c', 'Chart')->props(['config' => ['api_key' => 'x']])],
     'per page 501' => [fn () => Pagination::of(501)],

@@ -28,6 +28,8 @@ final class Command
 
     private ?string $icon = null;
 
+    private bool $rebuilt = false;
+
     private ?string $description = null;
 
     private ?string $color = null;
@@ -114,6 +116,23 @@ final class Command
     public function icon(string $icon): self
     {
         $this->icon = Check::icon($icon);
+
+        return $this;
+    }
+
+    /**
+     * Sets the icon a received payload names, if any, for a command rebuilt from a payload
+     * (conformance cases). Such a command is exempt from the D251 icon rule, as the spec's own
+     * fixtures may leave the icon out.
+     *
+     * @internal
+     */
+    public function iconFromPayload(?string $icon): self
+    {
+        $this->rebuilt = $icon === null;
+        if ($icon !== null) {
+            $this->icon($icon);
+        }
 
         return $this;
     }
@@ -240,6 +259,18 @@ final class Command
         return $this->bulkOnly('realtime');
     }
 
+    /**
+     * D251: every command the app builds names its icon. Pages check this for every command,
+     * also one its own gate hides; a command inside a widget or block the actor cannot see is
+     * checked only when that part is sent.
+     */
+    public function problem(): ?string
+    {
+        return $this->icon === null && ! $this->rebuilt
+            ? "command `{$this->key}`: every command needs an icon, set it with `->icon(..)` (D251)"
+            : null;
+    }
+
     public function title(): string
     {
         return $this->title;
@@ -253,11 +284,16 @@ final class Command
     /**
      * @return array<string, mixed>
      *
-     * @throws InvalidPayload for parameter fields that break a secure default (D51, D112)
+     * @throws InvalidPayload without an icon (D251) or for parameter fields that break a secure
+     *                        default (D51, D112)
      * @throws UnresolvedPermission when a parameter field's gate is unresolved
      */
     public function toWire(): array
     {
+        $problem = $this->problem();
+        if ($problem !== null) {
+            throw new InvalidPayload($problem);
+        }
         $fields = $this->fields === null ? null : Form::sentParameters($this->key, $this->fields);
 
         return array_filter([

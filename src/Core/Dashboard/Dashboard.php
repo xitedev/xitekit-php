@@ -158,6 +158,10 @@ final class Dashboard implements JsonSerializable
         }
         $buttons = [];
         foreach ($this->buttons as $command) {
+            $problem = $command->problem();
+            if ($problem !== null) {
+                throw new InvalidPayload("dashboard `{$this->id}`: {$problem}");
+            }
             if ($command->gate()->check()) {
                 $buttons[] = $command->toWire();
             }
