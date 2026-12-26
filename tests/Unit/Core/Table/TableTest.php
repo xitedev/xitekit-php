@@ -6,6 +6,7 @@ use Xite\Xitekit\Core\Access\UnresolvedPermission;
 use Xite\Xitekit\Core\Breadcrumb;
 use Xite\Xitekit\Core\Confirm;
 use Xite\Xitekit\Core\Dashboard\Dashboard;
+use Xite\Xitekit\Core\Dashboard\Widget;
 use Xite\Xitekit\Core\Detail\Detail;
 use Xite\Xitekit\Core\FormRef;
 use Xite\Xitekit\Core\FormRefMode;
@@ -24,6 +25,8 @@ use Xite\Xitekit\Core\Table\PaginationMode;
 use Xite\Xitekit\Core\Table\Search;
 use Xite\Xitekit\Core\Table\SearchRelation;
 use Xite\Xitekit\Core\Table\Table;
+use Xite\Xitekit\Core\Table\TableData;
+use Xite\Xitekit\Core\Table\TableMeta;
 use Xite\Xitekit\Core\Table\TextFormat;
 use Xite\Xitekit\Core\Target;
 use Xite\Xitekit\Tests\Support\Spec;
@@ -102,6 +105,9 @@ it('refuses a command without an icon, also one its gate hides (D251)', function
         ->toThrow(InvalidPayload::class, "detail `items.show`: {$message}")
         ->and(fn () => Dashboard::make('home')->button(Command::link('archive', 'Archive', '/archive')->can('p'))->authorize([])->toArray())
         ->toThrow(InvalidPayload::class, "dashboard `home`: {$message}")
+        ->and(fn () => $bare()->toWire())->toThrow(InvalidPayload::class, $message)
+        ->and(fn () => Dashboard::make('home')->widget(Widget::table('items', Table::make('items')->column(Column::text('name'))->command($bare()), TableData::of([], TableMeta::paginate(1, 5, 0))))->toArray())
+        ->toThrow(InvalidPayload::class, $message)
         ->and(Command::rowAction('archive', 'Archive')->icon('i-lucide-archive')->problem())->toBeNull()
         ->and(Command::rowAction('archive', 'Archive')->iconFromPayload(null)->problem())->toBeNull()
         ->and(Command::rowAction('archive', 'Archive')->iconFromPayload('i-lucide-archive')->toWire()['icon'])->toBe('i-lucide-archive');

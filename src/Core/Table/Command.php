@@ -129,7 +129,7 @@ final class Command
      */
     public function iconFromPayload(?string $icon): self
     {
-        $this->rebuilt = true;
+        $this->rebuilt = $icon === null;
         if ($icon !== null) {
             $this->icon($icon);
         }
@@ -261,7 +261,8 @@ final class Command
 
     /**
      * D251: every command the app builds names its icon. Pages check this for every command,
-     * also one its gate hides, so a missing icon fails in tests whoever runs them.
+     * also one its own gate hides; a command inside a widget or block the actor cannot see is
+     * checked only when that part is sent.
      */
     public function problem(): ?string
     {
@@ -283,11 +284,16 @@ final class Command
     /**
      * @return array<string, mixed>
      *
-     * @throws InvalidPayload for parameter fields that break a secure default (D51, D112)
+     * @throws InvalidPayload without an icon (D251) or for parameter fields that break a secure
+     *                        default (D51, D112)
      * @throws UnresolvedPermission when a parameter field's gate is unresolved
      */
     public function toWire(): array
     {
+        $problem = $this->problem();
+        if ($problem !== null) {
+            throw new InvalidPayload($problem);
+        }
         $fields = $this->fields === null ? null : Form::sentParameters($this->key, $this->fields);
 
         return array_filter([
