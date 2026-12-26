@@ -144,7 +144,7 @@ describe('sent files', function (): void {
 
 describe('command parameters', function (): void {
     it('sends the parameter form of a bulk action', function (): void {
-        $command = Command::bulk('publish', 'Publish')->description('Publish selected items.')->confirm('Publish selected items?')
+        $command = Command::bulk('publish', 'Publish')->icon('i-lucide-zap')->description('Publish selected items.')->confirm('Publish selected items?')
             ->size(6)->realtime()
             ->fields([Field::date('publish_at')->withTime(), Field::text('note')->can('items.note')])
             ->authorize(HeldPermissions::of([]));
@@ -157,40 +157,40 @@ describe('command parameters', function (): void {
     it('refuses parameter fields that break the contract', function (Closure $build): void {
         expect($build)->toThrow(InvalidArgumentException::class);
     })->with([
-        'row command' => [fn () => Command::rowAction('a', 'A')->fields([Field::text('x')])],
-        'group' => [fn () => Command::bulk('a', 'A')->fields([Field::group('g', [Field::text('x')])])],
-        'upload' => [fn () => Command::bulk('a', 'A')->fields([Field::file('f')])],
-        'not a field' => [fn () => Command::bulk('a', 'A')->fields(['x'])],
+        'row command' => [fn () => Command::rowAction('a', 'A')->icon('i-lucide-zap')->fields([Field::text('x')])],
+        'group' => [fn () => Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::group('g', [Field::text('x')])])],
+        'upload' => [fn () => Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::file('f')])],
+        'not a field' => [fn () => Command::bulk('a', 'A')->icon('i-lucide-zap')->fields(['x'])],
     ]);
 
     it('refuses a field depending on a password (D112)', function (): void {
-        $command = Command::bulk('publish', 'Publish')->fields([
+        $command = Command::bulk('publish', 'Publish')->icon('i-lucide-zap')->fields([
             Field::password('current_password')->currentPassword(),
             Field::date('publish_at')->withTime()->dependsOn(['current_password']),
         ]);
         expect(fn () => $command->toWire())->toThrow(InvalidPayload::class, 'D112');
-        expect(fn () => Command::bulk('a', 'A')->fields([Field::password('current_password')->autocomplete('off')])->toWire())->toThrow(InvalidPayload::class, 'D51');
+        expect(fn () => Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::password('current_password')->autocomplete('off')])->toWire())->toThrow(InvalidPayload::class, 'D51');
     });
 
     it('fails closed on an unresolved gate and drops a gated field from references', function (): void {
-        expect(fn () => Command::bulk('a', 'A')->fields([Field::text('x')->can('p')])->toWire())
+        expect(fn () => Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::text('x')->can('p')])->toWire())
             ->toThrow(UnresolvedPermission::class);
-        $wire = Command::bulk('a', 'A')->fields([Field::text('secret_note')->can('p')->notSecret(), Field::text('y')->dependsOn(['secret_note'])])
+        $wire = Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::text('secret_note')->can('p')->notSecret(), Field::text('y')->dependsOn(['secret_note'])])
             ->authorize(HeldPermissions::of([]))->toWire();
         expect(upWire($wire['fields']))->toEqual(CanonicalJson::decode('[{"name": "y", "type": "text"}]'));
     });
 
     it('never lets one copy resolve the gates of another (review)', function (): void {
         $field = Field::text('x')->can('p');
-        $command = Command::bulk('a', 'A')->fields([$field]);
+        $command = Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([$field]);
         (clone $command)->authorize(HeldPermissions::of(['p']));
         $field->authorize(['p']);
         expect(fn () => $command->toWire())->toThrow(UnresolvedPermission::class);
     });
 
     it('confirms an action by default only without a parameter form (D87)', function (): void {
-        expect(Command::bulk('a', 'A')->confirms())->toBeTrue()
-            ->and(Command::bulk('a', 'A')->fields([Field::text('x')])->confirms())->toBeFalse()
-            ->and(Command::bulk('a', 'A')->fields([])->confirms())->toBeTrue();
+        expect(Command::bulk('a', 'A')->icon('i-lucide-zap')->confirms())->toBeTrue()
+            ->and(Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([Field::text('x')])->confirms())->toBeFalse()
+            ->and(Command::bulk('a', 'A')->icon('i-lucide-zap')->fields([])->confirms())->toBeTrue();
     });
 });

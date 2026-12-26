@@ -86,7 +86,7 @@ function devItemsTable(Request $request): Page
             ->column(Column::text('name'))
             ->column(Column::text('salary')->can('people.salary'))
             ->filter(Filter::text('name'))
-            ->command(Command::rowAction('edit', 'Edit')->can('items.edit'))
+            ->command(Command::rowAction('edit', 'Edit')->icon('i-lucide-zap')->can('items.edit'))
             ->authorize(devPermissions($request)),
         TableData::of(
             DB::table('dev_items')->orderBy('id')->get()->map(fn (object $item): Row => Row::of((int) $item->id)->cell('name', Cell::of((string) $item->name))->cell('salary', Cell::of((string) $item->salary)))->all(),
@@ -353,7 +353,7 @@ it('reports versions and settings, and with a user the pages', function (): void
 
 it('reports commands without an ability, rule breaks and trusted proxies', function (): void {
     Route::middleware(['web', 'auth'])->get('/dev/open', fn () => Pages::render(Page::table(
-        Table::make('open')->column(Column::text('name'))->command(Command::rowAction('purge', 'Purge'))->authorize([]),
+        Table::make('open')->column(Column::text('name'))->command(Command::rowAction('purge', 'Purge')->icon('i-lucide-zap'))->authorize([]),
         TableData::of([], TableMeta::paginate(1, 25, 0)),
     )));
     Route::middleware(['web', 'auth'])->get('/dev/broken', fn () => response()->json(['$v' => 1, 'kind' => 'table', 'id' => 'broken', 'endpoint' => '/_xk/table/broken', 'columns' => [['type' => 'text', 'name' => 'a'], ['type' => 'text', 'name' => 'a']]]));

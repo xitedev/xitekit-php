@@ -190,7 +190,7 @@ it('reads a reveal call in the spec order and audits before the value goes out',
 });
 
 it('reads a bulk run and a run poll in the spec order', function (): void {
-    $table = Table::make('notes')->column(Column::text('title'))->command(Command::bulk('archive', 'Archive'))->authorize([]);
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::bulk('archive', 'Archive')->icon('i-lucide-zap'))->authorize([]);
     $plain = Table::make('notes')->column(Column::text('title'))->authorize([]);
     Route::post('/_xk/table/notes/actions/{key}', function (Request $request, string $key) use ($table) {
         [$action, $run] = Calls::run($request, $table, $key);
@@ -212,8 +212,8 @@ it('reads a bulk run and a run poll in the spec order', function (): void {
 
 it('reads a row or global button call in the spec order (D39)', function (): void {
     $table = Table::make('notes')->column(Column::text('title'))
-        ->command(Command::rowAction('archive', 'Archive'), Command::rowAction('both', 'Both'), Command::globalAction('both', 'Both'))
-        ->command(Command::globalAction('export', 'Export'), Command::rowAction('purge', 'Purge')->can('notes.purge'))
+        ->command(Command::rowAction('archive', 'Archive')->icon('i-lucide-zap'), Command::rowAction('both', 'Both')->icon('i-lucide-zap'), Command::globalAction('both', 'Both')->icon('i-lucide-zap'))
+        ->command(Command::globalAction('export', 'Export')->icon('i-lucide-zap'), Command::rowAction('purge', 'Purge')->icon('i-lucide-zap')->can('notes.purge'))
         ->authorize([]);
     Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
         $button = Calls::button($request, $table, $key, '/notes?page=2', $this->scope);
@@ -238,7 +238,7 @@ it('reads a row or global button call in the spec order (D39)', function (): voi
 });
 
 it('answers a button call per client (D40)', function (): void {
-    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive'))->authorize([]);
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive')->icon('i-lucide-zap'))->authorize([]);
     Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
         $button = Calls::button($request, $table, $key, '/notes', $this->scope);
 
@@ -348,7 +348,7 @@ it('refuses every run channel name but an owned private run channel, no-store (D
 });
 
 it('answers button refusals as bare JSON for Inertia visits too', function (): void {
-    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive'))->authorize([]);
+    $table = Table::make('notes')->column(Column::text('title'))->command(Command::rowAction('archive', 'Archive')->icon('i-lucide-zap'))->authorize([]);
     Route::post('/_xk/table/notes/buttons/{key}', function (Request $request, string $key) use ($table) {
         $button = Calls::button($request, $table, $key, '/notes', $this->scope);
 
