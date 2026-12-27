@@ -30,7 +30,7 @@ and tests.
 | `1.1.0` | `1.7.0` | every access case (62, `table-export` and `table-views` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand |
 | `1.2.0` | `1.7.0` | as `1.1.0` (the same 62 access cases); plus the MCP server with OAuth 2.1 (D241–D243), covered by the denial tests in `tests/Feature/Adapter/Mcp` and `tests/Unit/Core/Mcp` |
 | `1.3.0` | `1.9.0` | every access case (63, `change-log` added); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand; plus the development MCP server (D248) and the change log (D249) |
-| `1.4.0` | `1.11.0` | every access case (63, same as 1.3.0); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand; plus mandatory command icons (D251) |
+| `1.4.0` | `1.11.0` | every access case (63, same as 1.3.0); SQLite in the gate, PostgreSQL 16 and MySQL 8.0 run by hand; plus mandatory command icons (D251), own events (D250) and date locale (D252) |
 
 ## Compatibility
 

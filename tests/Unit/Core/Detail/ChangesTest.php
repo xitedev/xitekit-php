@@ -86,7 +86,17 @@ describe('changes block (D249)', function (): void {
     });
 });
 
-describe('change log rules (D249)', function (): void {
+describe('change log rules (D249, D250)', function (): void {
+    it('accepts own-event and log names of the spec pattern', function (): void {
+        expect(ChangeLog::ownName('a'))->toBeTrue()
+            ->and(ChangeLog::ownName('price_checked'))->toBeTrue()
+            ->and(ChangeLog::ownName('a'.str_repeat('b', 63)))->toBeTrue()
+            ->and(ChangeLog::ownName('a'.str_repeat('b', 64)))->toBeFalse();
+        foreach (['', '_a', '1a', 'é', 'aé', 'A', 'a-b', 'a b', "published\n"] as $name) {
+            expect(ChangeLog::ownName($name))->toBeFalse();
+        }
+    });
+
     it('follows the secret name vectors', function (object $vector): void {
         expect(ChangeLog::secret($vector->input->name))->toBe($vector->expected);
     })->with(function (): array {

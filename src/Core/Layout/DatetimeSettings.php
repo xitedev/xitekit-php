@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Xite\Xitekit\Core\Layout;
 
 use InvalidArgumentException;
+use Xite\Xitekit\Core\Validate;
 
 /**
- * `xk.datetime` (D88): the time zone, hour cycle and date style the renderer shows instants in.
- * Instants stay UTC on the wire. The zone is checked for shape only: validate it against the tz
- * database before storing an actor's choice.
+ * `xk.datetime` (D88, D252): the time zone, hour cycle, date style and formatting locale the
+ * renderer shows dates and instants in. Instants stay UTC on the wire. The zone is checked for
+ * shape only: validate it against the tz database before storing an actor's choice. Take
+ * `locale` from the actor's stored setting or the app default, never from a request parameter.
  */
 final class DatetimeSettings
 {
@@ -18,6 +20,8 @@ final class DatetimeSettings
     private ?HourCycle $hourCycle = null;
 
     private ?DateStyle $dateStyle = null;
+
+    private ?string $locale = null;
 
     public static function make(): self
     {
@@ -48,6 +52,20 @@ final class DatetimeSettings
         return $this;
     }
 
+    /**
+     * D252: the locale whose conventions format dates and times (`uk`, `en-GB`), apart from
+     * the interface language. Absent: `xk.locale`.
+     */
+    public function locale(string $locale): self
+    {
+        if (! Validate::locale($locale)) {
+            throw new InvalidArgumentException("`{$locale}` is not a locale (D252)");
+        }
+        $this->locale = $locale;
+
+        return $this;
+    }
+
     /** `^(UTC|[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){1,2})$`, at most 64 characters. */
     public static function isTimeZoneName(string $zone): bool
     {
@@ -62,6 +80,7 @@ final class DatetimeSettings
             'timeZone' => $this->timeZone,
             'hourCycle' => $this->hourCycle?->value,
             'dateStyle' => $this->dateStyle?->value,
+            'locale' => $this->locale,
         ], static fn (?string $value): bool => $value !== null);
     }
 }

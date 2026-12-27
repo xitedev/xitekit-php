@@ -24,7 +24,9 @@ use Xite\Xitekit\Laravel\Http\Middleware\HandleXitekitRequests;
 use Xite\Xitekit\Laravel\Spatie\ChangeLog;
 use Xite\Xitekit\Tests\Support\BridgeUser;
 use Xite\Xitekit\Tests\Support\LoggedItem;
+use Xite\Xitekit\Tests\Support\LooseLoggedItem;
 use Xite\Xitekit\Tests\Support\LoudLoggedItem;
+use Xite\Xitekit\Tests\Support\NamedLoggedItem;
 use Xite\Xitekit\Tests\Support\Spec;
 use Xite\Xitekit\Tests\Support\UnmappedLoggedItem;
 
@@ -242,7 +244,7 @@ it('records a write that bypassed the model by the same rules', function (): voi
         ->and((string) $stored[0]['subject_id'])->toBe('42')
         ->and($stored[0]['attribute_changes'])->toBe(['old' => ['name' => 'A'], 'attributes' => ['name' => 'B']])
         ->and($stored[0]['properties']['xitekit'])->toBe(['v' => 1, 'origin' => 'system', 'secretChanged' => ['api_token'], 'scope' => ['team_id' => 3]])
-        ->and(fn () => ChangeLog::record(LoggedItem::class, 1, 'restored', [], []))->toThrow(InvalidArgumentException::class);
+        ->and(fn () => ChangeLog::record(LoggedItem::class, 1, 'Put on sale', [], []))->toThrow(InvalidArgumentException::class, 'event name');
 });
 
 it('records a write of an existing record once, by its own rules', function (): void {
@@ -300,6 +302,48 @@ it('refuses a causer stored by class name and a forged carried origin', function
     event(new JobProcessed('sync', $forged));
 
     expect(clRows()[0]['properties']['xitekit']['origin'])->toBe('queue');
+});
+
+it('records an own event with sides, a one-side change and a note', function (): void {
+    $item = LoggedItem::query()->create(['team_id' => 10, 'name' => 'Alpha', 'api_token' => 'leak-tok']);
+    ChangeLog::record(LoggedItem::class, $item->getKey(), 'published', ['name' => 'Alpha'], ['name' => 'Beta'], ['team_id' => 10]);
+    ChangeLog::record(LoggedItem::class, $item->getKey(), 'listed', [], ['status' => 'listed'], ['team_id' => 10]);
+    ChangeLog::record(LoggedItem::class, $item->getKey(), 'price_checked', [], [], ['team_id' => 10]);
+    ChangeLog::record(LoggedItem::class, $item->getKey(), 'archived', [], ['meta' => ['x' => 1]], ['team_id' => 10]);
+    ChangeLog::record(LoggedItem::class, $item->getKey(), 'key_rotated', ['api_token' => 'leak-a'], ['api_token' => 'leak-b'], ['team_id' => 10]);
+
+    $rows = array_values(array_filter(clRows(), static fn (array $row): bool => $row['event'] !== 'created'));
+    expect($rows)->toHaveCount(5);
+    foreach ($rows as $row) {
+        clValid($row);
+        expect($row['description'])->toBe($row['event']);
+    }
+    expect(json_encode($rows))->not->toContain('leak-')
+        ->and($rows[0]['event'])->toBe('published')
+        ->and($rows[0]['attribute_changes'])->toBe(['old' => ['name' => 'Alpha'], 'attributes' => ['name' => 'Beta']])
+        ->and($rows[1]['event'])->toBe('listed')
+        ->and($rows[1]['attribute_changes'])->toBe(['attributes' => ['status' => 'listed']])
+        ->and($rows[2]['event'])->toBe('price_checked')
+        ->and($rows[2]['attribute_changes'])->toBe([])
+        ->and($rows[3]['event'])->toBe('archived')
+        ->and($rows[3]['attribute_changes'])->toBe([])
+        ->and($rows[4]['event'])->toBe('key_rotated')
+        ->and($rows[4]['attribute_changes'])->toBe([])
+        ->and($rows[4]['properties']['xitekit']['secretChanged'])->toBe(['api_token']);
+    foreach (['Put on sale', "published\n", 'Published', '', '1st'] as $event) {
+        expect(fn () => ChangeLog::record(LoggedItem::class, 1, $event, [], []))->toThrow(InvalidArgumentException::class, 'event name');
+    }
+});
+
+it('writes a named log and refuses a log name outside the pattern', function (): void {
+    Relation::morphMap(['named_item' => NamedLoggedItem::class]);
+    NamedLoggedItem::query()->create(['team_id' => 1, 'name' => 'Named']);
+    ChangeLog::record(NamedLoggedItem::class, 9, 'published', [], [], ['team_id' => 1]);
+
+    expect(array_column(clRows(), 'log_name'))->toBe(['items', 'items'])
+        ->and(fn () => ChangeLog::declaration(LooseLoggedItem::class))->toThrow(InvalidArgumentException::class, 'log name')
+        ->and(fn () => LooseLoggedItem::query()->create(['team_id' => 1, 'name' => 'Loose']))->toThrow(InvalidArgumentException::class, 'log name')
+        ->and(NamedLoggedItem::query()->count())->toBe(1);
 });
 
 it('names the token user as causer only around the call', function (): void {

@@ -67,8 +67,9 @@ use Xite\Xitekit\Laravel\Tables;
  *     Route::get('/_xk/table/change-log', fn (Request $request) => $log->index($request, $request->user()));
  *     Route::get('/change-log/{id}', fn (Request $request, string $id) => $log->show($request, $request->user(), $id));
  *
- * Writing entries is the job of `HasChangeLog`: this class only reads, so a Rust application's
- * entries show here as well.
+ * Own events, named logs and an entry reach (D250): {@see event()}, {@see log()},
+ * {@see reach()}. Writing entries is the job of `HasChangeLog`: this class only reads, so a
+ * Rust application's entries show here as well.
  */
 final class ChangeLogReader
 {
@@ -105,6 +106,7 @@ final class ChangeLogReader
         'ui.changes.event.deleted' => ['Deleted', 'Видалено'],
         'ui.changes.event.updated' => ['Updated', 'Змінено'],
         'ui.changes.filter.event' => ['Event', 'Подія'],
+        'ui.changes.filter.log' => ['Log', 'Журнал'],
         'ui.changes.filter.origin' => ['Source', 'Джерело'],
         'ui.changes.filter.subject' => ['Record', 'Запис'],
         'ui.changes.filter.type' => ['Record type', 'Тип запису'],
@@ -130,6 +132,15 @@ final class ChangeLogReader
     private array $subjects = [];
 
     private ?ChangeLogCausers $causers = null;
+
+    /** @var list<array{string, string}> */
+    private array $logs = [];
+
+    /** @var list<array{string, string}> */
+    private array $events = [];
+
+    /** @var Closure(mixed): Reach|null */
+    private ?Closure $reach = null;
 
     /** @param  Closure(mixed): bool  $ability */
     private function __construct(private readonly Closure $ability) {}
@@ -227,6 +238,58 @@ final class ChangeLogReader
         return $this;
     }
 
+    /**
+     * Read only the entries of log `$name` (the `log_name` column); call it again for more
+     * logs. With two or more, the list has a `log` filter whose options are the titles, in
+     * this order. The limit is part of the query on every surface, so an entry of another log
+     * (or of none) is the same `404` as an unknown one. Without it every log is read.
+     *
+     * @throws InvalidArgumentException when `$name` is not an own-event name (D250 item 6)
+     */
+    public function log(string $name, string $title): self
+    {
+        if (! ChangeLog::ownName($name)) {
+            throw new InvalidArgumentException("change log: the log name `{$name}` is not lower-case letters, digits and `_`, starting with a letter, at most 64 characters (D250)");
+        }
+        $this->logs = self::declare($this->logs, $name, Check::title($title, 'change-log log title'));
+
+        return $this;
+    }
+
+    /**
+     * The title of the application's own event `$name` (such as `published`), shown in the
+     * list, on the entry page and in the history, and an option of the `event` filter. An
+     * event that is not declared shows its stored name. `created`, `updated` and `deleted`
+     * keep their own texts.
+     *
+     * @throws InvalidArgumentException when `$name` is not an own-event name (D250 item 1)
+     */
+    public function event(string $name, string $title): self
+    {
+        if (! ChangeLog::ownName($name)) {
+            throw new InvalidArgumentException("change log: the event name `{$name}` is not lower-case letters, digits and `_`, starting with a letter, at most 64 characters (D250)");
+        }
+        if (ChangeEvent::tryFrom($name) === null) {
+            $this->events = self::declare($this->events, $name, Check::title($title, 'change-log event title'));
+        }
+
+        return $this;
+    }
+
+    /**
+     * The entries `$actor` reaches by columns of the activity table itself, such as a tenant
+     * column the application added to it. It narrows every surface on top of the subjects'
+     * own reach, entries of unregistered types included. Without it nothing is narrowed.
+     *
+     * @param  Closure(mixed): Reach  $reach
+     */
+    public function reach(Closure $reach): self
+    {
+        $this->reach = $reach;
+
+        return $this;
+    }
+
     /** Whether `$actor` reads the log. */
     public function allows(mixed $actor): bool
     {
@@ -261,9 +324,19 @@ final class ChangeLogReader
             }
             $table->filter($types);
         }
+        if (count($this->logs) > 1) {
+            $logs = $select('log');
+            foreach ($this->logs as [$name, $logTitle]) {
+                $logs->option($name, $logTitle);
+            }
+            $table->filter($logs);
+        }
         $events = $select('event');
         foreach (ChangeEvent::cases() as $event) {
             $events->option($event->value, self::text("ui.changes.event.{$event->value}", $locale));
+        }
+        foreach ($this->events as [$name, $eventTitle]) {
+            $events->option($name, $eventTitle);
         }
         $origins = $select('origin');
         foreach (self::ORIGINS as $origin) {
@@ -320,10 +393,15 @@ final class ChangeLogReader
         foreach (['at', 'event', 'subject', 'causer', 'origin'] as $name) {
             $fields->item(DetailItem::make($name, self::text("ui.changes.column.{$name}", $locale), $seen['cells'][$name]));
         }
-        $changes = ChangesBlock::make('changes', $seen['entry']['event'])
-            ->title(self::text('ui.changes.title', $locale))
-            ->item(...$seen['items']);
-        $detail = Detail::make('change-log.show', $seen['title'], "/_xk/change-log/{$key}", $key)->block($fields, $changes);
+        $blocks = [$fields];
+        // The block's `event` has only the three names of D249: an application's own event
+        // sends its changes as an update, and no block when it stores none.
+        if ($seen['entry']['named'] === null || $seen['items'] !== []) {
+            $blocks[] = ChangesBlock::make('changes', $seen['entry']['event'])
+                ->title(self::text('ui.changes.title', $locale))
+                ->item(...$seen['items']);
+        }
+        $detail = Detail::make('change-log.show', $seen['title'], "/_xk/change-log/{$key}", $key)->block(...$blocks);
 
         return ExactHeaderBag::cacheControl(Pages::render(Page::detail($detail), $request)->toResponse($request), 'no-store');
     }
@@ -352,7 +430,7 @@ final class ChangeLogReader
             $entries = $this->entries($query->orderByDesc("{$log}.id")->limit(max(1, $limit)));
             $loaded = [];
             foreach ($this->view($actor, $entries, $locale) as $seen) {
-                $event = self::text("ui.changes.event.{$seen['entry']['event']->value}", $locale);
+                $event = $this->eventText($seen['entry'], $locale);
                 $labels = array_map(static fn (ChangeItem $item): string => $item->label, $seen['items']);
                 $line = $labels === [] ? $event : $event.': '.implode(', ', $labels);
                 $loaded[] = [(string) $seen['entry']['id'], ActivityEntry::make($seen['entry']['at'], $line)->actor($seen['actor'])];
@@ -416,7 +494,13 @@ final class ChangeLogReader
                                 });
                         })
                         ->where(function (Builder $fields) use ($names, $log): void {
-                            $fields->where("{$log}.event", '!=', ChangeEvent::Updated->value);
+                            $fields->whereIn("{$log}.event", [ChangeEvent::Created->value, ChangeEvent::Deleted->value])
+                                ->orWhere(function (Builder $note) use ($log): void {
+                                    $note->where("{$log}.event", '!=', ChangeEvent::Updated->value);
+                                    $this->storesNothing($note, "{$log}.attribute_changes->old");
+                                    $this->storesNothing($note, "{$log}.attribute_changes->attributes");
+                                    $note->whereJsonDoesntContainKey("{$log}.properties->xitekit->secretChanged");
+                                });
                             foreach ($names as $name) {
                                 $fields->orWhereJsonContainsKey("{$log}.attribute_changes->old->{$name}")
                                     ->orWhereJsonContainsKey("{$log}.attribute_changes->attributes->{$name}")
@@ -447,6 +531,12 @@ final class ChangeLogReader
                 $shown->whereRaw('1 = 0');
             }
         });
+        if ($this->logs !== []) {
+            $query->whereIn(new BinaryCast("{$log}.log_name"), array_map(static fn (array $log): string => $log[0], $this->logs));
+        }
+        if ($this->reach !== null) {
+            self::reached($query, ($this->reach)($actor), $log);
+        }
 
         return $query;
     }
@@ -541,7 +631,7 @@ final class ChangeLogReader
     }
 
     /**
-     * @return list<array{id: int, type: string, key: string, event: ChangeEvent, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}>
+     * @return list<array{id: int, type: string, key: string, event: ChangeEvent, named: ?string, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}>
      */
     private function entries(Builder $query): array
     {
@@ -558,11 +648,14 @@ final class ChangeLogReader
             $secretChanged = is_array($xitekit['secretChanged'] ?? null) ? array_values(array_filter($xitekit['secretChanged'], is_string(...))) : [];
             $causerType = $row->causer_type;
             $causerId = $row->causer_id;
+            $stored = is_string($row->event) ? $row->event : '';
+            $event = ChangeEvent::tryFrom($stored);
             $entries[] = [
                 'id' => is_numeric($row->id) ? (int) $row->id : 0,
                 'type' => is_string($row->subject_type) ? $row->subject_type : '',
                 'key' => self::keyText($row->subject_id),
-                'event' => ChangeEvent::tryFrom(is_string($row->event) ? $row->event : '') ?? ChangeEvent::Updated,
+                'event' => $event ?? ChangeEvent::Updated,
+                'named' => $event === null && $stored !== '' ? $stored : null,
                 'causer' => is_string($causerType) && $causerId !== null ? [$causerType, self::keyText($causerId)] : null,
                 'old' => self::object($changes['old'] ?? null),
                 'new' => self::object($changes['attributes'] ?? null),
@@ -656,8 +749,8 @@ final class ChangeLogReader
     /**
      * How `$actor` sees `$entries` (all of them visible by the SQL filter).
      *
-     * @param  list<array{id: int, type: string, key: string, event: ChangeEvent, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}>  $entries
-     * @return list<array{entry: array{id: int, type: string, key: string, event: ChangeEvent, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}, cells: array<string, Cell>, items: list<ChangeItem>, title: string, actor: string}>
+     * @param  list<array{id: int, type: string, key: string, event: ChangeEvent, named: ?string, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}>  $entries
+     * @return list<array{entry: array{id: int, type: string, key: string, event: ChangeEvent, named: ?string, causer: array{string, string}|null, old: array<string, mixed>, new: array<string, mixed>, origin: string, secretChanged: list<string>, scope: array<string, mixed>|null, at: string}, cells: array<string, Cell>, items: list<ChangeItem>, title: string, actor: string}>
      */
     private function view(mixed $actor, array $entries, string $locale): array
     {
@@ -748,7 +841,7 @@ final class ChangeLogReader
                 'entry' => $entry,
                 'cells' => [
                     'at' => Cell::of($entry['at'])->format(TextFormat::Datetime),
-                    'event' => Cell::of($entry['event']->value)->text(self::text("ui.changes.event.{$entry['event']->value}", $locale)),
+                    'event' => Cell::of($entry['named'] ?? $entry['event']->value)->text($this->eventText($entry, $locale)),
                     'subject' => Cell::of("{$entry['type']}:{$entry['key']}")->text($subjectText),
                     'causer' => $causer,
                     'origin' => Cell::of($entry['origin'])->text(self::text("ui.changes.origin.{$entry['origin']}", $locale)),
@@ -813,6 +906,7 @@ final class ChangeLogReader
             match ($name) {
                 'type' => $base->where("{$log}.subject_type", $value),
                 'event' => $base->where("{$log}.event", $value),
+                'log' => $base->where(new BinaryCast("{$log}.log_name"), $value),
                 'origin' => $this->originIs($base, $value),
                 'subject' => $this->subjectIs($base, $value, $readable),
                 default => null,
@@ -865,5 +959,55 @@ final class ChangeLogReader
         }
         $query->where("{$this->table}.subject_type", $parts[0]);
         $this->keyIn($query, "{$this->table}.subject_id", [$parts[1]]);
+    }
+
+    /**
+     * A side that is missing, `{}` or `[]` stores nothing (D250 item 2).
+     */
+    private function storesNothing(Builder $query, string $path): void
+    {
+        $query->where(function (Builder $empty) use ($path): void {
+            $empty->whereJsonDoesntContainKey($path)
+                ->orWhere($path, '{}')
+                ->orWhere($path, '[]');
+        });
+    }
+
+    /**
+     * The text of an entry's event: the dictionary's for the three of D249, else the declared
+     * title or the stored name.
+     *
+     * @param  array{event: ChangeEvent, named: ?string}  $entry
+     */
+    private function eventText(array $entry, string $locale): string
+    {
+        if ($entry['named'] === null) {
+            return self::text("ui.changes.event.{$entry['event']->value}", $locale);
+        }
+        foreach ($this->events as [$name, $title]) {
+            if ($name === $entry['named']) {
+                return $title;
+            }
+        }
+
+        return $entry['named'];
+    }
+
+    /**
+     * @param  list<array{string, string}>  $list
+     * @return list<array{string, string}>
+     */
+    private static function declare(array $list, string $name, string $title): array
+    {
+        foreach ($list as $index => [$held]) {
+            if ($held === $name) {
+                $list[$index] = [$name, $title];
+
+                return $list;
+            }
+        }
+        $list[] = [$name, $title];
+
+        return $list;
     }
 }
