@@ -6,7 +6,14 @@ README.
 
 ## [Unreleased]
 
-- D251 (XIT-591, spec D251 on xitekit-spec main, after 1.9.0): every command an app builds names its icon. `Table`, `Detail` and `Dashboard`
+## [1.4.0] - 2026-12-27
+
+Conforms to xitekit-spec 1.11.0 (pinned at `1a4e96f`): every one of its 63 access cases runs
+(same set as 1.3.0). Additive for 1.3.0 code except that every command an app builds must name
+its icon (D251, XIT-591). Spec 1.10.0 (D250 own events) and 1.11.0 (D252 date locale) are
+pinned; those builders are not in this release.
+
+- D251 (XIT-591): every command an app builds names its icon. `Table`, `Detail` and `Dashboard`
   `toArray()` throw `InvalidPayload` for a `Command` without `->icon(..)`, also when its gate hides
   it, so the gap shows in tests; `Command::toWire()` refuses it too. `Command::problem()` reports it. A command rebuilt from a received
   payload (conformance cases) sets its icon through the internal `iconFromPayload()` and is exempt.

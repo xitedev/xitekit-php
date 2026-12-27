@@ -178,6 +178,7 @@
   "ui.changes.event.updated": "Змінено",
   "ui.changes.field": "Поле",
   "ui.changes.filter.event": "Подія",
+  "ui.changes.filter.log": "Журнал",
   "ui.changes.filter.origin": "Джерело",
   "ui.changes.filter.subject": "Запис",
   "ui.changes.filter.type": "Тип запису",

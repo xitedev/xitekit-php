@@ -60,6 +60,8 @@ auth/invalid/twofactor-depends-on-code.json
 auth/invalid/twofactor-recovery-code-autocomplete.json
 auth/invalid/twofactor-recovery-code-value.json
 case/invalid/search-allowlist-undeclared.json
+change-log/invalid/own-event-description.json
+change-log/invalid/own-event-other-description.json
 column/invalid/modal-keyless.json
 command/invalid/bulk-fields-depends-on-password.json
 command/invalid/row-modal-keyless.json
