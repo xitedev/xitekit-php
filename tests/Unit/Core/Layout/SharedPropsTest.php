@@ -110,6 +110,8 @@ describe('shared props', function (): void {
             ->idleSession(SessionSettings::make(1800, 120))],
         'app tabs' => ['app-tabs-user-menu-datetime', fn (): SharedProps => SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())
             ->palette(PaletteSettings::search())->page(spProfileTabs())->userMenu(spUserMenu())->datetime(spKyiv())],
+        'app datetime locale' => ['app-datetime-locale', fn (): SharedProps => SharedProps::make('en')->layout(Layout::of(LayoutKind::App))->user(spMember())
+            ->datetime(DatetimeSettings::make()->timeZone('Europe/Kyiv')->hourCycle(HourCycle::H23)->dateStyle(DateStyle::Numeric)->locale('uk'))],
         'auth page' => ['auth-page', fn (): SharedProps => SharedProps::guest('en')->layout(Layout::of(LayoutKind::Guest)->showLocaleSwitcher(true))->forKind(LayoutKind::Auth)
             ->translation('auth.login.title', 'Sign in')->locales(['en' => 'English', 'uk' => 'Українська'])],
         'full' => ['full', fn (): SharedProps => SharedProps::signedIn('en', SharedUser::make(1, 'Admin User')->email('admin@example.com'), Menu::make()->entry(
@@ -237,12 +239,16 @@ describe('shared props', function (): void {
         'zone' => [fn () => DatetimeSettings::make()->timeZone('Kyiv')],
         'zone of four parts' => [fn () => DatetimeSettings::make()->timeZone('A/B/C/D')],
         'long zone' => [fn () => DatetimeSettings::make()->timeZone('A/'.str_repeat('b', 63))],
+        'datetime locale underscore' => [fn () => DatetimeSettings::make()->locale('en_US')],
+        'datetime locale region lower' => [fn () => DatetimeSettings::make()->locale('en-gb')],
     ]);
 
     it('rebuilds the datetime fixtures', function (): void {
         expect(spWire(spKyiv()->dateStyle(DateStyle::Medium)->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/kyiv-24h.json'))
             ->and(spWire(DatetimeSettings::make()->timeZone('America/Argentina/Buenos_Aires')->hourCycle(HourCycle::H12)->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/three-part-zone.json'))
-            ->and(spWire(DatetimeSettings::make()->timeZone('UTC')->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/utc.json'));
+            ->and(spWire(DatetimeSettings::make()->timeZone('UTC')->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/utc.json'))
+            ->and(spWire(DatetimeSettings::make()->timeZone('Europe/Kyiv')->hourCycle(HourCycle::H23)->dateStyle(DateStyle::Numeric)->locale('uk')->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/uk-numeric.json'))
+            ->and(spWire(DatetimeSettings::make()->dateStyle(DateStyle::Numeric)->locale('en-GB')->toArray(), 'shared-props', 'datetimeSettings'))->toEqual(Spec::json('fixtures/shared-props/defs/datetimeSettings/valid/en-gb-numeric.json'));
     });
 });
 

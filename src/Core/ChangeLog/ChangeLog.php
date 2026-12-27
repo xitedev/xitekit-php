@@ -11,9 +11,9 @@ use Xite\Xitekit\Core\Json\CanonicalJson;
 use Xite\Xitekit\Core\Text;
 
 /**
- * The change-log rules every backend shares (D249): the secret name rule (`changeLogSecret`),
- * the display text of a stored value, and the compact canonical JSON a declared JSON
- * attribute is stored as.
+ * The change-log rules every backend shares (D249, D250): the secret name rule
+ * (`changeLogSecret`), the own-event / log name rule, the display text of a stored value, and
+ * the compact canonical JSON a declared JSON attribute is stored as.
  */
 final class ChangeLog
 {
@@ -31,6 +31,18 @@ final class ChangeLog
     private const array SECRET_PREFIXES = ['password', 'otp', 'recovery', 'two_factor'];
 
     private function __construct() {}
+
+    /**
+     * D250 items 1 and 6: whether `$name` may name an application's own change-log event or a
+     * log (`change-log.schema.json#/$defs/ownEvent`): lower-case ASCII letters, digits and `_`,
+     * starting with a letter, at most 64 characters. An own event is also none of `created`,
+     * `updated` and `deleted`, which the caller checks. The `$` / `D` flag refuses a trailing
+     * newline.
+     */
+    public static function ownName(string $name): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $name) === 1;
+    }
 
     /**
      * Whether an attribute name is secret by name alone (D249 item 3): the name is normalized

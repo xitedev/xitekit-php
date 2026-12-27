@@ -6,11 +6,29 @@ README.
 
 ## [Unreleased]
 
-- D251 (XIT-591, spec D251 on xitekit-spec main, after 1.9.0): every command an app builds names its icon. `Table`, `Detail` and `Dashboard`
+## [1.4.0] - 2026-12-27
+
+Conforms to xitekit-spec 1.11.0 (pinned at `1a4e96f`): every one of its 63 access cases runs
+(same set as 1.3.0). Additive for 1.3.0 code except that every command an app builds must name
+its icon (D251, XIT-591). Adds own events, notes, named logs and an entry reach (D250) and a
+formatting locale with numeric dates (D252).
+
+- D250: `ChangeLog::record()` writes an application's own event (`published`, `price_checked`)
+  with the sides it has, or a note with none (`attribute_changes` `{}`); names outside
+  `ownEvent` are refused. `#[ChangeLogged(log:)]` sends rows to that log. The reader declares
+  `event()`, `log()` and `reach()`: own-event titles on the list, entry and history; named logs
+  compared byte for byte (a `log` filter after `type` when two or more); an entry reach on
+  activity-table columns, fail-closed. A note is visible to anyone who may read the record; an
+  own event that stores a side or `secretChanged` follows update visibility. The entry page of a
+  note has the `entry` block only; a change is sent as `event: updated` so 1.9.0 renderers read it.
+- D251 (XIT-591): every command an app builds names its icon. `Table`, `Detail` and `Dashboard`
   `toArray()` throw `InvalidPayload` for a `Command` without `->icon(..)`, also when its gate hides
   it, so the gap shows in tests; `Command::toWire()` refuses it too. `Command::problem()` reports it. A command rebuilt from a received
   payload (conformance cases) sets its icon through the internal `iconFromPayload()` and is exempt.
   Behaviour to adopt: add `->icon(..)` to every command before upgrading. The wire stays the same.
+- D252: `DatetimeSettings::locale()` (`uk`, `en-GB`; never from a request parameter) and
+  `DateStyle::Numeric`. Absent locale: `xk.locale`. The renderer formats; instants stay UTC on the
+  wire.
 
 ## [1.3.0] - 2026-12-21
 

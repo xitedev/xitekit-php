@@ -52,7 +52,8 @@ trait HasChangeLog
     }
 
     /**
-     * Only the three events of the spec are logged (not `restored` or `retrieved`).
+     * Only the three model events of the spec are logged from the hook (not `restored` or
+     * `retrieved`). An application's own event is written with {@see ChangeLog::record()}.
      *
      * @return Collection<int, string>
      */
@@ -63,11 +64,17 @@ trait HasChangeLog
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()
+        $declaration = ChangeLog::declaration(static::class);
+        $options = LogOptions::defaults()
             ->logAll()
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
-            ->logExcept(ChangeLog::ignored(ChangeLog::declaration(static::class)));
+            ->logExcept(ChangeLog::ignored($declaration));
+        if ($declaration->log !== null) {
+            $options->useLogName($declaration->log);
+        }
+
+        return $options;
     }
 
     /**

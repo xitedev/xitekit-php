@@ -40,20 +40,29 @@ Relation::enforceMorphMap(['product' => Product::class]);
   logged writes no row.
 - `scope` names the attributes stored in `properties.xitekit.scope`, so entries of a deleted
   record stay visible to the actors of its scope.
+- `log` is the `log_name` the rows go to (D250), a name like an own event (`items`, `orders`);
+  without it, the library's default (`default`).
 
 ## Transactions
 
 spatie writes the row from the model's events, and `HasChangeLog` runs `save()` and
 `delete()` in a transaction: a rolled-back write leaves no row, and a row that cannot be
 written fails the write. spatie's buffer (`activitylog.buffer.enabled`) writes outside the
-transaction and is refused. Only `created`, `updated` and `deleted` are logged (not
+transaction and is refused. Only `created`, `updated` and `deleted` are logged from the model (not
 `restored`), and the row's description is always the event.
 
 Writes that bypass the model (query builder updates, raw SQL) write nothing. Log them with the
-same rules:
+same rules. An application's own event (`published`, `price_checked`) is written only this way
+(D250): a name of lower-case letters, digits and `_`, starting with a letter, at most 64
+characters. Sides the event has are stored; empty sides are dropped. An own event with no side
+and no `secretChanged` is a **note** (`attribute_changes` `{}`). An own event whose only
+changes were attributes `record` leaves out becomes a note too, where an `updated` would write
+nothing. Event names are code, never data.
 
 ```php
 ChangeLog::record(Product::class, $id, 'updated', old: $before, new: $after, scope: ['team_id' => 10]);
+ChangeLog::record(Product::class, $id, 'published', old: ['status' => 'draft'], new: ['status' => 'listed'], scope: ['team_id' => 10]);
+ChangeLog::record(Product::class, $id, 'price_checked', old: [], new: [], scope: ['team_id' => 10]);
 ```
 
 ## Origin
@@ -83,6 +92,10 @@ $teamOr = fn (string $bypass) => fn (User $user): Reach => $user->can($bypass) ?
 
 $log = ChangeLogReader::make(fn (User $user): bool => $user->can('changelog.view'))
     ->unregistered(fn (User $user): bool => $user->can('changelog.view_unregistered'))
+    ->event('published', 'Put on sale')
+    ->log('orders', 'Orders')
+    ->log('imports', 'Imports')
+    ->reach(fn (User $user): Reach => Reach::team('tenant_id', $user->tenant_id))
     ->causers(ChangeLogCausers::make('user', 'users', 'name')->reach($teamOr('users.view_any')))
     ->subject(
         ChangeLogSubject::model(Product::class, 'Product', fn (User $user): bool => $user->can('products.view'))
@@ -113,6 +126,16 @@ is gone: the bypass, or a stored scope snapshot equal to the actor's values), an
 whose only changes are fields the actor may not see is absent. Fields are shown only when
 declared and seen; sensitive fields without unmask, secrets (declared, by name, or listed in the
 entry's `secretChanged`) are masked items. Causers show by name only within the causer reach.
+
+Own events (D250): `event($name, $title)` is the title on the list, the entry and the history
+(undeclared names show as stored). A note is visible to every actor who may read the record and
+has no `changes` block; an own event that stores a side or `secretChanged` follows an update's
+visibility, and its `changes` block is sent as `event: updated` so a renderer pinned on 1.9.0
+reads it. `log($name, $title)` limits every surface to those logs (byte for byte, so a
+case-insensitive collation does not read `Orders` for `orders`); with two or more the list has a
+`log` filter after `type`. `reach()` on the reader narrows every surface by columns of the
+activity table itself (a tenant column the application adds), fail-closed: no pair or a `null`
+column reaches nothing, the same `404` as unknown. It never replaces a subject's scope.
 
 Fail closed: without a `reach`, a subject reaches no record and every causer is "someone";
 write `Reach::all()` for the bypass. A reach value that is `null` reaches nothing. An actor with

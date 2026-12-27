@@ -188,9 +188,33 @@ final class Lint
                 return self::searchSpecProblems($value);
             case 'case':
                 return Json::at($value, 'kind') === 'search' ? self::searchSpecProblems(Json::at($value, 'spec')) : [];
+            case 'change-log':
+                return self::changeLogProblems($value);
             default:
                 return [];
         }
+    }
+
+    // ---- change log ----------------------------------------------------------------------
+
+    /**
+     * D249/D250: `description` equals `event` (`check:schema`). JSON Schema can pair the three
+     * model events; an own event's `description` is a free `ownEvent` string.
+     *
+     * @return list<string>
+     */
+    private static function changeLogProblems(mixed $value): array
+    {
+        if (! Json::isObject($value)) {
+            return [];
+        }
+        $event = Json::at($value, 'event');
+        $description = Json::at($value, 'description');
+        if (is_string($event) && is_string($description) && $event !== $description) {
+            return ['change-log description '.Json::text($description).' is not event '.Json::text($event).' (D249)'];
+        }
+
+        return [];
     }
 
     // ---- search, table, filters ----------------------------------------------------------

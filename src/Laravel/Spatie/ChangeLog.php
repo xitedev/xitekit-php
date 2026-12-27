@@ -32,7 +32,8 @@ use Xite\Xitekit\Laravel\ChangeLog\Origins;
  * and the scope snapshot of the declaration.
  *
  * Writes that bypass the model (query builder updates, raw SQL) write nothing: log them with
- * {@see self::record()}, which applies the same rules.
+ * {@see self::record()}, which applies the same rules and is the only way to write an
+ * application's own event (D250).
  */
 final class ChangeLog
 {
@@ -94,6 +95,7 @@ final class ChangeLog
             throw new LogicException("change-log event `{$event}` is not created, updated or deleted");
         }
         $declaration = self::declaration($model::class);
+        self::checkLog($declaration);
         // The spec's description is the event: a placeholder (`:subject.x`) could carry a secret.
         $activity->setAttribute('description', $event);
         self::checkCauser($activity);
@@ -153,7 +155,9 @@ final class ChangeLog
      * Logs a write that bypassed the model by the rules of `$model`'s declaration: `$old` and
      * `$new` are the record's attributes before and after (`created`: `$old` empty;
      * `deleted`: `$new` empty). Only changed attributes are kept on `updated`; nothing is
-     * written when none changed. Call it inside the write's transaction.
+     * written when none changed. Any other `$event` is the application's own (D250): a name
+     * like `published`, stored with the sides it has, or a note with none. Call it inside the
+     * write's transaction.
      *
      * @param  class-string<Model>  $model
      * @param  array<string, mixed>  $old
@@ -164,11 +168,13 @@ final class ChangeLog
      */
     public static function record(string $model, int|string $key, string $event, array $old, array $new, array $scope = []): ?Model
     {
-        if (! in_array($event, self::EVENTS, true)) {
-            throw new InvalidArgumentException("change-log event `{$event}` is not created, updated or deleted");
+        $own = ! in_array($event, self::EVENTS, true);
+        if ($own && ! Rules::ownName($event)) {
+            throw new InvalidArgumentException("change log: the event name `{$event}` is not lower-case letters, digits and `_`, starting with a letter, at most 64 characters (D250)");
         }
         self::refuseBuffering();
         $declaration = self::declaration($model);
+        self::checkLog($declaration);
         $skip = [...self::TIMESTAMPS, ...$declaration->ignore];
         $before = array_diff_key($old, array_flip($skip));
         $after = array_diff_key($new, array_flip($skip));
@@ -191,14 +197,24 @@ final class ChangeLog
         if ($event === 'updated' && $secretChanged === [] && $changes['old'] === [] && $changes['attributes'] === []) {
             return null;
         }
+        if ($own) {
+            foreach (['old', 'attributes'] as $side) {
+                if (($changes[$side] ?? null) === []) {
+                    unset($changes[$side]);
+                }
+            }
+        }
         foreach ($scope as $name => $value) {
             Validate::name($name) || throw new InvalidArgumentException("change-log scope `{$name}` is not a name");
             self::scopeValue($value) || throw new InvalidArgumentException("change-log scope `{$name}` is not a safe integer or text up to 255 characters");
         }
         self::$recording = true;
         try {
-            $activity = app(ActivityLogger::class)
-                ->event($event)
+            $logger = app(ActivityLogger::class)->event($event);
+            if ($declaration->log !== null) {
+                $logger = $logger->inLog($declaration->log);
+            }
+            $activity = $logger
                 ->withChanges(self::objects($changes))
                 ->withProperties(['xitekit' => self::xitekit($secretChanged, $scope)])
                 ->tap(static function (Model $activity) use ($declaration, $key, $event): void {
@@ -208,6 +224,11 @@ final class ChangeLog
                     self::checkCauser($activity);
                 })
                 ->log($event);
+            if ($own && $changes === [] && $activity instanceof Model) {
+                $activity->getConnection()->table($activity->getTable())
+                    ->where($activity->getKeyName(), $activity->getKey())
+                    ->update(['attribute_changes' => '{}']);
+            }
         } finally {
             self::$recording = false;
         }
@@ -341,6 +362,16 @@ final class ChangeLog
         $type = $activity->getAttribute('causer_type');
         if ($type !== null && (! is_string($type) || ! Validate::name($type))) {
             throw new LogicException('the change-log causer type `'.(is_string($type) ? $type : get_debug_type($type)).'` is not a morph name: map the user class in Relation::morphMap()');
+        }
+    }
+
+    /**
+     * @throws LogicException
+     */
+    private static function checkLog(ChangeLogged $declaration): void
+    {
+        if ($declaration->log !== null && ! Rules::ownName($declaration->log)) {
+            throw new LogicException("change log: the log name `{$declaration->log}` is not lower-case letters, digits and `_`, starting with a letter, at most 64 characters (D250)");
         }
     }
 

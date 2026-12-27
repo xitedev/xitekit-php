@@ -178,6 +178,7 @@
   "ui.changes.event.updated": "Updated",
   "ui.changes.field": "Field",
   "ui.changes.filter.event": "Event",
+  "ui.changes.filter.log": "Log",
   "ui.changes.filter.origin": "Source",
   "ui.changes.filter.subject": "Record",
   "ui.changes.filter.type": "Record type",
